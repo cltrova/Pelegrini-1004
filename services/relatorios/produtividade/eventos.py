@@ -32,14 +32,17 @@ def dimensoes_alteradas(c, db, desde):
         'dbo.Grupos': "Codigo,CASE WHEN Nome COLLATE Latin1_General_CI_AI LIKE '%FORCA P%' OR Nome COLLATE Latin1_General_CI_AI LIKE '% FP' THEN 1 ELSE 0 END",
     }
     alteradas=set()
+    mudaram=set(relevantes)
+    if desde is not None:
+        c.execute(' UNION ALL '.join(
+            f"SELECT '{t}' WHERE EXISTS (SELECT 1 FROM CHANGETABLE(CHANGES {t},%s) c)"
+            for t in relevantes), (desde,) * len(relevantes))
+        mudaram={t for (t,) in c}
     for tabela, campos in relevantes.items():
         ultima=db.execute('SELECT assinatura FROM assinaturas WHERE tabela=?',(tabela,)).fetchone()
-        mudou = True
-        if desde is not None:
-            c.execute(f'SELECT TOP(1) 1 FROM CHANGETABLE(CHANGES {tabela},%s) c',(desde,))
-            mudou = c.fetchone() is not None
-            if ultima and not mudou:
-                continue
+        mudou = tabela in mudaram
+        if ultima and not mudou:
+            continue
         c.execute(f'SELECT {campos} FROM {tabela} ORDER BY 1')
         assinatura=sha256(json.dumps(c.fetchall(),ensure_ascii=False,default=str).encode()).digest()
         if ultima != (assinatura,):
@@ -51,27 +54,32 @@ def dimensoes_alteradas(c, db, desde):
 
 def afetados(c, replica, filial, anterior):
     """As dependências antigas ficam na mesma transação SQLite dos fatos."""
-    pedidos = set()
-    for tab,chave in [('dbo.Pedidos','CodPedido'),('dbo.StatusPedidoLog','CodPedido')]:
-        c.execute(f'SELECT DISTINCT {chave} FROM CHANGETABLE(CHANGES {tab},%s) c WHERE c.Empresa=%s',(anterior,filial))
-        pedidos.update(r[0] for r in c)
-    for tab,(pk,rel,empresa) in FONTES.items():
+    chaves = [f"SELECT 'pedido', {pk} FROM CHANGETABLE(CHANGES {tab},%s) c WHERE c.Empresa=%s"
+              for tab, pk in [('dbo.Pedidos','CodPedido'),('dbo.StatusPedidoLog','CodPedido')]]
+    args = [anterior, filial, anterior, filial]
+    for tab, (pk, _, _) in FONTES.items():
         pred = ' WHERE c.Empresa=%s' if tab.startswith('dbo.') else ''
-        args = (anterior,filial) if pred else (anterior,)
-        c.execute(f'SELECT c.{pk} FROM CHANGETABLE(CHANGES {tab},%s) c'+pred,args)
-        keys = [r[0] for r in c]
-        if not keys:
-            continue
+        chaves.append(f"SELECT '{tab}', c.{pk} FROM CHANGETABLE(CHANGES {tab},%s) c"+pred)
+        args.extend((anterior,filial) if pred else (anterior,))
+    chaves.append("SELECT 'dbo.Produtos', Codigo FROM CHANGETABLE(CHANGES dbo.Produtos,%s) c")
+    c.execute(' UNION ALL '.join(chaves), (*args,anterior))
+    por_tabela = {}
+    for tabela, chave in c:
+        por_tabela.setdefault(tabela, set()).add(chave)
+    pedidos = por_tabela.pop('pedido', set())
+    atuais = []
+    for tab, keys in por_tabela.items():
+        keys = list(keys)
         for start in range(0,len(keys),400):
             part = keys[start:start+400]
             marks=','.join('?' for _ in part)
             pedidos.update(r[0] for r in replica.execute(f'SELECT doc FROM elo WHERE tabela=? AND chave IN ({marks})',[tab,*part]))
-        c.execute(f'SELECT DISTINCT p.IdPedidoCliente FROM CHANGETABLE(CHANGES {tab},%s) c {rel} WHERE {empresa}=%s',(anterior,filial))
+        if tab in FONTES:
+            _, rel, empresa = FONTES[tab]
+            atuais.append(f'SELECT DISTINCT p.IdPedidoCliente FROM CHANGETABLE(CHANGES {tab},%s) c {rel} WHERE {empresa}=%s')
+    if atuais:
+        c.execute(' UNION ALL '.join(atuais), (anterior,filial)*len(atuais))
         pedidos.update(r[0] for r in c)
-    # Produto inserido, removido ou reclassificado pode entrar ou sair da elegibilidade.
-    c.execute('SELECT Codigo FROM CHANGETABLE(CHANGES dbo.Produtos,%s) c',(anterior,))
-    for (codigo,) in c:
-        pedidos.update(r[0] for r in replica.execute("SELECT doc FROM elo WHERE tabela='dbo.Produtos' AND chave=?",(codigo,)))
     return pedidos
 
 
@@ -126,6 +134,12 @@ def gravar_elos(c, db, filial, parcial):
         ('dbo.Produtos', 'i.IdProduto,p.doc FROM #elos p JOIN AppLogistica.PedidoSeparacaoItem i ON i.IdPedidoSeparacao=p.ps WHERE i.IdProduto IS NOT NULL'),
         ('dbo.Produtos', 'm.CodProduto,p.doc FROM #elos p JOIN dbo.MovEstoque m ON m.Empresa=p.filial AND m.CodPedido=p.doc WHERE m.CodProduto IS NOT NULL'),
     )
+    if parcial:
+        consultas = [f"SELECT '{nome}', "+sql for nome,sql in fontes]
+        c.execute(' UNION ALL '.join(consultas)+' OPTION(MAXDOP 1)')
+        while lote := c.fetchmany(2048):
+            db.executemany('INSERT OR IGNORE INTO elo VALUES(?,?,?)',lote)
+        return
     for nome, sql in fontes:
         c.execute('SELECT '+sql+' OPTION(MAXDOP 1)')
         while lote := c.fetchmany(2048):

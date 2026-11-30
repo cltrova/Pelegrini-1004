@@ -100,16 +100,18 @@ def atualizar_notas(c, db, filial, desde, dimensoes):
         incremental = minimo is not None and desde >= minimo
     # Mudanças que podem tornar elegível uma nota antiga exigem reconciliação da projeção.
     if incremental:
-        for tab, predicado in (
+        dependencias = (
             ('dbo.NotasFiscais','c.Empresa=%s AND c.TipoControle=1'),
             ('dbo.MovEstoque', "c.Empresa=%s AND (c.SYS_CHANGE_OPERATION<>'I' OR EXISTS(SELECT 1 FROM dbo.MovEstoque m WHERE m.Empresa=c.Empresa AND m.NumLancamento=c.NumLancamento AND m.TipoControle=1))"),
             ('dbo.Produtos','1=1'), ('dbo.Operacoes','1=1'),
-        ):
-            args=(desde,filial) if '%s' in predicado else (desde,)
-            c.execute(f'SELECT TOP(1) 1 FROM CHANGETABLE(CHANGES {tab},%s) c WHERE '+predicado,args)
-            if c.fetchone():
-                incremental=False
-                break
+        )
+        verificar = ' OR '.join(
+            f'EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES {tab},%s) c WHERE {predicado})'
+            for tab,predicado in dependencias)
+        args = tuple(arg for _,predicado in dependencias
+                     for arg in ((desde,filial) if '%s' in predicado else (desde,)))
+        c.execute('SELECT CASE WHEN '+verificar+' THEN 0 ELSE 1 END',args)
+        incremental = bool(c.fetchone()[0])
     cond=''
     if incremental:
         c.execute(f"""SELECT c.NumSequencia seq,c.SequenciaAux aux INTO #logs_nf_alterados
