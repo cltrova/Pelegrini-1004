@@ -177,6 +177,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
                           onClick={() => onSelecionar({
                             nome_cliente: oficina.nome_cadastrado || oficina.nome,
                             cnpj: formatCnpjDisplay(oficina.cnpj),
+                            bairro: oficina.bairro,
                             cidade: `${query.data.catalogo.cidade} - ${query.data.catalogo.uf}`,
                           })}>
                           {oficina.nome}<ArrowRight aria-hidden="true" className="ml-1 inline-block size-3.5" />

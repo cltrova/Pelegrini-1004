@@ -89,7 +89,7 @@ export async function listarVisitas(params: URLSearchParams, signal: AbortSignal
 }
 
 export type StatusOficina = 'visitada' | 'sem_visita' | 'a_conferir';
-export type DadosOficina = Pick<Visita, 'nome_cliente' | 'cnpj' | 'cidade'>;
+export type DadosOficina = Pick<Visita, 'nome_cliente' | 'cnpj' | 'cidade'> & { bairro?: string | null };
 
 type Oficina = {
   id: string;

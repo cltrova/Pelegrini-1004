@@ -21,10 +21,15 @@ async function carregarMunicipios() {
   return { municipios, ufs: new Set(municipios.map(({ uf }) => uf)) };
 }
 
-export function CidadeVisitaCampo({ cidadeInicial = '' }: { cidadeInicial?: string }) {
+export function CidadeVisitaCampo({ cidadeInicial = '', value, onValueChange }: {
+  cidadeInicial?: string;
+  value?: string;
+  onValueChange?: (cidade: string) => void;
+}) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState('');
-  const [cidade, setCidade] = useState(cidadeInicial);
+  const [cidadeInterna, setCidade] = useState(cidadeInicial);
+  const cidade = value ?? cidadeInterna;
   const { data: catalogo, isPending, isError } = useQuery({
     queryKey: ['municipios-ibge-visitas'],
     queryFn: carregarMunicipios,
@@ -47,7 +52,8 @@ export function CidadeVisitaCampo({ cidadeInicial = '' }: { cidadeInicial?: stri
   }
 
   function selecionar(valor: string) {
-    setCidade(valor);
+    if (value === undefined) setCidade(valor);
+    onValueChange?.(valor);
     alterarAbertura(false);
   }
 

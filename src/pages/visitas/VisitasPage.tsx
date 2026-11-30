@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, Filter, LogOut, RefreshCw, Send } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -13,9 +13,12 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getFilialPorId } from '@/config/filiaisEmpresa';
-import { applyCnpjMask, formatCalendarDate, formatCnpjDisplay } from '@/utils/formatters';
+import { formatCalendarDate, formatCnpjDisplay } from '@/utils/formatters';
 import { CidadeVisitaCampo } from './CidadeVisitaCampo';
 import { OficinasVisitas } from './OficinasVisitas';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { VisitaWizard } from './VisitaWizard';
+import { camposAvaliacao as campos, dataDaVisitaHoje, formatarCampoCnpj, itensVisita as itens, type EstadoRascunho } from './visitaFormulario';
 import './visitas-compact.css';
 import { useViewportPageSize } from './useViewportPageSize';
 import { buscarOficinas, enviarVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
@@ -31,25 +34,9 @@ const dadosCliente = [
   { key: 'funcao', label: 'Função' },
 ] as const;
 
-const itens = ['Atendimento', 'Entrega', 'Preço', 'Prazo'] as const;
-const campos = ['Observações / oportunidades', 'Ações', 'Responsáveis'] as const;
 const filtrosVazios = { cliente: '', visitador: '', inicio: '', fim: '' };
 type FilialVisitas = SessaoVisitas['filiais'][number];
 type OficinaSelecionada = DadosOficina & { versao: number };
-const dataHoje = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-
-function formatarCampoCnpj({ currentTarget, nativeEvent }: ChangeEvent<HTMLInputElement>) {
-  const { value, selectionStart } = currentTarget;
-  const formatado = applyCnpjMask(value);
-  if (formatado === value) return;
-
-  let cursor = applyCnpjMask(value.slice(0, selectionStart ?? value.length)).length;
-  if ((nativeEvent as InputEvent).inputType === 'deleteContentForward' && /[./-]/.test(formatado.charAt(cursor))) {
-    cursor += 1;
-  }
-  currentTarget.value = formatado;
-  currentTarget.setSelectionRange(cursor, cursor);
-}
 
 function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; oficina: OficinaSelecionada | null; onEnviado: () => void }) {
   const [erro, setErro] = useState('');
@@ -124,7 +111,7 @@ function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; ofi
                 {key === 'cidade' ? <CidadeVisitaCampo cidadeInicial={valorInicial} /> : (
                   <Input id={key} name={key} required={'required' in field}
                     type={key === 'data_visita' ? 'date' : 'text'}
-                    defaultValue={key === 'data_visita' ? dataHoje() : valorInicial}
+                    defaultValue={key === 'data_visita' ? dataDaVisitaHoje() : valorInicial}
                     placeholder={key === 'cnpj' ? '00.000.000/0000-00' : undefined}
                     autoCapitalize={key === 'cnpj' ? 'characters' : undefined}
                     onChange={key === 'cnpj' ? formatarCampoCnpj : undefined}
@@ -342,13 +329,23 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   );
 }
 
-export function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, acoes }: {
+const abrirDireto = (acao: () => void) => acao();
+const ignorarRascunho = () => {};
+
+export function AreaVisitas({
+  usuario, filial, gerencial, carregar, carregarOficinas, acoes,
+  visitador = '', onRascunho = ignorarRascunho, solicitarSaida = abrirDireto, enviando = false,
+}: {
   usuario: string;
   filial: FilialVisitas;
   gerencial: boolean;
   carregar?: typeof listarVisitas;
   carregarOficinas?: CarregarOficinas;
   acoes?: ReactNode;
+  visitador?: string;
+  onRascunho?: (estado: EstadoRascunho) => void;
+  solicitarSaida?: (acao: () => void) => void;
+  enviando?: boolean;
 }) {
   const [aba, setAba] = useState('novo');
   const [enviado, setEnviado] = useState(false);
@@ -356,6 +353,30 @@ export function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOfic
   const [oficina, setOficina] = useState<OficinaSelecionada | null>(null);
   const [versaoFormulario, setVersaoFormulario] = useState(0);
   const queryClient = useQueryClient();
+  const wizard = filial.filial_id === 'chevrolet';
+
+  function atualizarRelatorios() {
+    void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
+    void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
+  }
+
+  function mostrarHistorico() {
+    setOficina(null);
+    setVersaoFormulario(atual => atual + 1);
+    setEnviado(true);
+    setAba('historico');
+  }
+
+  function trocarAba(tab: string) {
+    const continuar = () => {
+      if (wizard && aba === 'novo') setOficina(null);
+      setEnviado(false);
+      setAba(tab);
+    };
+    if (wizard && aba === 'novo' && tab !== 'novo') solicitarSaida(continuar);
+    else continuar();
+  }
+
   if (gerencial) {
     const historico = <Historico usuario={usuario} filial={filial} carregar={carregar} acoes={acoes} />;
     if (!carregarOficinas) return historico;
@@ -379,27 +400,25 @@ export function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOfic
   }
   return (
     <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" value={aba}
-      onValueChange={(tab) => { setAba(tab); setEnviado(false); }}>
+      activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
           <TabsTrigger value="novo">Novo relatório</TabsTrigger>
-          <TabsTrigger value="oficinas">Oficinas</TabsTrigger>
-          <TabsTrigger value="historico">Meus relatórios</TabsTrigger>
+          <TabsTrigger value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>
+          <TabsTrigger value="historico" disabled={enviando}>Meus relatórios</TabsTrigger>
         </TabsList>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <div ref={setAcoesOficinas} className="shrink-0 empty:hidden" />
           {acoes}
         </div>
       </div>
-      <TabsContent value="novo" forceMount hidden={aba !== 'novo'} className="visita-form-tab mt-0 min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-4">
-        <Formulario key={versaoFormulario} filial={filial} oficina={oficina} onEnviado={() => {
-          void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
-          void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
-          setOficina(null);
-          setVersaoFormulario((atual) => atual + 1);
-          setEnviado(true);
-          setAba('historico');
-        }} />
+      <TabsContent value="novo" forceMount hidden={aba !== 'novo'}
+        className={wizard ? 'mt-0 min-h-0 flex-1 overflow-y-auto' : 'visita-form-tab mt-0 min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-4'}>
+        {wizard ? aba === 'novo' && (
+          <VisitaWizard filial={filial} usuario={usuario} visitador={visitador} oficina={oficina} onRascunho={onRascunho}
+            onRegistrada={atualizarRelatorios} onHistorico={mostrarHistorico} />
+        ) : <Formulario key={versaoFormulario} filial={filial} oficina={oficina}
+          onEnviado={() => { atualizarRelatorios(); mostrarHistorico(); }} />}
       </TabsContent>
       <TabsContent value="oficinas" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas}
@@ -436,8 +455,50 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
   const filial = filiais.find((item) => item.filial_id === (filialAtiva ?? filialEscolhida)) ??
     (filialAtiva ? undefined : filiais[0]);
   const [erroSaida, setErroSaida] = useState(false);
+  const [estadoRascunho, setEstadoRascunho] = useState<EstadoRascunho>('limpo');
+  const [acaoPendente, setAcaoPendente] = useState<(() => void) | null>(null);
+  const rascunho = useRef<EstadoRascunho>('limpo');
+  const registrarRascunho = useCallback((estado: EstadoRascunho) => {
+    rascunho.current = estado;
+    setEstadoRascunho(estado);
+  }, []);
+
+  useEffect(() => {
+    if (estadoRascunho === 'limpo') return;
+    function proteger(event: BeforeUnloadEvent) {
+      if (rascunho.current === 'limpo') return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', proteger);
+    return () => window.removeEventListener('beforeunload', proteger);
+  }, [estadoRascunho]);
+
+  function solicitarSaida(acao: () => void) {
+    if (rascunho.current === 'editado') setAcaoPendente(() => acao);
+    else if (rascunho.current === 'limpo') acao();
+  }
+
+  function descartarESair() {
+    setAcaoPendente(null);
+    registrarRascunho('limpo');
+    acaoPendente?.();
+  }
+
+  function encerrarSessao() {
+    const tinhaRascunho = rascunho.current === 'editado';
+    solicitarSaida(() => {
+      setErroSaida(false);
+      void logout?.().catch(() => {
+        if (tinhaRascunho) registrarRascunho('editado');
+        setErroSaida(true);
+      });
+    });
+  }
+
+  const enviando = estadoRascunho === 'enviando';
   const sair = logout && (
-    <Button size="sm" variant="outline" onClick={() => void logout().catch(() => setErroSaida(true))}>
+    <Button size="sm" variant="outline" disabled={enviando} onClick={encerrarSessao}>
       <LogOut aria-hidden="true" className="mr-2 h-4 w-4" />Sair
     </Button>
   );
@@ -445,7 +506,10 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
     <div className="flex flex-wrap items-center gap-2">
       {filial && filiais.length > 1 && (
         <select aria-label="Filial" className="h-9 rounded-sm border bg-background px-2 text-sm"
-          value={filial.filial_id} onChange={(event) => setFilialEscolhida(event.target.value)}>
+          value={filial.filial_id} disabled={enviando} onChange={(event) => {
+            const proxima = event.currentTarget.value;
+            solicitarSaida(() => setFilialEscolhida(proxima));
+          }}>
           {filiais.map(({ cod_empresa_bi, filial_id }) => (
             <option key={filial_id} value={filial_id}>{getFilialPorId(cod_empresa_bi, filial_id)?.nome}</option>
           ))}
@@ -460,7 +524,8 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
       className={`flex min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background ${logout ? 'visitador-workspace h-dvh' : 'h-[calc(100dvh-5rem)] md:h-auto md:flex-1'}`}>
       {filial ? (
         <AreaVisitas key={`${sessao.id}:${sessao.perfil}:${filial.filial_id}`}
-          usuario={sessao.id} filial={filial} gerencial={gerencial} carregar={carregar} carregarOficinas={carregarOficinas} acoes={acoes} />
+          usuario={sessao.id} filial={filial} gerencial={gerencial} carregar={carregar} carregarOficinas={carregarOficinas} acoes={acoes}
+          visitador={sessao.nome} enviando={enviando} onRascunho={registrarRascunho} solicitarSaida={solicitarSaida} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <p role="alert" className="text-sm text-muted-foreground">Seu acesso a Visitas precisa ser liberado.</p>
@@ -468,6 +533,18 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
         </div>
       )}
       {erroSaida && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">Não foi possível encerrar a sessão. Tente de novo.</p>}
+      <AlertDialog open={!!acaoPendente} onOpenChange={aberto => { if (!aberto) setAcaoPendente(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Descartar o relatório?</AlertDialogTitle>
+            <AlertDialogDescription>O que você preencheu nesta visita será descartado ao sair.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continuar editando</AlertDialogCancel>
+            <AlertDialogAction onClick={descartarESair}>Descartar e sair</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

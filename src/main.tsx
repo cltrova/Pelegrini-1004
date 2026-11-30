@@ -28,9 +28,14 @@ const isVisitas = pathname === "/visitas";
 preloadRoute(pathname);
 
 async function iniciar() {
+  if (isVisitas) {
+    const { default: VisitasApp } = await import("./pages/visitas/VisitasApp");
+    root.render(<VisitasApp />);
+    return;
+  }
   const verificarSessao = async () => (await window.sessaoVisitadorNaEntrada)
     ?? Boolean(await consultarSessaoVisitas(undefined, AbortSignal.timeout?.(5000)));
-  const redirecionamento = !isVisitas && !isLocalPreviewEnabled()
+  const redirecionamento = !isLocalPreviewEnabled()
     ? verificarSessao().catch(() => null).then(sessao => {
       if (!sessao) return false;
       window.location.replace('/visitas');
@@ -39,7 +44,7 @@ async function iniciar() {
     : Promise.resolve(false);
 
   const [{ default: App }, redirecionado] = await Promise.all([
-    isVisitas ? import("./pages/visitas/VisitasApp") : import("./App"),
+    import("./App"),
     redirecionamento,
   ]);
   if (!redirecionado) root.render(<App />);

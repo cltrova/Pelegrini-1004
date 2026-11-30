@@ -3,7 +3,10 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import VisitasApp from './VisitasApp';
 
-vi.mock('next-themes', () => ({ ThemeProvider: ({ children }: PropsWithChildren) => children }));
+vi.mock('next-themes', () => ({
+  ThemeProvider: ({ children }: PropsWithChildren) => children,
+  useTheme: () => ({ resolvedTheme: 'dark', setTheme: vi.fn() }),
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 

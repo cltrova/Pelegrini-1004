@@ -21,6 +21,23 @@ function renderPage(gerencial = false, filiais: SessaoVisitas['filiais'] = [chev
   }} /></QueryClientProvider>);
 }
 
+function abrirDetalhamento() {
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+}
+
+function abrirRevisao() {
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar visita' }));
+}
+
+function enviarFormulario() {
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar visita' }));
+}
+
+async function abrirHistoricoEnviado() {
+  expect(await screen.findByRole('heading', { name: 'Visita registrada' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Ver meus relatórios' }));
+}
+
 describe('Relatórios de visitas', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -51,9 +68,15 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByRole('button', { name: 'Sair' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: ' Oficina Central ' } });
     fireEvent.change(screen.getByLabelText('CNPJ'), { target: { value: '01.234.567/0001-89' } });
+    abrirDetalhamento();
     const atendimento = screen.getByRole('group', { name: 'Atendimento' });
     fireEvent.change(within(atendimento).getByLabelText('Ações'), { target: { value: 'Enviar orçamento' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar relatório' }));
+    abrirRevisao();
+    expect(mock.fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Atendimento', { selector: 'summary' }));
+    expect(screen.getByText('Enviar orçamento')).toBeVisible();
+    enviarFormulario();
+    await abrirHistoricoEnviado();
     expect(await screen.findByText('Oficina Central')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Meus relatórios' })).toHaveAttribute('aria-selected', 'true');
     const [url, post] = mock.fetch.mock.calls.find(([, init]) => init.method === 'POST')!;
@@ -72,7 +95,7 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByText('01.234.567/0001-89')).toBeVisible();
   });
 
-  it('busca uma oficina pelo nome, abre o relatório preenchido e preserva o rascunho', async () => {
+  it('busca o cliente no próprio formulário e preserva o detalhamento ao revisar a identificação', async () => {
     const responderRelatorios = mock.fetch.getMockImplementation()!;
     mock.fetch.mockImplementation(async (url, init) => url.includes('/oficinas/busca?')
       ? Response.json({
@@ -84,14 +107,18 @@ describe('Relatórios de visitas', () => {
       : responderRelatorios(url, init));
 
     renderPage();
+    fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Cadastro a localizar' } });
+    abrirDetalhamento();
     fireEvent.change(within(screen.getByRole('group', { name: 'Atendimento' })).getByLabelText('Ações'), {
       target: { value: 'Falar sobre o orçamento na próxima visita' },
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
     expect(mock.fetch).not.toHaveBeenCalled();
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Oficinas' }), { button: 0, ctrlKey: false });
-    const busca = screen.getByRole('searchbox', { name: 'Nome ou CNPJ' });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar cliente' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Buscar cliente' });
+    const busca = within(dialogo).getByRole('searchbox', { name: 'Nome ou CNPJ' });
     fireEvent.change(busca, { target: { value: 'Diesel Centro' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Buscar', exact: true }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Buscar' }));
     await waitFor(() => {
       const [url, options] = mock.fetch.mock.lastCall!;
       const params = new URL(url, 'https://visitas.example').searchParams;
@@ -106,8 +133,13 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Oficina Diesel no relatório');
     expect(screen.getByLabelText('CNPJ')).toHaveValue('12.ABC.345/01DE-35');
     expect(screen.getByRole('button', { name: 'Cidade' })).toHaveTextContent('Uberlândia - MG');
+    expect(screen.getByText('Bairro no catálogo · Centro')).toBeVisible();
     expect(screen.getByLabelText('Responsáveis por compras')).toHaveValue('');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar relatório' }));
+    abrirDetalhamento();
+    expect(screen.getByLabelText('Ações')).toHaveValue('Falar sobre o orçamento na próxima visita');
+    abrirRevisao();
+    enviarFormulario();
+    await abrirHistoricoEnviado();
     expect(await screen.findByText(/Relatório enviado/)).toBeVisible();
 
     const [, post] = mock.fetch.mock.calls.find(([, options]) => options.method === 'POST')!;
@@ -115,6 +147,7 @@ describe('Relatórios de visitas', () => {
       nome_cliente: 'Oficina Diesel no relatório', cnpj: '12.ABC.345/01DE-35', cidade: 'Uberlândia - MG',
       avaliacoes: { Atendimento: ['', 'Falar sobre o orçamento na próxima visita', ''] },
     });
+    expect(JSON.parse(post.body)).not.toHaveProperty('bairro');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Novo relatório' }), { button: 0, ctrlKey: false });
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
   });
@@ -164,7 +197,10 @@ describe('Relatórios de visitas', () => {
         id: '2', nome_cliente: 'Oficina Central', data_visita: '2026-11-25', cidade: 'Santa Luzia - BA', avaliacoes: {},
       }] });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar relatório' }));
+    abrirDetalhamento();
+    abrirRevisao();
+    enviarFormulario();
+    await abrirHistoricoEnviado();
     expect(await screen.findByText('25/11/2026 · Santa Luzia - BA')).toBeVisible();
     const [, post] = mock.fetch.mock.calls.find(([, init]) => init.method === 'POST')!;
     expect(JSON.parse(post.body)).toMatchObject({ cidade: 'Santa Luzia - BA' });
@@ -188,6 +224,65 @@ describe('Relatórios de visitas', () => {
     renderPage(true, [transmissao], 'chevrolet');
     expect(await screen.findByRole('alert')).toHaveTextContent('Seu acesso a Visitas precisa ser liberado.');
     expect(mock.fetch).not.toHaveBeenCalled();
+  });
+
+  it('valida os obrigatórios em cada etapa e mantém o mesmo cenário ao avançar', () => {
+    renderPage();
+    const formulario = screen.getByRole('form', { name: 'Novo relatório de visita' });
+    const cenario = formulario.parentElement?.querySelector('.visita-percurso svg');
+    expect(cenario).toBeInTheDocument();
+    abrirDetalhamento();
+    const nome = screen.getByLabelText('Nome do cliente');
+    expect(nome).toHaveAttribute('aria-invalid', 'true');
+    expect(nome).toHaveFocus();
+    fireEvent.change(nome, { target: { value: 'Oficina Central' } });
+    abrirDetalhamento();
+    expect(formulario.parentElement?.querySelector('.visita-percurso svg')).toBe(cenario);
+    const data = screen.getByLabelText('Data da visita');
+    fireEvent.change(data, { target: { value: '' } });
+    abrirRevisao();
+    expect(data).toHaveAttribute('aria-invalid', 'true');
+    expect(data).toHaveFocus();
+    expect(mock.fetch).not.toHaveBeenCalled();
+  });
+
+  it('protege o rascunho ao trocar de aba e só o descarta depois da confirmação', async () => {
+    renderPage();
+    const tab = screen.getByRole('tab', { name: 'Meus relatórios' });
+    fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Rascunho em edição' } });
+
+    const saida = new Event('beforeunload', { cancelable: true });
+    expect(window.dispatchEvent(saida)).toBe(false);
+    fireEvent.mouseDown(tab, { button: 0, ctrlKey: false });
+    const aviso = screen.getByRole('alertdialog', { name: 'Descartar o relatório?' });
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Continuar editando' }));
+    expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Rascunho em edição');
+    fireEvent.mouseDown(tab, { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar e sair' }));
+    expect(await screen.findByText('Oficina Central')).toBeVisible();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Novo relatório' }), { button: 0, ctrlKey: false });
+    expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
+  });
+
+  it('realiza um único envio e aguarda a resposta antes de apresentar a confirmação', async () => {
+    let concluir!: (resposta: Response) => void;
+    mock.fetch.mockReturnValueOnce(new Promise(resolve => { concluir = resolve; }));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Oficina Central' } });
+    abrirDetalhamento();
+    abrirRevisao();
+    const formulario = screen.getByRole('form', { name: 'Novo relatório de visita' });
+    enviarFormulario();
+    fireEvent.submit(formulario);
+    expect(await screen.findByRole('button', { name: 'Registrando…' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Oficinas' })).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: 'Visita registrada' })).not.toBeInTheDocument();
+    expect(mock.fetch).toHaveBeenCalledTimes(1);
+    concluir(Response.json({ id: '1' }, { status: 201 }));
+    expect(await screen.findByRole('heading', { name: 'Visita registrada' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar outra visita' }));
+    expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
   });
 
   it('atualiza Meus relatórios pelo botão ao lado dos filtros e mantém o filtro aplicado', async () => {
@@ -221,8 +316,11 @@ describe('Relatórios de visitas', () => {
     mock.fetch.mockRejectedValueOnce(new Error('Não foi possível enviar o relatório.'));
     renderPage();
     fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Oficina Central' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar relatório' }));
+    abrirDetalhamento();
+    abrirRevisao();
+    enviarFormulario();
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível enviar');
+    fireEvent.click(screen.getByRole('button', { name: 'Editar cliente' }));
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Oficina Central');
   });
 
