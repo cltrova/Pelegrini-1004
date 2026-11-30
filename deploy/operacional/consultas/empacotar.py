@@ -1,6 +1,8 @@
 """Gera duas cópias da R19 a partir do executável e manifesto canônicos da R18."""
 import argparse
 import hashlib
+import os
+import shutil
 import json
 import sys
 import subprocess
@@ -34,6 +36,26 @@ def main():
                        input=addon, text=True, check=True)
         with destino.open('rb') as saida:
             output['candidate_sha256' if target == 'teste' else 'loopback_sha256'] = hashlib.file_digest(saida,'sha256').hexdigest()
+    base = args.r18 / 'api_sql_server_R18_teste.exe'
+    bins = {target: args.destino / f'api_sql_server_R19_{target}.exe' for target in expected}
+    prefixos = []
+    for arquivo in bins.values():
+        with base.open('rb') as antigo, arquivo.open('rb') as novo:
+            prefixo = 0
+            while bloco := antigo.read(1024 * 1024):
+                candidato = novo.read(len(bloco))
+                if candidato != bloco:
+                    prefixo += next((i for i,(a,b) in enumerate(zip(bloco,candidato)) if a != b), len(candidato))
+                    break
+                prefixo += len(bloco)
+        prefixos.append(prefixo)
+    output['prefix_bytes'] = min(prefixos)
+    for target, arquivo in bins.items():
+        with arquivo.open('rb') as exe, (args.destino / f'R19-{target}.parte').open('wb') as parte:
+            exe.seek(output['prefix_bytes'], os.SEEK_SET)
+            shutil.copyfileobj(exe, parte)
+    for nome in ('Preparar-Executavel.ps1','Validar-Consultas.ps1','Instalar-Consultas.ps1'):
+        shutil.copy2(src / nome, args.destino / nome)
     views = (args.r18 / 'views_R18_teste.yaml').read_bytes()
     output['yaml_sha256'] = hashlib.sha256(views).hexdigest()
     if output['yaml_sha256'] != 'ac889b0801c6af3994503616d2edaf0a5bd03c00a4728085dceb24ebc05b3e4e':

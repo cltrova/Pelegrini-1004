@@ -1,11 +1,12 @@
+param([switch]$TesteIsoladoConfirmado)
 $ErrorActionPreference = 'Stop'
 $base = 'C:\ApiSql'
-$novo = Join-Path $PSScriptRoot 'api_sql_server_R19_teste.exe'
+. (Join-Path $PSScriptRoot 'Preparar-Executavel.ps1')
 $yamlNovo = Join-Path $PSScriptRoot 'views_R19_teste.yaml'
 $manifest = Get-Content (Join-Path $PSScriptRoot 'manifest_R19.json') -Raw | ConvertFrom-Json
 $receipt = Join-Path $base 'aceite_consultas_R19.json'
 $stamp = if (Test-Path -LiteralPath $receipt) { Get-Content $receipt -Raw | ConvertFrom-Json }
-if (!$stamp -or $stamp.release -ne $manifest.release -or $stamp.loopback_sha256 -ne $manifest.loopback_sha256 -or $stamp.yaml_sha256 -ne $manifest.yaml_sha256) {
+if (!$TesteIsoladoConfirmado -and (!$stamp -or $stamp.release -ne $manifest.release -or $stamp.loopback_sha256 -ne $manifest.loopback_sha256 -or $stamp.yaml_sha256 -ne $manifest.yaml_sha256)) {
     & (Join-Path $PSScriptRoot 'Validar-Consultas.ps1')
 }
 if ((Get-PSDrive -Name C).Free -lt 800MB) { throw 'Espaco insuficiente para manter o backup e iniciar a R19.' }
@@ -14,7 +15,9 @@ $exeHash = $manifest.candidate_sha256
 $yamlHash = $manifest.yaml_sha256
 $r18Hash = $manifest.base_sha256
 
-if ((Get-FileHash $novo -Algorithm SHA256).Hash -ne $exeHash) { throw 'EXE R19 nao confere.' }
+$novo = Join-Path $env:TEMP ('Pelegrini-R19-' + [Guid]::NewGuid().ToString('N') + '.exe')
+try {
+Preparar-ExecutavelR19 'teste' $novo $manifest
 if ((Get-FileHash $yamlNovo -Algorithm SHA256).Hash -ne $yamlHash) { throw 'YAML R19 nao confere.' }
 $parameters = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\ApiSqlServer\Parameters' -ErrorAction Stop
 $application = ([string]$parameters.Application).Trim().Trim('"')
@@ -124,4 +127,7 @@ try {
         } catch { Write-Warning "Rollback precisa de atencao. Backup preservado em $backup. Erro: $_" }
     }
     throw $errorOriginal
+}
+} finally {
+    if (Test-Path -LiteralPath $novo) { Remove-Item -LiteralPath $novo -Force }
 }

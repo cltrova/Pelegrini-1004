@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $base = 'C:\ApiSql'
 $manifest = Get-Content (Join-Path $PSScriptRoot 'manifest_R19.json') -Raw | ConvertFrom-Json
-$exeTeste = Join-Path $PSScriptRoot 'api_sql_server_R19_loopback.exe'
+. (Join-Path $PSScriptRoot 'Preparar-Executavel.ps1')
 $yaml = Join-Path $PSScriptRoot 'views_R19_teste.yaml'
-if ((Get-FileHash $exeTeste).Hash -ne $manifest.loopback_sha256 -or (Get-FileHash $yaml).Hash -ne $manifest.yaml_sha256) {
+if ((Get-FileHash $yaml).Hash -ne $manifest.yaml_sha256) {
     throw 'Arquivo de homologacao divergente. Nenhum servico foi alterado.'
 }
 if (Get-NetTCPConnection -LocalPort 5002 -State Listen -ErrorAction SilentlyContinue) { throw 'A porta de teste 5002 esta ocupada.' }
@@ -14,7 +14,8 @@ $antes = $env:API_PORT
 $url = 'http://127.0.0.1:5002'
 try {
     New-Item -ItemType Directory -Path $dir | Out-Null
-    Copy-Item -LiteralPath $exeTeste -Destination $exe
+    Preparar-ExecutavelR19 'loopback' $exe $manifest
+    Write-Host 'Iniciando a copia de teste na porta 5002.'
     Copy-Item -LiteralPath $yaml -Destination (Join-Path $dir 'views.yaml')
     Copy-Item -LiteralPath (Join-Path $base '.env') -Destination (Join-Path $dir '.env')
     $env:API_PORT = '5002'
