@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { useComercialData } from '@/hooks/useComercialData';
 import ClientesPage from './ClientesPage';
@@ -96,7 +97,10 @@ const clientes = [
   }),
 ];
 
-function mockClientesData(overrides: Partial<ReturnType<typeof useComercialData>> = {}) {
+type DadosClientes = ReturnType<typeof useComercialData>;
+type DadosClientesMock = Omit<Partial<DadosClientes>, 'kpis'> & { kpis?: Partial<DadosClientes['kpis']> };
+
+function mockClientesData(overrides: DadosClientesMock = {}) {
   vi.mocked(useComercialData).mockReturnValue({
     pedidos: [],
     devolucoes: [],
@@ -123,12 +127,17 @@ function QueryLocation() {
 }
 
 function renderClientesPage(address = '/comercial/clientes') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <main aria-label="Modulo comercial">
       <ClientesPage />
       <QueryLocation />
     </main>,
-    { wrapper: ({ children }) => <MemoryRouter initialEntries={[address]}>{children}</MemoryRouter> },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}><MemoryRouter initialEntries={[address]}>{children}</MemoryRouter></QueryClientProvider>
+      ),
+    },
   );
 }
 
@@ -390,7 +399,7 @@ describe('ClientesPage compacta', () => {
       isLoading: true,
       isFetching: true,
     });
-    rerender(<ClientesPage />, { wrapper: MemoryRouter });
+    rerender(<ClientesPage />);
 
     const searchButton = screen.getByRole('button', { name: 'Buscar' });
     expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeInTheDocument();
@@ -406,7 +415,7 @@ describe('ClientesPage compacta', () => {
     const values = indicators.textContent;
 
     mockClientesData({ error: new Error('Falha no refresh') });
-    rerender(<ClientesPage />, { wrapper: MemoryRouter });
+    rerender(<ClientesPage />);
     expect(screen.getByRole('status', { name: 'Falha ao atualizar clientes' })).toBeVisible();
     expect(screen.getByRole('table')).toBe(table);
     expect(indicators.textContent).toBe(values);
@@ -415,14 +424,14 @@ describe('ClientesPage compacta', () => {
     expect(refetchQueries).toHaveBeenCalledWith({ queryKey: ['comercial', 'raw', '1004'], type: 'active' });
 
     mockClientesData({ error: new Error('Falha no refresh'), isFetching: true });
-    rerender(<ClientesPage />, { wrapper: MemoryRouter });
+    rerender(<ClientesPage />);
     const retryButton = screen.getByRole('button', { name: 'Tentar atualizar clientes novamente' });
     expect(retryButton).toBeDisabled();
     expect(within(retryButton).getByTestId('loading-indicator')).toHaveClass('h-4', 'w-4');
     expect(screen.getByRole('table')).toBe(table);
 
     mockClientesData();
-    rerender(<ClientesPage />, { wrapper: MemoryRouter });
+    rerender(<ClientesPage />);
     expect(screen.queryByRole('status', { name: 'Falha ao atualizar clientes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tentar atualizar clientes novamente' })).not.toBeInTheDocument();
     expect(screen.getByRole('table')).toBe(table);
@@ -455,9 +464,9 @@ describe('ClientesPage compacta', () => {
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
     const geographicViewport = await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' });
-    const geographicPanel = within(geographicViewport).getByTestId('enterprise-data-panel');
+    const geographicPanel = within(geographicViewport).getByRole('region', { name: 'Ranking' });
     expect(geographicViewport).not.toHaveClass('commercial-chart-frame', 'commercial-detail-panel');
-    expect(geographicPanel).toHaveClass('commercial-chart-frame');
+    expect(geographicPanel).toHaveClass('geo-panel--ranking');
     expectNoNestedCommercialPanels(geographicViewport);
   });
 
@@ -478,10 +487,18 @@ describe('ClientesPage compacta', () => {
     renderClientesPage('/comercial/clientes?origem=dashboard');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
     const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
-    expect(panel).toContainElement(await screen.findByRole('heading', { name: 'Faturamento líquido por UF' }));
+    expect(panel).toContainElement(await screen.findByRole('heading', { name: 'Inteligência geográfica' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'UF' }));
     expect(within(panel).getByText('SP')).toBeVisible();
     expect(within(panel).queryByText('Painel geográfico gerencial')).not.toBeInTheDocument();
     expect(screen.getByLabelText('URL da subaba')).toHaveTextContent('?origem=dashboard&aba=geografica');
+    const sp = within(panel).getByRole('button', { name: /^\d+ SP / });
+    fireEvent.click(sp, { detail: 0 });
+    expect(within(panel).getByRole('button', { name: 'Remover SP' })).toBeVisible();
+    fireEvent.doubleClick(sp);
+    expect(await screen.findByRole('dialog', { name: 'SP' })).toHaveTextContent('Oficina Central');
+    expect(screen.getByRole('dialog', { name: 'SP' })).not.toHaveTextContent('Cliente Ranking');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   });
 
   it('aplica filtros pendentes somente ao buscar e restaura o periodo inicial ao limpar', () => {

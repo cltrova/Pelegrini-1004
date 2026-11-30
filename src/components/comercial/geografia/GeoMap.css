@@ -8,6 +8,8 @@
   --pgeo-grid: #d9e6ef;
   --pgeo-land: #f5f8fa;
   --pgeo-boundary: #899fae;
+  --pgeo-state-line: #162c3e;
+  --pgeo-state-halo: #eaf3f9;
   --pgeo-positive-light: #cceff6;
   --pgeo-positive: #126c97;
   --pgeo-negative: #ce667d;
@@ -15,7 +17,8 @@
   --pgeo-missing: #7b909e;
   --pgeo-hatch: #526a7a;
   --pgeo-selected: #213951;
-  --pgeo-highlight: #1764b6;
+  --pgeo-highlight: #095ba5;
+  --pgeo-outline-halo: #f5faff;
   min-width: 0;
   color: var(--pgeo-text);
   background: var(--pgeo-card);
@@ -30,6 +33,7 @@
   --pgeo-boundary: #7590a4;
   --pgeo-selected: #f1f7fb;
   --pgeo-highlight: #84c0ff;
+  --pgeo-outline-halo: #101f2d;
 }
 
 .pgeo-map__header,
@@ -127,7 +131,8 @@
 
 .pgeo-map__base,
 .pgeo-map__shape,
-.pgeo-map__outline {
+.pgeo-map__boundary-path,
+.pgeo-map__outline path {
   fill-rule: evenodd;
   vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
@@ -142,6 +147,10 @@
 .pgeo-map__shape {
   stroke: var(--pgeo-boundary);
   stroke-width: 0.7;
+}
+
+.pgeo-map__viewport svg:is([data-level='regiao'], [data-level='uf']) .pgeo-map__shape {
+  stroke: none;
 }
 
 .pgeo-map__shape[role='button'] {
@@ -169,22 +178,59 @@
   stroke-width: 0.95;
 }
 
-.pgeo-map__outline {
+.pgeo-map__boundaries {
   fill: none;
-  stroke: var(--pgeo-selected);
-  stroke-width: 2;
-  pointer-events: none;
+  stroke: var(--pgeo-state-line);
+  stroke-width: 1.2px;
 }
 
-.pgeo-map__outline[data-highlighted] {
-  stroke: var(--pgeo-highlight);
-  stroke-width: 2.8;
+.pgeo-map__boundary-halo {
+  stroke: var(--pgeo-state-halo);
+  stroke-width: 2.6px;
+}
+
+.pgeo-map__outline {
+  --pgeo-outline-color: var(--pgeo-highlight);
+  --pgeo-outline-width: 1.9px;
+  fill: none;
+}
+
+.pgeo-map__outline[data-selected] {
+  --pgeo-outline-color: var(--pgeo-selected);
+  --pgeo-outline-width: 2.8px;
+}
+
+.pgeo-map__outline[data-selected][data-highlighted] {
+  --pgeo-outline-width: 3.2px;
+}
+
+.pgeo-map__outline[data-focused] .pgeo-map__outline-line {
+  stroke-dasharray: 4px 2px;
+}
+
+.pgeo-map__outline-halo {
+  stroke: var(--pgeo-outline-halo);
+  stroke-width: calc(var(--pgeo-outline-width) + 1.8px);
+}
+
+.pgeo-map__outline-line {
+  stroke: var(--pgeo-outline-color);
+  stroke-width: var(--pgeo-outline-width);
+}
+
+.pgeo-map__state-labels text {
+  fill: var(--pgeo-state-line);
+  stroke: var(--pgeo-state-halo);
+  stroke-width: 0.16em;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-weight: 750;
 }
 
 .pgeo-map__shape:focus-visible {
   outline: none;
-  stroke: var(--pgeo-focus);
-  stroke-width: 2.5;
 }
 
 .pgeo-map__control:focus-visible,

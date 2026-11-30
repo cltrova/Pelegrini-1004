@@ -533,19 +533,26 @@ class GeoAnalysis:
                      and (key := place.key(self._dimension))}
         return {"all": False, "keys": sorted(key for key in locations if self._scope_covered(key))}
 
-    def _never_billed(self):
+    @cached_property
+    def _municipalities_with_proof(self):
         if self._dimension != "cities" or not self._coverage.covers(self._period):
-            return []
+            return ()
         if (self._start is None or self._person_selected("salespeople")) and not self._history_available(self._end):
-            return []
+            return ()
         narrowed = self._has_entity_filter()
         if narrowed and not self._coverage.roster:
+            return ()
+        selected = {client.place.ibge for client in self._roster.values()} if narrowed else set()
+        return tuple(place for code, place in self._municipalities.by_code.items()
+                     if (not narrowed or code in selected) and self._place_matches(place)
+                     and self._coverage.covers_place(place))
+
+    def _never_billed(self):
+        if not self._municipalities_with_proof:
             return []
         billed = {self._clients[key].place.ibge for key in self._buyers}
-        selected = {client.place.ibge for client in self._roster.values()}
-        return _ranked(place.location("cities", 0) for code, place in self._municipalities.by_code.items()
-                       if code not in billed and (not narrowed or code in selected)
-                       and self._place_matches(place) and self._coverage.covers_place(place))
+        return _ranked(place.location("cities", 0) for place in self._municipalities_with_proof
+                       if place.ibge not in billed)
 
     @cached_property
     def _declines(self):
@@ -608,6 +615,7 @@ class GeoAnalysis:
             "locations": self._locations(),
             "mapCoverage": self._map_coverage(),
             "neverBilled": self._never_billed(),
+            "neverBilledVerified": bool(self._municipalities_with_proof),
             "opportunities": {"semCompra": len(self._opportunities["semCompra"]) if sem_compra_complete else None,
                               "inativos90": len(self._opportunities["inativos90"]) if portfolio_complete else None,
                               "inativos180": len(self._opportunities["inativos180"]) if portfolio_complete else None,
