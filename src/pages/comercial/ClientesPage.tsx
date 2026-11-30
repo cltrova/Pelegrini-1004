@@ -296,7 +296,8 @@ export default function ClientesPage() {
   const isRefreshing = (isLoading || isFetching) && hasResolvedData;
   const blockingError = error && !hasResolvedData;
   const showBlockingLoading = isLoadingEmpresa || (!error && !hasResolvedData);
-  const pageClassName = 'clientes-page commercial-clients h-[calc(100dvh-9.5rem)] max-h-[calc(100dvh-9.5rem)] overflow-hidden overflow-x-hidden px-3 pb-3 pt-2 sm:px-4 md:h-full md:max-h-full';
+  const pageClassName = cn('clientes-page commercial-clients overflow-hidden overflow-x-hidden px-3 pb-3 pt-2 sm:px-4',
+    isGeographicTab ? 'h-full max-h-full flex-1' : 'h-[calc(100dvh-9.5rem)] max-h-[calc(100dvh-9.5rem)] md:h-full md:max-h-full');
 
   const showCommercialData = !showBlockingLoading && !blockingError;
   const retryClientes = () => { void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' }); };
@@ -320,6 +321,8 @@ export default function ClientesPage() {
       vendedores={vendedoresDisponiveis}
       showVendedorFilter
       useNativeControls
+      presentation={isGeographicTab ? 'popover' : undefined}
+      hideActiveCount={isGeographicTab}
     />
   );
   const renderCommercialGeography = (onRetryGeografia?: () => void) => (

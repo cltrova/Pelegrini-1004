@@ -45,7 +45,10 @@ export default function ClientesGeografiaComercial({
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <MapPin size={18} aria-hidden="true" /> Faturamento líquido por UF
         </h2>
-        {periodo && <span className="geo-period">{geoPeriod({ start: periodo.inicio, end: periodo.fim })}</span>}
+        <div className="geo-header-actions">
+          {periodo && <span className="geo-period">{geoPeriod({ start: periodo.inicio, end: periodo.fim })}</span>}
+          {filtros}
+        </div>
       </header>
       {onRetryGeografia && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1">
@@ -57,7 +60,6 @@ export default function ClientesGeografiaComercial({
           </Button>
         </div>
       )}
-      <div className="shrink-0">{filtros}</div>
       {carregando ? (
         <LoadingState message="Carregando a distribuição geográfica" variant="content" className="geo-page-state" />
       ) : erro ? (
@@ -68,7 +70,7 @@ export default function ClientesGeografiaComercial({
         <p className="grid flex-1 place-items-center text-sm text-muted-foreground">Nenhum cliente encontrado no período.</p>
       ) : (
         <ComercialDataViewport ariaLabel="Distribuição geográfica dos clientes" className="flex-1 p-2">
-          <div className="grid min-w-0 items-start gap-2 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+          <div className="grid min-w-0 items-start gap-2 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] [&_.pgeo-map__canvas]:h-[clamp(14rem,45dvh,27rem)]">
             <GeoMap level="uf" items={mapItems} metricLabel="Faturamento líquido"
               formatValue={value => geoValue(value, true)}
               selected={selecionado ? [selecionado] : []} highlighted={destaque}
