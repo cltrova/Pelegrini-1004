@@ -10,10 +10,9 @@
 
 [data-registro-chevrolet="true"] > .visita-navegacao {
   z-index: 1;
-  order: 1;
   align-self: center;
   width: min(calc(100% - 1.25rem), 52rem);
-  padding: .3rem 0 max(.5rem, env(safe-area-inset-bottom));
+  padding: max(.5rem, env(safe-area-inset-top)) 0 .3rem;
   border: 0;
 }
 @media (max-width: 470px) {
@@ -37,9 +36,9 @@
   padding-block: .65rem;
 }
 
-.visita-wizard::before {
+.visita-wizard::after {
   content: "";
-  /* Compensa o rodapé para centralizar o cartão na tela quando houver altura. */
+  /* Equilibra o espaço das abas no topo quando há altura para centralizar o cartão. */
   flex: 0 1 max(0px, calc(100cqh - 100% - 1.3rem));
 }
 
