@@ -26,6 +26,7 @@ export interface PelegriniStockPage {
   cod_empresa_bi: number;
   cod_empresas: number[];
   atualizado_em: string;
+  origem_dados?: string;
   total_registros: number;
   total_itens: number;
   pagina: number;

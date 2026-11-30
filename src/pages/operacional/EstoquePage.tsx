@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useEstoqueData } from '@/hooks/useEstoqueData';
+import type { GiroRecorte } from '@/hooks/estoquePreparado';
 import type { EstoqueRecord, GiroFiltersState, GiroStatus, ViewMode } from '@/types/estoque';
 import type { StockQuickFilter } from '@/components/operacional/estoque/estoqueIntelligence';
 import { defaultStockPageQuery, type StockPageQuery } from '@/components/operacional/estoque/stockPagedApi';
@@ -95,7 +96,15 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   const [viewMode, setViewMode] = useState<ViewMode>('consolidado');
   const [stockPageQuery, setStockPageQuery] = useState<StockPageQuery>(defaultStockPageQuery);
   const updateStockPageQuery = useCallback((next: StockPageQuery) => setStockPageQuery(current => JSON.stringify(current) === JSON.stringify(next) ? current : next), []);
-  const { activeCompanyCode, consolidadoData, detalhadoData, giroData, overviewData, overviewError, overviewStatus, overviewLastUpdated, isLoading, isInitialLoading, empresa, sourceErrors, sourceStatus, sourceLastUpdated, lastSuccessfulUpdate, partialSources, recoveredSources, recoveryStatus, isFetching, refetch, isServerPagedStock, stockPage, stockPageLoading, stockColumnFiltersSupported } = useEstoqueData(activeTab === 'giro' ? giroFilters.periodoMeses : overviewMonths, activeTab, overviewFilters, viewMode, stockPageQuery);
+  const [giroCompleto, setGiroCompleto] = useState(false);
+  const [ordemGiro, setOrdemGiro] = useState<GiroRecorte>({});
+  const recorteGiro: GiroRecorte = { ...ordemGiro };
+  if (giroFilters.marcas.length) recorteGiro.marcas = giroFilters.marcas;
+  if (giroFilters.grupos.length) recorteGiro.grupos = giroFilters.grupos;
+  if (giroFilters.empresas.length) recorteGiro.empresas = giroFilters.empresas;
+  if (giroFilters.statusFilter.length) recorteGiro.status = giroFilters.statusFilter;
+  if (giroFilters.searchTerm) recorteGiro.busca = giroFilters.searchTerm;
+  const { usaGiroPreparado, giroAtual, giroCompletoCarregado, giroCompletoErro, activeCompanyCode, consolidadoData, detalhadoData, giroData, overviewData, overviewError, overviewStatus, overviewLastUpdated, isLoading, isInitialLoading, empresa, sourceErrors, sourceStatus, sourceLastUpdated, lastSuccessfulUpdate, partialSources, recoveredSources, recoveryStatus, isFetching, refetch, isServerPagedStock, stockPage, stockPageLoading, stockColumnFiltersSupported } = useEstoqueData(activeTab === 'giro' ? giroFilters.periodoMeses : overviewMonths, activeTab, overviewFilters, viewMode, stockPageQuery, giroCompleto, recorteGiro);
   const { codEmpresaContexto, filialAtiva } = useFilialSelecionada();
 
   const [pendingGiro, setPendingGiro] = useState<GiroFiltersState>(DEFAULT_GIRO_FILTERS);
@@ -119,7 +128,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
     ? consolidadoData
     : activeSource === 'detalhado' ? detalhadoData : giroData;
   const isOverview = activeTab === 'overview';
-  const hasCurrentViewData = isOverview ? Boolean(overviewData) : activeSourceData.length > 0 || Boolean(isServerPagedStock && stockPage);
+  const hasCurrentViewData = (activeTab === 'giro' && Boolean(giroAtual)) || (isOverview ? Boolean(overviewData) : activeSourceData.length > 0 || Boolean(isServerPagedStock && stockPage));
   const branchKey = `${codEmpresaContexto ?? empresa?.cod_empresa_bi ?? 'empresa'}:${filialAtiva ?? 'sem-filial'}`;
   const activeSourceError = isOverview ? overviewError : sourceErrors?.[activeSource];
   const activeSourceState = isOverview
@@ -137,7 +146,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   );
   const detailedStockLoading = activeTab === 'central' && viewMode === 'detalhado'
     && sourceStatus?.detalhado === 'loading' && detalhadoData.length === 0;
-  const movementLoading = (activeTab === 'giro' || activeTab === 'assistente') && sourceStatus?.giro === 'loading' && giroData.length === 0;
+  const movementLoading = !usaGiroPreparado && (activeTab === 'giro' || activeTab === 'assistente') && sourceStatus?.giro === 'loading' && giroData.length === 0;
   const overviewDependencyLoading = isOverview && overviewStatus === 'loading' && !overviewData;
   const activeSourceLoading = overviewDependencyLoading || (!isOverview && !hasCurrentViewData && !activeSourceError && (
     activeSourceState === 'loading'
@@ -174,10 +183,10 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
               ? 'Dados atualizados'
               : 'Fonte aguardando consulta';
 
-  const filterOptions = useMemo(() => ({
+  const filterOptions = useMemo(() => giroAtual?.opcoes ?? ({
     marcas: [...new Set(estoqueData.map(r => r.marca))].sort(),
     grupos: [...new Set(estoqueData.map(r => (r.grupo && String(r.grupo).trim()) || 'Sem grupo'))].sort(),
-  }), [estoqueData]);
+  }), [estoqueData, giroAtual]);
 
   const applyGiroFilters = () => setGiroFilters({ ...pendingGiro });
 
@@ -215,6 +224,8 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   }, [sourceNoticeFingerprint]);
 
   useEffect(() => {
+    setGiroCompleto(false);
+    setOrdemGiro({});
     setOverviewMonths(3);
     setOverviewFilters({brand: '', group: '', branch: ''});
     setGiroFilters(DEFAULT_GIRO_FILTERS);
@@ -259,7 +270,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
 
   const companyContextLoading = !empresa && (isLoading || isInitialLoading);
 
-  if (companyContextLoading || (activeSourceLoading && isLoading && !detailedStockLoading && !movementLoading)) {
+  if (companyContextLoading || (!usaGiroPreparado && activeSourceLoading && isLoading && !detailedStockLoading && !movementLoading)) {
     return (
       <EstoqueWorkspace>
         <EstoqueDataViewport className="p-4"><LoadingState variant="content" /></EstoqueDataViewport>
@@ -275,7 +286,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
     );
   }
 
-  if (activeSourceLoading && !detailedStockLoading && !movementLoading) {
+  if (activeSourceLoading && !usaGiroPreparado && !detailedStockLoading && !movementLoading) {
     return (
       <EstoqueWorkspace>
         <EstoqueDataViewport
@@ -410,6 +421,11 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
         <TabsContent className="m-0 min-h-0 flex-1 overflow-hidden data-[state=active]:flex data-[state=active]:flex-col" aria-labelledby="pelegrini-tab-giro" id="pelegrini-tabpanel-giro" value="giro">
           <Suspense fallback={<EstoqueTabFallback />}>
             <LazyGiroEstoqueTab
+              prepared={usaGiroPreparado && !giroCompleto ? giroAtual : undefined}
+              busy={usaGiroPreparado && (giroCompleto ? !giroCompletoCarregado : !giroAtual)}
+              loadError={usaGiroPreparado && giroCompleto ? giroCompletoErro?.message : undefined}
+              onRequestFull={usaGiroPreparado ? () => setGiroCompleto(true) : undefined}
+              onQueryChange={usaGiroPreparado && !giroCompleto ? (v) => setOrdemGiro(old => ({ ...old, ...v })) : undefined}
               activeCompanyCode={activeCompanyCode}
               giroData={giroData}
               estoqueData={estoqueData}

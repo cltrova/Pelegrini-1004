@@ -19,7 +19,10 @@ import type { Empresa } from '@/hooks/useEmpresaConfig';
 import { supabase } from '@/integrations/supabase/client';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 
+import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
+
 type Dados = {
+  origem_dados?: string;
   cod_empresa_bi: number;
   cod_empresas: number[];
   atualizado_em: string;
@@ -64,6 +67,7 @@ export async function buscarProdutividade(_empresa: Empresa, inicio: string, fim
       result.por_dia_responsavel.some(row => Number(row.cod_empresa_bi) !== 10041 || !filialPermitida(row.cod_empresa))) {
     throw new Error('A resposta não corresponde à Casa Chevrolet selecionada.');
   }
+  if (result.origem_dados !== undefined && !origemVigente(result.origem_dados)) throw new Error('Os dados de produtividade venceram.');
   return result;
 }
 
@@ -153,7 +157,7 @@ function FiltrosProdutividade({ value, onApply }: { value: Filtros; onApply: (fi
 }
 
 export default function ProdutividadePage() {
-  const { empresa, isLoading } = useEmpresaAtiva();
+  const { empresa, isLoading, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const companhia = resolveCodEmpresaBiParam(empresa, filialAtiva);
   const [filters, setFilters] = useState(filtrosIniciais);
@@ -163,13 +167,17 @@ export default function ProdutividadePage() {
   const focusActivity = useRef(false);
   const { inicio, fim, filial } = filters;
   const query = useQuery({
-    queryKey: ['produtividade-chevrolet', empresa?.id, companhia, inicio, fim, filial],
+    queryKey: ['produtividade-chevrolet', empresa?.id, usuarioId, companhia, inicio, fim, filial],
     queryFn: ({ signal }) => buscarProdutividade(empresa!, inicio, fim, filial, signal),
     select: selecionarProdutividadeEstoque,
     enabled: !!empresa && companhia === '10041',
     staleTime: 30_000,
+    refetchInterval: q => q.state.data?.origem_dados ? 15_000 : false,
     retry: false,
   });
+
+  const vigente = useOrigemVigente(query.data?.origem_dados);
+  const dados = vigente ? query.data : undefined;
 
   useEffect(() => {
     if (activeTab === activityTab && focusActivity.current) {
@@ -210,20 +218,20 @@ export default function ProdutividadePage() {
           </div>
         </div>
       </div>
-      {query.isLoading && <LoadingState message="Carregando produtividade" variant="content" />}
+      {(query.isLoading || !vigente && !query.isError) && <LoadingState message="Carregando produtividade" variant="content" />}
       {query.isError && <ErrorState message={query.error instanceof Error ? query.error.message : 'Não foi possível consultar os dados.'} onRetry={() => query.refetch()} />}
       <section id={'pelegrini-tabpanel-' + overviewTab} aria-labelledby={'pelegrini-tab-' + overviewTab}
         role="tabpanel" tabIndex={0} hidden={activeTab !== overviewTab}
         className={activeTab === overviewTab ? 'flex flex-1 flex-col gap-2 p-2 outline-none sm:p-3' : 'hidden'}>
-        {activeTab === overviewTab && query.data && (
-          <ProdutividadeDashboard key={[inicio, fim, filial].join('|')} rows={query.data.por_dia_responsavel}
-            resumo={query.data.resumo} onCollaborator={openCollaboratorActivity} />
+        {activeTab === overviewTab && dados && (
+          <ProdutividadeDashboard key={[inicio, fim, filial].join('|')} rows={dados.por_dia_responsavel}
+            resumo={dados.resumo} onCollaborator={openCollaboratorActivity} />
         )}
       </section>
       <section id={'pelegrini-tabpanel-' + activityTab} aria-labelledby={'pelegrini-tab-' + activityTab}
         ref={activityPanel} role="tabpanel" tabIndex={0} hidden={activeTab !== activityTab} className="p-2 outline-none sm:p-3">
-        {activeTab === activityTab && query.data && (
-          <ProdutividadeAtividades rows={query.data.por_dia_responsavel} periodo={filters}
+        {activeTab === activityTab && dados && (
+          <ProdutividadeAtividades rows={dados.por_dia_responsavel} periodo={filters}
             collaborator={collaborator} onCollaboratorChange={setCollaborator} />
         )}
       </section>

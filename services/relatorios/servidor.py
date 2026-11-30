@@ -18,7 +18,7 @@ ROTA_PRODUTOS = '/interno/relatorios/produtos'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
-FILTROS_ESTOQUE = {'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
+FILTROS_ESTOQUE = {'recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 
 
 class CacheEstoque:
@@ -169,6 +169,15 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {key: value[0] for key, value in pares.items()}
                 meses = int(params.get('periodo_meses', 3))
+                giro = url.path == ROTA_ESTOQUE and 'painel' in params
+                if giro and (params['painel'] != 'giro' or params.get('cod_empresa_bi') != '10041'
+                        or meses != 3 or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
+                    raise ValueError('Recorte de Giro inválido')
+                if 'recorte' in params and (not giro or len(params['recorte'])>8192):
+                    raise ValueError('Recorte inválido')
+                if giro:
+                    from giro_chevrolet import validar_filtros
+                    filtros_giro = validar_filtros(json.loads(params.get('recorte','{}')))
                 if url.path == ROTA_ESTOQUE and meses not in (3, 6, 12):
                     raise ValueError('Período de estoque inválido')
                 inicio, fim = data(params.get('inicio')), data(params.get('fim'))
@@ -203,7 +212,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 start = perf_counter()
-                if url.path == ROTA_ESTOQUE:
+                if giro:
+                    from giro_chevrolet import primeira_pagina
+                    resultado = cache_estoque.obter((base, 'giro', params.get('recorte','')), lambda: primeira_pagina(base, filtros=filtros_giro))
+                elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
                     resultado = cache_estoque.obter((base, meses, marca, grupo, filial),

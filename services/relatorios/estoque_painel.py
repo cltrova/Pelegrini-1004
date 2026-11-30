@@ -26,6 +26,22 @@ def _distribuicao(produtos, campo):
             for nome, (valor, quantidade) in sorted(grupos.items(), key=lambda item: -item[1][0])[:8]]
 
 
+def origem_reconciliada(db, instante):
+    origem = db.execute('SELECT identidade,watermark,origem FROM captura').fetchone()
+    catalogo = db.execute('SELECT identidade,watermark,origem,concluido FROM captura_catalogo').fetchone()
+    pendentes = db.execute('SELECT COUNT(*) FROM captura_lotes WHERE proximo < fim').fetchone()[0]
+    confirmacao = db.execute('SELECT reconciliada FROM captura_confirmacao').fetchone()
+    ultimas = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
+    if (not origem or not catalogo or not catalogo[3] or origem != catalogo[:3] or pendentes
+            or not confirmacao or not confirmacao[0] or not ultimas or not ultimas[0]):
+        raise RelatorioVencido('A base de estoque ainda não foi reconciliada')
+    quando = origem[2].replace(tzinfo=timezone.utc)
+    idade = instante - quando
+    if idade.total_seconds() < 0 or idade >= VALIDADE:
+        raise RelatorioVencido('Os dados de estoque venceram')
+    return quando, str(origem[1])
+
+
 def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=None, instante=None):
     if meses not in (3, 6, 12) or any(not isinstance(v, str) or len(v) > 120 for v in (marca, grupo, filial)):
         raise ValueError('Filtro da visão geral inválido')
@@ -38,18 +54,7 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
     with closing(base._db.cursor()) as db:
         db.begin()
         try:
-            origem = db.execute('SELECT identidade,watermark,origem FROM captura').fetchone()
-            catalogo = db.execute('SELECT identidade,watermark,origem,concluido FROM captura_catalogo').fetchone()
-            pendentes = db.execute('SELECT COUNT(*) FROM captura_lotes WHERE proximo < fim').fetchone()[0]
-            confirmacao = db.execute('SELECT reconciliada FROM captura_confirmacao').fetchone()
-            ultimas = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
-            if (not origem or not catalogo or not catalogo[3] or origem != catalogo[:3] or pendentes
-                    or not confirmacao or not confirmacao[0] or not ultimas or not ultimas[0]):
-                raise RelatorioVencido('A base de estoque ainda não foi reconciliada')
-            quando = origem[2].replace(tzinfo=timezone.utc)
-            idade = instante - quando
-            if idade.total_seconds() < 0 or idade >= VALIDADE:
-                raise RelatorioVencido('Os dados de estoque venceram')
+            quando, versao = origem_reconciliada(db, instante)
 
             estoque = db.execute('''WITH ultimas AS (
                 SELECT M.filial,M.produto,MAX(M.instante) instante
@@ -169,4 +174,4 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
         'topExcess': sorted(excesso, key=lambda p: -p['valor_estoque'])[:10]}
     if datetime.now(timezone.utc) - quando >= VALIDADE:
         raise RelatorioVencido('Os dados de estoque venceram durante a consulta')
-    return {'origem': quando, 'versao': str(origem[1]), 'dados': dados}
+    return {'origem': quando, 'versao': versao, 'dados': dados}
