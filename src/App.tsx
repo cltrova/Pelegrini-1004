@@ -71,6 +71,12 @@ function GuardSpinner() {
   return <LoadingState message="Carregando aplicacao" variant="screen" />;
 }
 
+export function PrecarregarAcesso() {
+  useUserModulePermissions();
+  useEmpresaAtiva();
+  return null;
+}
+
 function PrecarregarProdutos() {
   const { user, codEmpresa, isMaster } = useAuth();
   const { empresaSelecionada } = useEmpresaSelecionada();
@@ -190,6 +196,7 @@ const App = () => (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <EmpresaSelecionadaProvider>
+          <PrecarregarAcesso />
           {import.meta.env.VITE_PRODUTOS_PREPARADOS === 'true' && <PrecarregarProdutos />}
           <FilialSelecionadaProvider>
             <AppInstallBranding />
