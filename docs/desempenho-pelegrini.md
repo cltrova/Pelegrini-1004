@@ -248,3 +248,18 @@ Três rodadas no navegador autenticado da Chevrolet, com a mesma sequência de n
 O período oferecido pelo Giro da Chevrolet é de três meses. A janela de análise e a ação de exibir todos os registros usam a consulta completa. Os tempos da tabela cobrem as operações indicadas. O serviço de Estoque nas duas empresas atingiu 519,13 MiB e o gateway 63,20 MiB desde sua respectiva inicialização.
 
 Na mesma investigação, a Central levou 9,107 s no portal e a Produtividade mensal 13,371 s. Na comparação das consultas à origem, a central passou de 5,819 s para 3,116 s e a leitura de atividades de 8,805 s para 5,073 s. A página e os totais da Central coincidiram, e as duas consultas de atividades retornaram as mesmas 12.309 linhas, incluindo repetições. Esses testes de SQL precedem o teste da R19 no Windows e o aceite em navegador dessas duas telas.
+
+### 30/11/2026 — R19 em produção, Central e Produtividade da Chevrolet
+
+O instalador do Windows aprovou a cópia isolada na porta 5002, trocou o serviço e verificou a Central e a exigência de sessão na Produtividade. No teste isolado, as duas leituras da Central levaram 4.284 ms e 320 ms e retornaram 56.544 produtos. O portal oficial serviu a revisão `526b03fae4ae6ad70964ad6db00b355679061468` (2.10.7). A resposta mensal em produção identificou a R19. O contrato da Central continua identificando a R15 de Estoque.
+
+Medições no navegador autenticado como gerente da Chevrolet (empresa 10041, filiais 2 e 3). Cada rodada começou com o cache HTTP e o service worker desativados na abertura de Estoque. O clique em Central exigiu a resposta paginada e a página disponível para exportação. A navegação direta para Produtividade voltou a desativar o cache do navegador e exigiu o resumo e o gráfico de conferência visíveis. A idade foi calculada com `origem_dados` retornado pela API, no instante em que a tela ficou pronta.
+
+| Ação | Antes | Quatro rodadas em produção com R19 | Maior idade da origem |
+|---|---:|---|---:|
+| Abrir a Central a partir de Estoque | 9,107 s | 2,192 / 1,904 / 2,103 / 2,080 s | 52,014 s |
+| Abrir Produtividade de 01 a 30/11 com navegador frio | 13,371 s | 4,464 / 4,670 / 4,244 / 4,339 s | 52,759 s |
+
+A Central informou 56.544 produtos nas quatro rodadas. A Produtividade passou de 246 para 247 linhas por dia e responsável entre a primeira e a última leitura. Na última rodada, o Giro abriu em 985 ms com dados de 38,792 s.
+
+Na troca para Atividades, algumas tentativas do controlador de mouse expiraram sem mudar a aba. Em uma aba adicional o controlador também registrou uma troca de 5,272 s. No diagnóstico, uma tentativa não entregou nenhum evento de mouse ao documento. Repetimos o teste em primeiro plano, registrando o evento no botão e verificando a seleção e a presença dos registros. As seis aberturas por mouse com entrega confirmada levaram 513, 255, 189, 119, 101 e 101 ms. Essas medições cobrem a consulta mensal padrão e as ações registradas. A consulta de Produtividade para vários anos e outros filtros não foi cronometrada neste aceite.
