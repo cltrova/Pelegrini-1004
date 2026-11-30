@@ -3,11 +3,13 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 import tempfile
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from historico import RelatorioVencido, VersaoTrocada
+from sincronizar_produtos import executar_atualizacoes
 from produtos import Produtos
 from produtos_rsys import (KEYS, Projecao, RecargaNecessaria, Snapshot, documentos_alterados,
                           validar_versao)
@@ -146,6 +148,38 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(ler('marcas')['totalSkus'], 1)
         with self.assertRaises(VersaoTrocada):
             ler('resumo', versao=old[0])
+
+
+class AtualizacoesTest(unittest.TestCase):
+    def test_retries_unexpected_driver_failure(self):
+        recovered = Event()
+        calls = []
+
+        def attempt(base, connect):
+            calls.append(base.empresa)
+            if len(calls) == 1:
+                raise RuntimeError('driver connection failure')
+            recovered.set()
+            return {'empresa': base.empresa}
+
+        class FastEvent:
+            def __init__(self):
+                self.event = Event()
+
+            def is_set(self):
+                return self.event.is_set()
+
+            def set(self):
+                self.event.set()
+
+            def wait(self, timeout):
+                return self.event.wait(0.01)
+
+        with patch('sincronizar_produtos.Event', FastEvent), \
+             patch('sincronizar_produtos.sincronizar', side_effect=attempt):
+            with executar_atualizacoes({'1004': SimpleNamespace(empresa='1004')}, Path('/unused')):
+                self.assertTrue(recovered.wait(2))
+        self.assertGreaterEqual(len(calls), 2)
 
 
 class Cursor:
