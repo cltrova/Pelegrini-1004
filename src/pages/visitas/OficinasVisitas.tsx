@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useViewportPageSize } from './useViewportPageSize';
 import { cn } from '@/lib/utils';
 import { formatCnpjDisplay, formatPeriod } from '@/utils/formatters';
 import type { CarregarOficinas, DadosOficina, SessaoVisitas, StatusOficina } from './visitasApi';
@@ -21,7 +22,6 @@ const statusLabels = {
 const filtrosStatus = { todas: 'Todas', ...statusLabels };
 const statusVisiveis = ['todas', 'visitada', 'sem_visita'] as const;
 const filtrosVazios = { busca: '', uf: '', cidade: '' };
-const porPagina = 25;
 
 type Props = {
   usuario: string;
@@ -32,12 +32,13 @@ type Props = {
 };
 
 export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onSelecionar }: Props) {
+  const { viewport, pageSize: porPagina } = useViewportPageSize(Boolean(onSelecionar), 68, 52);
   const [textoBusca, setTextoBusca] = useState('');
   const [status, setStatus] = useState<(typeof statusVisiveis)[number]>('todas');
   const [filtros, setFiltros] = useState(filtrosVazios);
   const [pagina, setPagina] = useState(0);
   const query = useQuery({
-    queryKey: ['oficinas-visitas', onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina],
+    queryKey: ['oficinas-visitas', onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina, porPagina],
     retry: false,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => {
@@ -47,6 +48,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
       return carregar(params, signal);
     },
   });
+  useEffect(() => { setPagina(0); }, [porPagina]);
   const catalogo = query.data?.catalogo;
   const total = query.data?.total ?? 0;
   const paginas = Math.ceil(total / porPagina);
@@ -147,13 +149,14 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
             </span>
           )}
         </div>
+        <div ref={viewport} className="flex min-h-0 flex-1 flex-col">
         <ComercialDataViewport ariaLabel="Resultados da busca de oficinas" className="flex-1 px-3 py-2 sm:px-4">
           {carregando && <LoadingState message="Carregando oficinas" variant="content" className="min-h-full" />}
           {query.isError && <p role="alert" className="rounded-sm border bg-card p-3 text-sm text-destructive">{query.error.message}</p>}
           {!carregando && query.isSuccess && (total === 0 ? (
             <p className="rounded-sm border bg-card p-3 text-sm text-muted-foreground">Nenhuma oficina encontrada com os filtros selecionados.</p>
           ) : (
-            <table className={cn('w-full text-sm', !onSelecionar && 'min-w-[39rem]')}>
+            <table className={cn('w-full text-sm', onSelecionar && 'oficinas-visitador', !onSelecionar && 'min-w-[39rem]')}>
               <caption className="sr-only">{onSelecionar ? 'Oficinas para preencher o relatório' : 'Oficinas e histórico da filial'}</caption>
               <thead className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
                 <tr>
@@ -169,7 +172,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
                   <tr key={oficina.id} className="border-b hover:bg-muted/40">
                     <td className="break-words px-3 py-2 text-left">
                       {onSelecionar ? (
-                        <button type="button" aria-label={`Preencher relatório para ${oficina.nome}`}
+                        <button type="button" title={oficina.nome} aria-label={`Preencher relatório para ${oficina.nome}`}
                           className="rounded-sm text-left font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => onSelecionar({
                             nome_cliente: oficina.nome_cadastrado || oficina.nome,
@@ -183,7 +186,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
                         {onSelecionar ? 'Nos meus relatórios' : 'Só no histórico'}
                       </span>}
                       {oficina.razao_social && oficina.razao_social !== oficina.nome && (
-                        <span className="block text-xs text-muted-foreground">{oficina.razao_social}</span>
+                        <span title={oficina.razao_social} className="block text-xs text-muted-foreground">{oficina.razao_social}</span>
                       )}
                       {oficina.nome_cadastrado && oficina.nome_cadastrado !== oficina.razao_social && (
                         <span className="block text-xs text-muted-foreground">No relatório · {oficina.nome_cadastrado}</span>
@@ -215,14 +218,15 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
             </table>
           ))}
         </ComercialDataViewport>
-        {query.isSuccess && !carregando && (
+        </div>
+        {query.data && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground sm:px-4">
             <span role="status">{total === 1 ? '1 resultado' : `${total.toLocaleString('pt-BR')} resultados`}</span>
             {paginas > 1 && (
               <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
+                <Button type="button" variant="outline" size="sm" disabled={query.isFetching || pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
                 <span>Página {pagina + 1} de {paginas}</span>
-                <Button type="button" variant="outline" size="sm" disabled={pagina + 1 >= paginas} onClick={() => setPagina(pagina + 1)}>Próxima</Button>
+                <Button type="button" variant="outline" size="sm" disabled={query.isFetching || pagina + 1 >= paginas} onClick={() => setPagina(pagina + 1)}>Próxima</Button>
               </div>
             )}
           </div>

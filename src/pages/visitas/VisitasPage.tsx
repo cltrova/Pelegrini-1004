@@ -16,6 +16,8 @@ import { getFilialPorId } from '@/config/filiaisEmpresa';
 import { applyCnpjMask, formatCalendarDate, formatCnpjDisplay } from '@/utils/formatters';
 import { CidadeVisitaCampo } from './CidadeVisitaCampo';
 import { OficinasVisitas } from './OficinasVisitas';
+import './visitas-compact.css';
+import { useViewportPageSize } from './useViewportPageSize';
 import { buscarOficinas, enviarVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
 
 const dadosCliente = [
@@ -34,7 +36,6 @@ const campos = ['Observações / oportunidades', 'Ações', 'Responsáveis'] as 
 const filtrosVazios = { cliente: '', visitador: '', inicio: '', fim: '' };
 type FilialVisitas = SessaoVisitas['filiais'][number];
 type OficinaSelecionada = DadosOficina & { versao: number };
-const porPagina = 20;
 const dataHoje = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
 function formatarCampoCnpj({ currentTarget, nativeEvent }: ChangeEvent<HTMLInputElement>) {
@@ -52,9 +53,13 @@ function formatarCampoCnpj({ currentTarget, nativeEvent }: ChangeEvent<HTMLInput
 
 function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; oficina: OficinaSelecionada | null; onEnviado: () => void }) {
   const [erro, setErro] = useState('');
+  const [secao, setSecao] = useState('cliente');
   const formulario = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (oficina) formulario.current?.focus();
+    if (oficina) {
+      setSecao('cliente');
+      formulario.current?.focus();
+    }
   }, [oficina]);
 
   const mutation = useMutation({
@@ -86,14 +91,30 @@ function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; ofi
   function enviar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mutation.isPending) return;
+    const invalido = Array.from(event.currentTarget.elements).find((campo) =>
+      (campo instanceof HTMLInputElement || campo instanceof HTMLTextAreaElement) && !campo.validity.valid,
+    ) as HTMLInputElement | HTMLTextAreaElement | undefined;
+    if (invalido) {
+      setSecao('cliente');
+      setErro(invalido.name === 'nome_cliente' ? 'Informe o nome do cliente.' : 'Confira os campos obrigatórios.');
+      requestAnimationFrame(() => invalido.focus());
+      return;
+    }
     setErro('');
     mutation.mutate(new FormData(event.currentTarget));
   }
 
   return (
-    <form ref={formulario} tabIndex={-1} aria-label="Novo relatório de visita" onSubmit={enviar} className="space-y-5">
-      <fieldset disabled={mutation.isPending} className="min-w-0 space-y-4">
-        <div className="grid min-w-0 gap-3 rounded-sm border bg-card p-3 md:grid-cols-2 xl:grid-cols-4">
+    <form ref={formulario} tabIndex={-1} aria-label="Novo relatório de visita" onSubmit={enviar} noValidate className="visita-form">
+      <fieldset disabled={mutation.isPending} className="visita-form-fields" data-secao={secao}>
+        <div className="visita-secao-nav">
+          <Label htmlFor="visita-secao">Seção do relatório</Label>
+          <select id="visita-secao" value={secao} onChange={(event) => setSecao(event.target.value)}>
+            <option value="cliente">Dados do cliente</option>
+            {itens.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </div>
+        <div className="visita-clientes rounded-sm border bg-card" data-secao-ativa={secao === 'cliente'}>
           {dadosCliente.map(({ key, label, ...field }) => {
             const preencheComOficina = key === 'nome_cliente' || key === 'cnpj' || key === 'cidade';
             const valorInicial = preencheComOficina ? oficina?.[key] : undefined;
@@ -113,23 +134,23 @@ function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; ofi
             );
           })}
         </div>
-        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+        <div className="visita-avaliacoes" data-secao-ativa={secao !== 'cliente'}>
           {itens.map((item, i) => (
-            <fieldset key={item} className="min-w-0 rounded-sm border bg-card">
+            <fieldset key={item} data-secao-ativa={secao === item} className="visita-avaliacao min-w-0 rounded-sm border bg-card">
               <legend className="ml-3 px-1 text-sm font-semibold">{item}</legend>
-              <div className="grid min-w-0 gap-3 p-3 pt-2 sm:grid-cols-2">
+              <div className="visita-avaliacao-campos">
                 {campos.map((campo, j) => (
-                  <div key={campo} className={j === 0 ? 'min-w-0 space-y-1.5 sm:col-span-2' : 'min-w-0 space-y-1.5'}>
+                  <div key={campo} className="visita-avaliacao-campo">
                     <Label htmlFor={`avaliacao-${i}-${j}`}>{campo}</Label>
-                    <Textarea id={`avaliacao-${i}-${j}`} name={`${item}:${campo}`} rows={2} maxLength={3000} className="min-h-16 resize-y" />
+                    <Textarea id={`avaliacao-${i}-${j}`} name={`${item}:${campo}`} rows={2} maxLength={3000} className="visita-texto" />
                   </div>
                 ))}
               </div>
             </fieldset>
           ))}
         </div>
-        {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
-        <div className="flex justify-end">
+        <div className="visita-form-footer">
+          {erro && <p role="alert" className="text-xs text-destructive">{erro}</p>}
           <Button type="submit" disabled={mutation.isPending}><Send className="mr-2 h-4 w-4" />
             {mutation.isPending ? 'Enviando…' : 'Enviar relatório'}
           </Button>
@@ -146,11 +167,12 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   acoes?: ReactNode;
 }) {
   const gerencial = !!filial;
+  const { viewport, pageSize: porPagina } = useViewportPageSize(!gerencial, 80, 24, 20);
   const [pagina, setPagina] = useState(0);
   const [filtros, setFiltros] = useState(filtrosVazios);
   const ativos = Object.values(filtros).filter(Boolean).length;
   const query = useQuery({
-    queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina],
+    queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
     retry: false,
     refetchOnWindowFocus: gerencial,
     queryFn: async ({ signal }) => {
@@ -166,6 +188,8 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
       return carregar(params, signal);
     },
   });
+
+  useEffect(() => { setPagina(0); }, [porPagina]);
 
   function buscar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -246,6 +270,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
             </div>
           </form>
         </CollapsibleContent>
+        <div ref={viewport} className="flex min-h-0 flex-1 flex-col">
         <ComercialDataViewport ariaLabel="Resultados dos relatórios de visitas" className="space-y-2 px-3 py-3 sm:px-4">
           {query.isPending && <LoadingState message="Carregando relatórios" variant="content" className="min-h-full" />}
           {query.isError && (
@@ -258,8 +283,8 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
             <details key={relatorio.id} className="pelegrini-panel pelegrini-disclosure group min-w-0 border">
               <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[inherit] px-3 py-2.5 transition-colors duration-200 hover:bg-muted/70 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0 space-y-0.5">
-                  <strong className="block break-words text-sm">{relatorio.nome_cliente}</strong>
-                  <span className="block break-words text-xs text-muted-foreground">
+                  <strong title={relatorio.nome_cliente} className={gerencial ? "block break-words text-sm" : "block truncate text-sm"}>{relatorio.nome_cliente}</strong>
+                  <span className={gerencial ? "block break-words text-xs text-muted-foreground" : "block truncate text-xs text-muted-foreground"}>
                     {[formatCalendarDate(relatorio.data_visita), relatorio.cidade, gerencial ? relatorio.visitador_nome : null]
                       .filter(Boolean).join(' · ')}
                   </span>
@@ -299,15 +324,17 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
               </div>
             </details>
           ))}
-          {query.isSuccess && query.data.total > porPagina && (
-            <div className="flex items-center justify-end gap-2 text-sm">
+        </ComercialDataViewport>
+        </div>
+          {query.data && query.data.total > porPagina && (
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 py-2 text-xs">
               <Button variant="outline" size="sm" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
               <span>Página {pagina + 1} de {Math.ceil(query.data.total / porPagina)}</span>
               <Button variant="outline" size="sm" disabled={(pagina + 1) * porPagina >= query.data.total}
                 onClick={() => setPagina(pagina + 1)}>Próxima</Button>
             </div>
           )}
-        </ComercialDataViewport>
+
       </section>
     </Collapsible>
   );
@@ -362,7 +389,7 @@ function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, a
           {acoes}
         </div>
       </div>
-      <TabsContent value="novo" forceMount hidden={aba !== 'novo'} className="mt-0 min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
+      <TabsContent value="novo" forceMount hidden={aba !== 'novo'} className="visita-form-tab mt-0 min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-4">
         <Formulario key={versaoFormulario} filial={filial} oficina={oficina} onEnviado={() => {
           void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
           void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
@@ -428,7 +455,7 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
 
   return (
     <section aria-label="Conteúdo dos relatórios de visitas"
-      className={`flex min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background ${logout ? 'h-dvh' : 'h-[calc(100dvh-5rem)] md:h-auto md:flex-1'}`}>
+      className={`flex min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background ${logout ? 'visitador-workspace h-dvh' : 'h-[calc(100dvh-5rem)] md:h-auto md:flex-1'}`}>
       {filial ? (
         <AreaVisitas key={`${sessao.id}:${sessao.perfil}:${filial.filial_id}`}
           usuario={sessao.id} filial={filial} gerencial={gerencial} carregar={carregar} carregarOficinas={carregarOficinas} acoes={acoes} />
