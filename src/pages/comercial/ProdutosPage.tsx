@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { filtrosHistoricoProdutos } from '@/components/comercial/comercialFiltersLogic';
 import { getDefaultFiltersForEmpresa } from '@/components/comercial/ComercialFilters';
 import { useComercialData } from '@/hooks/useComercialData';
 import type { ComercialFilters as ComercialFiltersType } from '@/types/comercial';
@@ -79,7 +80,8 @@ export default function ProdutosPage() {
   const [paginaRanking, setPaginaRanking] = useState(0);
   const [buscaRanking, setBuscaRanking] = useState('');
   const [codigoDetalhe, setCodigoDetalhe] = useState<string | null>(null);
-  const [pendingFilters, setPendingFilters] = useState<FiltrosProdutos>(() => getDefaultFiltersForEmpresa(codEmpresaAtiva));
+  const [pendingFilters, setPendingFilters] = useState<FiltrosProdutos>(() =>
+    usarPreparado ? filtrosHistoricoProdutos : getDefaultFiltersForEmpresa(codEmpresaAtiva));
   const [appliedFilters, setAppliedFilters] = useState(pendingFilters);
   // Filtro cruzado: marca selecionada via clique no gráfico/tabela/produto
   const [selectedMarca, setSelectedMarca] = useState<string | null>(null);
@@ -145,9 +147,9 @@ export default function ProdutosPage() {
     setAppliedFilters(pendingFilters);
   }, [pendingFilters]);
   const handleClear = useCallback(() => {
-    const d = getDefaultFiltersForEmpresa(codEmpresaAtiva, periodoDisponivel);
+    const d = usarPreparado ? filtrosHistoricoProdutos : getDefaultFiltersForEmpresa(codEmpresaAtiva, periodoDisponivel);
     setPendingFilters(d); setAppliedFilters(d);
-  }, [periodoDisponivel, codEmpresaAtiva]);
+  }, [periodoDisponivel, codEmpresaAtiva, usarPreparado]);
   const handlePendingFilters = (novo: FiltrosProdutos) => setPendingFilters(
     novo.todoHistorico && novo.periodo ? { ...novo, todoHistorico: false } : novo,
   );

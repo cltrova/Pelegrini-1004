@@ -23,6 +23,10 @@ export function computeFimPeriodo(ano: number, mes: number, hoje: Date = new Dat
   return toLocalISO(ultimoDia);
 }
 
+export const filtrosHistoricoProdutos = {
+  anos: [], meses: [], status: 'todos', tipo: 'todos', todoHistorico: true,
+} satisfies ComercialFiltersType & { todoHistorico: boolean };
+
 // Filtros padrão: mês corrente, do primeiro dia até hoje.
 export function getDefaultFilters(
   _periodoDisponivel?: { ultimoAno: string; ultimoMes: string } | null,

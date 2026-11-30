@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
-import { getDefaultFilters } from '@/components/comercial/comercialFiltersLogic';
+import { filtrosHistoricoProdutos } from '@/components/comercial/comercialFiltersLogic';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import type { ComercialFilters } from '@/types/comercial';
@@ -104,7 +104,7 @@ export function anteciparProdutosPreparados(client: QueryClient, usuario: string
   if (filial !== 'transmissao' && filial !== 'chevrolet') return;
   if (filial === 'chevrolet' && import.meta.env.VITE_PRODUTOS_PREPARADOS_CCH === 'false') return;
   const empresa = filial === 'transmissao' ? '1004' : '10041';
-  void client.prefetchQuery(consultaVisao(usuario, paramsDaConsulta(empresa, getDefaultFilters()).toString()));
+  void client.prefetchQuery(consultaVisao(usuario, paramsDaConsulta(empresa, filtrosHistoricoProdutos).toString()));
 }
 
 type Parametros = {

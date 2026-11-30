@@ -230,6 +230,18 @@ describe('ProdutosPage compacta', () => {
     expect(vi.mocked(useComercialProdutos).mock.calls[0]?.[0]?.periodo).toEqual(expected);
   });
 
+  it('abre todos os anos da filial quando o painel preparado está ativo', () => {
+    vi.stubEnv('VITE_PRODUTOS_PREPARADOS', 'true');
+    try {
+      renderPage();
+      const filtros = vi.mocked(useComercialProdutos).mock.calls[0]?.[0];
+      expect(filtros).toMatchObject({ todoHistorico: true, anos: [], meses: [] });
+      expect(filtros?.periodo).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('preserva a selecao de marca e recalcula os indicadores', () => {
     renderPage();
 
