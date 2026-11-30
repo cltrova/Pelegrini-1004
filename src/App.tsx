@@ -25,6 +25,7 @@ import { useEmpresaAtiva } from "@/hooks/useEmpresaAtiva";
 import { useUserModulePermissions } from "@/hooks/useUserModulePermissions";
 import { filialPermiteRelatoriosVisitas } from "@/utils/acessoRelatoriosVisitas";
 import { anteciparProdutosPreparados } from "@/hooks/useProdutosPreparados";
+import { anteciparEstoquePreparado } from "@/hooks/estoquePreparado";
 const DrePage = lazy(() => import('./pages/financeiro/DrePage'));
 const VariacaoPage = lazy(() => import('./pages/financeiro/VariacaoPage'));
 const ResumoPage = lazy(() => import('./pages/financeiro/ResumoPage'));
@@ -86,6 +87,19 @@ function PrecarregarProdutos() {
     if (usuario && empresa && window.location.pathname === '/comercial/produtos') {
       const filial = empresa === '10041' ? 'chevrolet' : lerFilialSelecionada(empresa);
       anteciparProdutosPreparados(queryClient, usuario, filial);
+    }
+  }, [usuario, empresa]);
+  return null;
+}
+
+function PrecarregarEstoque() {
+  const { user, codEmpresa, isMaster } = useAuth();
+  const { empresaSelecionada } = useEmpresaSelecionada();
+  const usuario = user?.id;
+  const empresa = isMaster ? empresaSelecionada : codEmpresa ?? empresaSelecionada;
+  useEffect(() => {
+    if (usuario && (empresa === '1004' || empresa === '10041') && window.location.pathname === '/operacional/estoque') {
+      anteciparEstoquePreparado(queryClient, usuario, empresa === '10041' ? 'chevrolet' : lerFilialSelecionada(empresa));
     }
   }, [usuario, empresa]);
   return null;
@@ -198,6 +212,7 @@ const App = () => (
         <EmpresaSelecionadaProvider>
           <PrecarregarAcesso />
           {import.meta.env.VITE_PRODUTOS_PREPARADOS === 'true' && <PrecarregarProdutos />}
+          {(import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true' || import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true') && <PrecarregarEstoque />}
           <FilialSelecionadaProvider>
             <AppInstallBranding />
           <TooltipProvider>

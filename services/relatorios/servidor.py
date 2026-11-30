@@ -1,11 +1,12 @@
 """Consulta por um gateway interno que já autorizou a empresa e o usuário."""
 from datetime import date, datetime, timezone
+from collections import OrderedDict
 import gzip
 import json
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import BoundedSemaphore
-from time import perf_counter
+from threading import BoundedSemaphore, Event, Lock
+from time import monotonic, perf_counter
 from urllib.parse import parse_qs, urlsplit
 
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada, linhas_json
@@ -14,8 +15,57 @@ from produtos_painel import ABAS
 
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
+ROTA_ESTOQUE = '/interno/relatorios/estoque'
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
+FILTROS_ESTOQUE = {'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
+
+
+class CacheEstoque:
+    """Compartilha consultas iguais e limita o trabalho simultâneo na VPS."""
+    def __init__(self):
+        self._lock = Lock()
+        self._ativos = {}
+        self._resultados = OrderedDict()
+        self._limite = BoundedSemaphore(2)
+
+    def obter(self, chave, calcular):
+        while True:
+            with self._lock:
+                salvo = self._resultados.get(chave)
+                if salvo:
+                    ate, resultado = salvo
+                    idade = (datetime.now(timezone.utc) - resultado['origem']).total_seconds()
+                    if monotonic() < ate and 0 <= idade < VALIDADE.total_seconds():
+                        self._resultados.move_to_end(chave)
+                        return resultado
+                    del self._resultados[chave]
+                evento = self._ativos.get(chave)
+                lider = evento is None
+                if lider:
+                    evento = self._ativos[chave] = Event()
+            if not lider:
+                if not evento.wait(4):
+                    raise RelatorioVencido('Consulta de estoque ocupada')
+                continue
+            adquiriu = False
+            try:
+                adquiriu = self._limite.acquire(timeout=2)
+                if not adquiriu:
+                    raise RelatorioVencido('Consulta de estoque ocupada')
+                resultado = calcular()
+                with self._lock:
+                    self._resultados[chave] = (monotonic() + 10, resultado)
+                    self._resultados.move_to_end(chave)
+                    while len(self._resultados) > 64:
+                        self._resultados.popitem(last=False)
+                return resultado
+            finally:
+                if adquiriu:
+                    self._limite.release()
+                with self._lock:
+                    self._ativos.pop(chave, None)
+                    evento.set()
 
 
 def filtros_painel(params):
@@ -54,14 +104,17 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
+    cache_estoque = CacheEstoque()
     rotas = {ROTA: bases}
     if produtos is not None:
         rotas[ROTA_PRODUTOS] = produtos
+    if estoque is not None:
+        rotas[ROTA_ESTOQUE] = estoque
 
     class Consulta(BaseHTTPRequestHandler):
         timeout = 5
@@ -107,21 +160,25 @@ def servidor(bases, token, porta, *, produtos=None):
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
-                filtros = PARAMETROS | {'vendedor'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS
+                filtros = (FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
+                           PARAMETROS | {'vendedor'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(filtros))
                 if set(pares) - filtros or any(len(v) != 1 for v in pares.values()):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {key: value[0] for key, value in pares.items()}
+                meses = int(params.get('periodo_meses', 3))
+                if url.path == ROTA_ESTOQUE and meses not in (3, 6, 12):
+                    raise ValueError('Período de estoque inválido')
                 inicio, fim = data(params.get('inicio')), data(params.get('fim'))
                 offset, limit = int(params.get('offset', 0)), int(params.get('limit', 50))
                 if offset > 2_147_483_647:
                     raise ValueError('Página muito grande')
                 versao = params.get('versao')
                 extra = {}
-                painel = 'painel' in params
+                painel = url.path == ROTA_PRODUTOS and 'painel' in params
                 if painel:
                     extra = filtros_painel(params)
-                elif params.keys() & FILTROS_PAINEL:
+                elif url.path == ROTA_PRODUTOS and params.keys() & FILTROS_PAINEL:
                     raise ValueError('Informe o painel de Produtos')
                 elif 'vendedor' in params:
                     vendedor = int(params['vendedor'])
@@ -144,8 +201,14 @@ def servidor(bases, token, porta, *, produtos=None):
                 return
             try:
                 start = perf_counter()
-                consultar = base.consultar_painel if painel else base.consultar
-                resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
+                if url.path == ROTA_ESTOQUE:
+                    from estoque_painel import consultar_visao_geral
+                    marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
+                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial),
+                        lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial))
+                else:
+                    consultar = base.consultar_painel if painel else base.consultar
+                    resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
                 elapsed = (perf_counter() - start) * 1000
             except ValueError:
                 self.enviar(422, {'code': 'INVALID_FILTER'})
@@ -154,7 +217,8 @@ def servidor(bases, token, porta, *, produtos=None):
             except RelatorioVencido:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
-                self.enviar(200, resultado, origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
+                self.enviar(200, resultado['dados'] if url.path == ROTA_ESTOQUE else resultado,
+                            origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 consultas.release()
 
@@ -176,12 +240,20 @@ def main():
                         help='Abre as bases de Produtos e ativa a atualização incremental')
     parser.add_argument('--produtos-porta-tunel', type=int)
     parser.add_argument('--somente-produtos', action='store_true')
+    parser.add_argument('--estoque-diretorio', type=Path)
+    parser.add_argument('--estoque-sql-credencial', type=Path)
+    parser.add_argument('--estoque-porta-tunel', type=int)
+    parser.add_argument('--somente-estoque', action='store_true')
     options = parser.parse_args()
     if options.somente_produtos and not options.produtos_sql_credencial:
         parser.error('--somente-produtos exige --produtos-sql-credencial')
+    if bool(options.estoque_diretorio) != bool(options.estoque_sql_credencial):
+        parser.error('Estoque exige diretório e credencial SQL')
+    if options.somente_estoque and (not options.estoque_diretorio or options.somente_produtos):
+        parser.error('--somente-estoque exige a configuração de estoque')
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     with ExitStack() as cleanup:
-        bases = {} if options.somente_produtos else {
+        bases = {} if options.somente_produtos or options.somente_estoque else {
             empresa: cleanup.enter_context(closing(Historico(options.diretorio, empresa, filial)))
             for empresa, filial in FILIAIS.items()
         }
@@ -198,8 +270,14 @@ def main():
             cleanup.enter_context(executar_atualizacoes(produtos, options.produtos_sql_credencial,
                                                         porta_tunel=options.produtos_porta_tunel,
                                                         abrir_base=abrir_base))
+        estoque = None
+        if options.estoque_diretorio:
+            from sincronizar_estoque_movimentos import executar_atualizacoes_estoque
+            estoque = dict.fromkeys(FILIAIS)
+            cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,
+                options.estoque_sql_credencial, porta_tunel=options.estoque_porta_tunel))
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      produtos=produtos) as api:
+                      produtos=produtos, estoque=estoque) as api:
             api.serve_forever()
 
 

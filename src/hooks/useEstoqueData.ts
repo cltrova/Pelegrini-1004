@@ -9,6 +9,7 @@ import { filtrarEstoqueCasaChevrolet10041, isAgraleEstoque10041, isForcaPEstoque
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 import type { StockOverviewResponse } from '@/components/operacional/estoque/estoqueOverviewData';
+import { fetchPreparedOverview, PreparedStockError, stockDataIsCurrent } from '@/hooks/estoquePreparado';
 import { buildStockPageParams, defaultStockPageQuery, normalizeStockPageRows, supportsStockColumnFilters, validateStockPage, type PelegriniStockPage, type StockApiCapabilities, type StockPageQuery } from '@/components/operacional/estoque/stockPagedApi';
 export type { PelegriniStockPage } from '@/components/operacional/estoque/stockPagedApi';
 
@@ -351,12 +352,14 @@ export function useEstoqueData(
   viewMode: ViewMode = 'consolidado',
   stockPageQuery: StockPageQuery = DEFAULT_STOCK_PAGE_QUERY,
 ) {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const estoqueCompanyCode = resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva;
 
   const isCT = String(estoqueCompanyCode) === '1004';
   const isPelegriniVps = empresa?.vps_cliente_identificador === 'pelegrini';
+  const overviewPreparado = isPelegriniVps && (isCT ? import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true'
+    : String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
   const isPelegriniCentral = isPelegriniVps && activeTab === 'central';
   const stockPageQueryKey = [stockPageQuery.page, stockPageQuery.search, stockPageQuery.quickFilter,
     [...stockPageQuery.brands].sort(), [...stockPageQuery.groups].sort(), [...stockPageQuery.lines].sort(), stockPageQuery.sortMode, stockPageQuery.columnFilters];
@@ -399,8 +402,9 @@ export function useEstoqueData(
   const period = getEstoqueAnalysisPeriod(periodMonths);
   const currentCT = () => fetchFromEndpoint(empresa!, '/operacional/estoque/analise/produtos?cod_empresa_bi=1004');
   const overviewQuery = useQuery({
-    queryKey: ['estoque-visao-geral-r9', estoqueCompanyCode, periodMonths, overviewFilters.brand, overviewFilters.group, overviewFilters.branch],
-    queryFn: async () => {
+    queryKey: ['estoque-visao-geral-r9', estoqueCompanyCode, periodMonths, overviewFilters.brand, overviewFilters.group, overviewFilters.branch,
+      overviewPreparado ? usuarioId : 'original'],
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
         cod_empresa_bi: String(estoqueCompanyCode),
         periodo_meses: String(periodMonths),
@@ -408,12 +412,34 @@ export function useEstoqueData(
       if (overviewFilters.brand) params.set('marca', overviewFilters.brand);
       if (overviewFilters.group) params.set('grupo', overviewFilters.group);
       if (overviewFilters.branch) params.set('filial', overviewFilters.branch);
-      return fetchOverviewFromEndpoint(empresa!, `/operacional/estoque/visao-geral?${params}`);
+      return overviewPreparado ? fetchPreparedOverview(params, usuarioId!, signal)
+        : fetchOverviewFromEndpoint(empresa!, `/operacional/estoque/visao-geral?${params}`);
     },
-    enabled: !!empresa && !!empresa.modulo_operacional && activeTab === 'overview',
-    staleTime: 30 * 1000,
+    enabled: !!empresa && !!empresa.modulo_operacional && activeTab === 'overview' && (!overviewPreparado || !!usuarioId),
+    staleTime: overviewPreparado ? 5_000 : 30_000,
+    refetchInterval: overviewPreparado ? 20_000 : false,
     retry: false,
   });
+  const origemEstoque = overviewPreparado && overviewQuery.data && 'origem_dados' in overviewQuery.data
+    ? String(overviewQuery.data.origem_dados) : undefined;
+  const [, atualizarRelogioEstoque] = useState(0);
+  useEffect(() => {
+    if (!origemEstoque) return;
+    const atualizar = () => atualizarRelogioEstoque((value) => value + 1);
+    const vencimento = Date.parse(origemEstoque) + 60_000;
+    const timer = Number.isFinite(vencimento) && vencimento > Date.now()
+      ? window.setTimeout(atualizar, vencimento - Date.now()) : undefined;
+    document.addEventListener('visibilitychange', atualizar);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', atualizar); };
+  }, [origemEstoque]);
+  const negado = overviewQuery.error instanceof PreparedStockError && [401, 403].includes(overviewQuery.error.status);
+  const overviewAtual = !overviewPreparado || !!empresa?.modulo_operacional && !!usuarioId &&
+    !!origemEstoque && stockDataIsCurrent(origemEstoque) && !negado;
+  const overviewData = overviewAtual ? overviewQuery.data : undefined;
+  const overviewError = overviewQuery.error || (!overviewAtual && overviewQuery.data ? new PreparedStockError(503) : null);
+  const overviewStatus = resolveStockSourceState({ ...overviewQuery, data: overviewData,
+    isLoading: overviewQuery.isLoading || !overviewAtual && overviewQuery.isFetching,
+    isError: overviewQuery.isError || !overviewAtual && !overviewQuery.isFetching && !!overviewQuery.data });
   const consolidadoQuery = useQuery({
     queryKey: isServerPagedStock
       ? ['estoque-pagina-r15', estoqueCompanyCode, 'consolidado', ...stockPageQueryKey]
@@ -550,18 +576,19 @@ export function useEstoqueData(
   }, [consolidadoQuery.dataUpdatedAt, detalhadoQuery.dataUpdatedAt, giroQuery.dataUpdatedAt, recoveryQuery.dataUpdatedAt]);
 
   const isLoading = isLoadingEmpresa || waitingForStockVersion || (activeTab === 'overview'
-    ? overviewQuery.isLoading && overviewQuery.data === undefined
+    ? overviewStatus === 'loading'
     : consolidadoQuery.isLoading && consolidadoQuery.data === undefined);
   const isInitialLoading = isLoadingEmpresa || waitingForStockVersion
-    || (activeTab === 'overview' ? overviewQuery.isLoading : consolidadoQuery.isLoading || detalhadoQuery.isLoading || giroQuery.isLoading || recoveryQuery.isLoading);
-  const isError = activeTab === 'overview' ? overviewQuery.isError : consolidadoQuery.isError || detalhadoQuery.isError || giroQuery.isError;
+    || (activeTab === 'overview' ? overviewStatus === 'loading' : consolidadoQuery.isLoading || detalhadoQuery.isLoading || giroQuery.isLoading || recoveryQuery.isLoading);
+  const isError = activeTab === 'overview' ? overviewStatus === 'error' : consolidadoQuery.isError || detalhadoQuery.isError || giroQuery.isError;
 
   return {
     activeCompanyCode: String(estoqueCompanyCode ?? ''),
-    overviewData: overviewQuery.data,
-    overviewError: overviewQuery.error,
-    overviewStatus: resolveStockSourceState(overviewQuery),
-    overviewLastUpdated: overviewQuery.dataUpdatedAt > 0 ? new Date(overviewQuery.dataUpdatedAt) : null,
+    overviewData,
+    overviewError,
+    overviewStatus,
+    overviewLastUpdated: overviewData && origemEstoque ? new Date(origemEstoque)
+      : overviewData && overviewQuery.dataUpdatedAt > 0 ? new Date(overviewQuery.dataUpdatedAt) : null,
     consolidadoData,
     detalhadoData,
     isServerPagedStock,

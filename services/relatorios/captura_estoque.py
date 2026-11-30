@@ -36,6 +36,7 @@ class CapturaEstoque:
                 empresa SMALLINT PRIMARY KEY, proximo BIGINT NOT NULL, fim BIGINT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS captura_confirmacao (reconciliada BOOLEAN NOT NULL);
+            CREATE TABLE IF NOT EXISTS captura_ultimas_vendas (reconciliada BOOLEAN NOT NULL);
             CREATE TABLE IF NOT EXISTS estoque_produtos (
                 produto INTEGER PRIMARY KEY, descricao VARCHAR, cod_marca VARCHAR, grupo INTEGER,
                 marca VARCHAR, nome_grupo VARCHAR, elegivel BOOLEAN NOT NULL
@@ -46,6 +47,7 @@ class CapturaEstoque:
                 PRIMARY KEY (filial, produto)
             );
             CREATE TABLE IF NOT EXISTS estoque_filiais (filial SMALLINT PRIMARY KEY, nome VARCHAR);
+            CREATE TABLE IF NOT EXISTS estoque_operacoes (codigo INTEGER PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS captura_catalogo (
                 identidade VARCHAR NOT NULL, watermark BIGINT NOT NULL, origem TIMESTAMP NOT NULL,
                 ultimo INTEGER, concluido BOOLEAN NOT NULL
@@ -107,7 +109,7 @@ class CapturaEstoque:
         if (filial not in escopo.filiais or int(empresa) != filial or int(estoque) not in escopo.filiais or
                 not inicio <= int(lancamento) < fim or not isinstance(instante, datetime) or
                 int(produto) in (8888888, 9999999) or not (
-                    int(tipo) == 2 and int(operacao) in escopo.saidas or
+                    int(tipo) == 2 and (int(operacao) in escopo.saidas or int(operacao) in escopo.ultimas_vendas) or
                     int(tipo) == 1 and int(operacao) in escopo.devolucoes)):
             raise ValueError('Movimento fora do escopo da captura')
         for numero in (quantidade, valor, custo):
@@ -130,6 +132,11 @@ class CapturaEstoque:
             row = db.execute('SELECT identidade, watermark, origem, ultimo, concluido FROM captura_catalogo').fetchone()
             return None if not row else {'identidade': row[0], 'watermark': row[1],
                 'origem': row[2].replace(tzinfo=timezone.utc), 'ultimo': row[3], 'concluido': row[4]}
+
+    def ultimas_vendas_completas(self):
+        with closing(self._db.cursor()) as db:
+            row = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
+            return bool(row and row[0])
 
     def iniciar_catalogo(self, identidade, watermark, origem):
         estado = self.estado()
@@ -247,7 +254,8 @@ class CapturaEstoque:
         return quantidade
 
     def aplicar(self, anterior, origem, watermark, produtos, chaves, linhas_produtos, linhas_chaves,
-                *, catalogo=None, produtos_saldo=(), linhas_saldo=(), marcas=None, filiais=None):
+                *, catalogo=None, produtos_saldo=(), linhas_saldo=(), marcas=None, filiais=None,
+                operacoes_venda=None, linhas_ultimas=None):
         if (not anterior or any(proximo < fim for _, proximo, fim in anterior['lotes'])
                 or not isinstance(origem, datetime) or origem.utcoffset() is None
                 or type(watermark) is not int or watermark < anterior['watermark']
@@ -265,17 +273,33 @@ class CapturaEstoque:
                     or catalogo['watermark'] > watermark or catalogo['origem'] >= origem
                     or len(produtos_saldo) > 10_000 or any(type(codigo) is not int for codigo in produtos_saldo)
                     or not isinstance(marcas, dict) or not isinstance(filiais, dict)
-                    or set(filiais) != set(ESCOPOS[self.empresa].filiais)):
+                    or set(filiais) != set(ESCOPOS[self.empresa].filiais)
+                    or not isinstance(operacoes_venda, set)
+                    or not operacoes_venda <= set(ESCOPOS[self.empresa].ultimas_vendas)):
                 raise ValueError('O catálogo não está pronto para a reconciliação')
             if len(linhas_saldo) > 20_000 or not set(self._validar_saldos(linhas_saldo)) <= produtos_saldo:
                 raise ValueError('Saldo fora dos produtos alterados')
-        elif produtos_saldo or linhas_saldo or marcas is not None or filiais is not None:
+            if linhas_ultimas is None and not self.ultimas_vendas_completas():
+                raise ValueError('A captura de últimas vendas ainda não foi reconciliada')
+            if linhas_ultimas is not None and (not isinstance(linhas_ultimas, list) or len(linhas_ultimas) > 50_000):
+                raise ValueError('Volume de últimas vendas exige nova captura')
+        elif (produtos_saldo or linhas_saldo or marcas is not None or filiais is not None
+              or operacoes_venda is not None or linhas_ultimas is not None):
             raise ValueError('Não há catálogo para atualizar')
         with NamedTemporaryFile(mode='w', encoding='utf-8', newline='', suffix='.csv', dir=self.diretorio) as por_produto, \
              NamedTemporaryFile(mode='w', encoding='utf-8', newline='', suffix='.csv', dir=self.diretorio) as por_chave, \
-             NamedTemporaryFile(mode='w', encoding='utf-8', newline='', suffix='.csv', dir=self.diretorio) as por_saldo:
+             NamedTemporaryFile(mode='w', encoding='utf-8', newline='', suffix='.csv', dir=self.diretorio) as por_saldo, \
+             NamedTemporaryFile(mode='w', encoding='utf-8', newline='', suffix='.csv', dir=self.diretorio) as por_ultima:
             csv.writer(por_saldo, quoting=csv.QUOTE_NOTNULL).writerows(linhas_saldo)
             por_saldo.flush()
+            adicionais = set(ESCOPOS[self.empresa].ultimas_vendas) - set(ESCOPOS[self.empresa].saidas)
+            writer = csv.writer(por_ultima, quoting=csv.QUOTE_NOTNULL)
+            for linha in linhas_ultimas or ():
+                self._validar_linha(linha, int(linha[0]), -2_147_483_648, 2_147_483_648)
+                if int(linha[5]) not in adicionais or int(linha[6]) != 2:
+                    raise ValueError('Última venda fora das operações adicionais')
+                writer.writerow(linha)
+            por_ultima.flush()
             quantidades = []
             for arquivo, linhas, valido in (
                 (por_produto, linhas_produtos, lambda linha: int(linha[3]) in produtos),
@@ -306,6 +330,16 @@ class CapturaEstoque:
                                 or cat[2].replace(tzinfo=timezone.utc) != catalogo['origem']
                                 or cat[3] != catalogo['ultimo'] or not cat[4]):
                             raise ValueError('O catálogo avançou durante a reconciliação')
+                        completas = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
+                        if bool(completas and completas[0]) == (linhas_ultimas is not None):
+                            raise ValueError('A captura de últimas vendas avançou durante a reconciliação')
+                        if linhas_ultimas is not None:
+                            if adicionais:
+                                db.execute('DELETE FROM movimentos WHERE tipo=2 AND operacao IN (SELECT unnest(?::INTEGER[]))',
+                                           [sorted(adicionais)])
+                            self._importar(db, por_ultima, len(linhas_ultimas))
+                            db.execute('DELETE FROM captura_ultimas_vendas')
+                            db.execute('INSERT INTO captura_ultimas_vendas VALUES (TRUE)')
                     if produtos:
                         db.execute('DELETE FROM movimentos WHERE produto IN (SELECT unnest(?::INTEGER[]))',
                                    [sorted(produtos)])
@@ -328,6 +362,10 @@ class CapturaEstoque:
                         for filial, nome in filiais.items():
                             db.execute('''INSERT INTO estoque_filiais VALUES (?, ?)
                                 ON CONFLICT (filial) DO UPDATE SET nome=excluded.nome''', [filial, nome])
+                        db.execute('DELETE FROM estoque_operacoes')
+                        if operacoes_venda:
+                            db.execute('INSERT INTO estoque_operacoes SELECT unnest(?::INTEGER[])',
+                                       [sorted(operacoes_venda)])
                         db.execute('UPDATE captura_catalogo SET watermark=?, origem=?',
                                    [watermark, origem.astimezone(timezone.utc).replace(tzinfo=None)])
                     db.execute('UPDATE captura SET watermark=?, origem=?',

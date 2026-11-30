@@ -9,11 +9,12 @@ class EscopoEstoque:
     filiais: tuple[int, ...]
     saidas: tuple[int, ...]
     devolucoes: tuple[int, ...]
+    ultimas_vendas: tuple[int, ...]
 
 
 ESCOPOS = {
-    '1004': EscopoEstoque('RSYS2003_CT', (1,), (62, 14, 61, 400), (78, 77)),
-    '10041': EscopoEstoque('RSYS2003_PELEGRINI', (2, 3), (61, 62, 6, 394, 125, 3), (92, 77, 78)),
+    '1004': EscopoEstoque('RSYS2003_CT', (1,), (62, 14, 61, 400), (78, 77), (62, 14, 61, 400)),
+    '10041': EscopoEstoque('RSYS2003_PELEGRINI', (2, 3), (61, 62, 6, 394, 125, 3), (92, 77, 78), (62, 14, 61, 400)),
 }
 MAX_ALTERACOES = 10_000
 CUSTOS_VIEW_DIGEST = '0cc421d768c021cd9325c2ad274daadc92262e981a40d773429adbc0d74cf375'
@@ -95,7 +96,7 @@ def movimentos(cursor, empresa, filial, *, inicio, fim):
             or not -2_147_483_648 <= inicio < fim <= 2_147_483_648 or fim - inicio > 50_000):
         raise ValueError('Escopo ou pagina de movimentacoes invalidos')
     permitidas = ','.join(str(codigo) for codigo in escopo.filiais)
-    saidas = ','.join(str(codigo) for codigo in escopo.saidas)
+    saidas = ','.join(str(codigo) for codigo in sorted(set(escopo.saidas) | set(escopo.ultimas_vendas)))
     devolucoes = ','.join(str(codigo) for codigo in escopo.devolucoes)
     cursor.execute(f'''SELECT M.Empresa, M.NumLancamento, M.EmpresaEstoque,
         M.CodProduto, M.DataMovimento, M.CodOperacao, M.TipoMovimento,
@@ -159,6 +160,19 @@ def filiais_confirmadas(cursor, empresa):
     return {int(codigo): nome for codigo, nome, _estoque, _lista in linhas}
 
 
+def operacoes_venda(cursor, empresa):
+    """Mantém a mesma junção com Operacoes usada na data da última venda."""
+    escopo = ESCOPOS.get(empresa)
+    if not escopo:
+        raise ValueError('Empresa fora do escopo de estoque')
+    marcadores = ','.join(['%s'] * len(escopo.ultimas_vendas))
+    cursor.execute(f'SELECT Codigo FROM dbo.Operacoes WHERE Codigo IN ({marcadores})', escopo.ultimas_vendas)
+    encontrados = {int(codigo) for codigo, in cursor.fetchall()}
+    if not encontrados <= set(escopo.ultimas_vendas):
+        raise ValueError('Operação fora do escopo de estoque')
+    return encontrados
+
+
 def nomes_marcas(cursor, empresa, marcas):
     if (empresa not in ESCOPOS or len(marcas) > 200 or
             any(not isinstance(codigo, str) or not codigo or len(codigo) > 100 for codigo in marcas)):
@@ -203,9 +217,21 @@ def movimentos_dos_produtos(cursor, empresa, produtos):
                                tuple(produtos), 'MovEstoque1')
 
 
+def movimentos_ultimas_adicionais(cursor, empresa):
+    escopo = ESCOPOS.get(empresa)
+    if not escopo:
+        raise ValueError('Empresa fora do escopo de estoque')
+    adicionais = sorted(set(escopo.ultimas_vendas) - set(escopo.saidas))
+    if not adicionais:
+        return []
+    codigos = ','.join(str(codigo) for codigo in adicionais)
+    return _movimentos_relidos(cursor, escopo, '', f' AND M.CodOperacao IN ({codigos}) AND M.TipoMovimento=2',
+                               (), 'IDX_N_MovEstoque_004')
+
+
 def _movimentos_relidos(cursor, escopo, join, condicao, params, indice):
     filiais = ','.join(str(codigo) for codigo in escopo.filiais)
-    saidas = ','.join(str(codigo) for codigo in escopo.saidas)
+    saidas = ','.join(str(codigo) for codigo in sorted(set(escopo.saidas) | set(escopo.ultimas_vendas)))
     devolucoes = ','.join(str(codigo) for codigo in escopo.devolucoes)
     cursor.execute(f'''SELECT TOP (50001) M.Empresa, M.NumLancamento, M.EmpresaEstoque,
         M.CodProduto, M.DataMovimento, M.CodOperacao, M.TipoMovimento,

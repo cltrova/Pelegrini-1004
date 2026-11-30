@@ -2,15 +2,20 @@ import { createServer, request } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
-import { authorizePortal } from '../ia/portal-auth.ts';
+import { authorizePortal, type PortalModule } from '../ia/portal-auth.ts';
 
-const route = '/api/comercial/preparado/produtos';
+const routes = new Map<string, { module: PortalModule; upstream: string }>([
+  ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
+  ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
+] as const);
 const branchByCompany = new Map([['1004', 'transmissao'], ['10041', 'chevrolet']] as const);
 const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 'vary',
   'x-data-as-of', 'x-data-version', 'retry-after'] as const;
 
 export function createReportsGateway(token: string, port: number, env = process.env, fetchPortal = globalThis.fetch) {
-  if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535) {
+  const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
+  if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535 ||
+      !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535) {
     throw new Error('Configuração inválida do gateway de relatórios');
   }
 
@@ -25,7 +30,8 @@ export function createReportsGateway(token: string, port: number, env = process.
       outgoing.end(JSON.stringify({ code }));
     };
     const target = URL.parse(incoming.url ?? '/', 'http://localhost');
-    if (target?.pathname !== route || target.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
+    const route = target && routes.get(target.pathname);
+    if (!route || target?.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
     if (incoming.method !== 'GET') return fail(405, 'METHOD_NOT_ALLOWED');
     const companies = target.searchParams.getAll('cod_empresa_bi');
     const company = companies[0];
@@ -35,14 +41,14 @@ export function createReportsGateway(token: string, port: number, env = process.
     const client = new AbortController();
     outgoing.on('close', () => client.abort());
     const started = performance.now();
-    const failure = await authorizePortal(incoming.headersDistinct.authorization, ['modulo_comercial'],
+    const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
       env, fetchPortal, client.signal, branch, '1004');
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
 
-    const internal = request({ hostname: '127.0.0.1', port, method: 'GET',
-      path: `/interno/relatorios/produtos${target.search}`, signal: client.signal,
+    const internal = request({ hostname: '127.0.0.1', port: route.module === 'modulo_operacional' ? stockPort : port, method: 'GET',
+      path: `${route.upstream}${target.search}`, signal: client.signal,
       headers: {
         authorization: `Bearer ${token}`,
         'accept-encoding': incoming.headers['accept-encoding'] ?? 'identity',

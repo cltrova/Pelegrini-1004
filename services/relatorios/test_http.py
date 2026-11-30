@@ -1,13 +1,16 @@
 from datetime import date, datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import gzip
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
+from unittest.mock import patch
 
 from historico import Historico, Registro
 from servidor import servidor
@@ -56,6 +59,55 @@ class RelatoriosHttpTest(unittest.TestCase):
             self.assertEqual(response.headers['Content-Encoding'], 'gzip')
             self.assertEqual(response.headers['Cache-Control'], 'private, no-store')
             self.assertEqual(json.loads(gzip.decompress(response.read()))['linhas'][0]['descricao'], 'teste ' * 500)
+
+
+class EstoqueHttpTest(unittest.TestCase):
+    def setUp(self):
+        self.server = servidor({}, 't' * 48, 0, estoque={'1004': object()})
+        Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.url = f'http://127.0.0.1:{self.server.server_port}/interno/relatorios/estoque'
+
+    def get(self, query, token='t' * 48):
+        return urlopen(Request(self.url + '?' + query, headers={'Authorization': 'Bearer ' + token}), timeout=2)
+
+    def test_consulta_autorizada_transmite_fonte_e_contrato(self):
+        origem = datetime.now(timezone.utc)
+        with patch('estoque_painel.consultar_visao_geral', return_value={
+            'origem': origem, 'versao': '8', 'dados': {'summary': {'sales': 3}, 'options': {}}
+        }) as consultar:
+            with self.get('cod_empresa_bi=1004&periodo_meses=3&marca=ABC') as resposta:
+                self.assertEqual(resposta.headers['X-Data-As-Of'], origem.isoformat())
+                self.assertEqual(json.load(resposta)['summary']['sales'], 3)
+            self.assertEqual(consultar.call_args.kwargs['marca'], 'ABC')
+            self.assertEqual(consultar.call_args.args[1], 3)
+
+    def test_recusa_token_filial_e_filtros_invalidos(self):
+        for query, token, status in [
+            ('cod_empresa_bi=1004', 'indevido', 401),
+            ('cod_empresa_bi=10041', 't' * 48, 403),
+            ('cod_empresa_bi=1004&periodo_meses=36', 't' * 48, 422),
+            ('cod_empresa_bi=1004&empresa=80', 't' * 48, 422),
+        ]:
+            with self.subTest(query=query), self.assertRaises(HTTPError) as erro:
+                self.get(query, token)
+            self.assertEqual(erro.exception.code, status)
+
+    def test_usuarios_simultaneos_compartilham_consulta_sem_misturar_filtros(self):
+        origem = datetime.now(timezone.utc)
+        def calcular(_base, _meses, **filtros):
+            sleep(0.2)
+            return {'origem': origem, 'versao': '8', 'dados': {'marca': filtros['marca']}}
+        with patch('estoque_painel.consultar_visao_geral', side_effect=calcular) as consultar:
+            def ler(marca):
+                with self.get('cod_empresa_bi=1004&periodo_meses=3&marca=' + marca) as resposta:
+                    return json.load(resposta)['marca']
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                self.assertEqual(list(pool.map(ler, ['MWM'] * 8)), ['MWM'] * 8)
+            self.assertEqual(consultar.call_count, 1)
+            self.assertEqual(ler('ZF'), 'ZF')
+            self.assertEqual(consultar.call_count, 2)
 
 
 if __name__ == '__main__':

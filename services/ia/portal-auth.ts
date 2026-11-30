@@ -108,10 +108,16 @@ export async function authorizePortal(
     if (!Array.isArray(roles)) return 503;
     if (roles.some((row) => isRecord(row) && row.role === 'master')) return;
 
-    const profile = singleRow(await get('/rest/v1/profiles', {
-      user_id: actorFilter,
-      select: branch ? 'cod_empresa_bi,filiais_permitidas,filial_id' : 'cod_empresa_bi',
-    }));
+    const select = requiredModules.join(',');
+    const [profileRows, permissionRows, companyRows] = await Promise.all([
+      get('/rest/v1/profiles', {
+        user_id: actorFilter,
+        select: branch ? 'cod_empresa_bi,filiais_permitidas,filial_id' : 'cod_empresa_bi',
+      }),
+      get('/rest/v1/user_module_permissions', { user_id: actorFilter, select }),
+      empresaDoModulo ? get('/rest/v1/empresas', { cod_empresa_bi: `eq.${empresaDoModulo}`, select }) : [],
+    ]);
+    const profile = singleRow(profileRows);
     if (!profile || !companyCodes.has(profile.cod_empresa_bi)) return 403;
     if (branch) {
       if (String(profile.cod_empresa_bi) === '10041' && branch !== 'chevrolet') return 403;
@@ -119,15 +125,11 @@ export async function authorizePortal(
       if (!branches.includes(branch)) return 403;
     }
 
-    const select = requiredModules.join(',');
-    const [permissionRows, companyRows] = await Promise.all([
-      get('/rest/v1/user_module_permissions', { user_id: actorFilter, select }),
-      empresaDoModulo ? get('/rest/v1/empresas', { cod_empresa_bi: `eq.${empresaDoModulo}`, select }) : [],
-    ]);
     const permissions = singleRow(permissionRows);
     const company = singleRow(companyRows);
     if (!Array.isArray(companyRows) || (companyRows.length && !company)) return 503;
-    if (!permissions || !requiredModules.some((module) => permissions[module] === true && (!company || company[module] === true))) return 403;
+    if (empresaDoModulo && !company) return 403;
+    if (!permissions || !requiredModules.some((module) => permissions[module] === true && (!empresaDoModulo || company?.[module] === true))) return 403;
   } catch (error) {
     return error instanceof PortalLookupError ? error.status : 503;
   }

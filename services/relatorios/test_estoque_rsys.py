@@ -1,7 +1,8 @@
 import unittest
 
 from estoque_rsys import (alteracoes, movimentos, movimentos_alterados, movimentos_dos_produtos,
-                          filiais_confirmadas, nomes_marcas, produtos_permitidos_dos_grupos, saldos,
+                          filiais_confirmadas, nomes_marcas, operacoes_venda, movimentos_ultimas_adicionais,
+                          produtos_permitidos_dos_grupos, saldos,
                           saldos_dos_produtos, validar_view_custos)
 
 
@@ -100,6 +101,20 @@ class EstoqueRsysTest(unittest.TestCase):
             def fetchone(self): return ('view diferente',)
         with self.assertRaises(ValueError):
             validar_view_custos(View())
+
+    def test_ultima_venda_usa_as_operacoes_da_api_original(self):
+        class Operacoes(Cursor):
+            def fetchall(self): return [(61,), (14,), (400,)]
+        cursor = Operacoes()
+        self.assertEqual(operacoes_venda(cursor, '10041'), {14, 61, 400})
+        self.assertEqual(set(cursor.params), {14, 61, 62, 400})
+        class SemExtras(Cursor):
+            def fetchall(self): return []
+        cursor = SemExtras()
+        self.assertEqual(movimentos_ultimas_adicionais(cursor, '10041'), [])
+        self.assertIn('M.EmpresaEstoque IN (2,3)', cursor.sql)
+        self.assertIn("LIKE '%%FORCA P%%'", cursor.sql)
+        self.assertIn('14,400', cursor.sql)
 
 
 if __name__ == '__main__':

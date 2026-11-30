@@ -135,18 +135,23 @@ class CapturaEstoqueTest(unittest.TestCase):
         alterados = [saldo(2, 123), saldo(3, 123), saldo(2, 789), saldo(3, 789)]
         self.base.aplicar(anterior, self.origem + timedelta(seconds=2), 12, {456}, set(), [], [],
                           catalogo=catalogo, produtos_saldo={123, 456, 789}, linhas_saldo=alterados,
-                          marcas={'M1': 'Marca Nova'}, filiais={2: 'Chevrolet', 3: 'Outra'})
+                          marcas={'M1': 'Marca Nova'}, filiais={2: 'Chevrolet', 3: 'Outra'},
+                          operacoes_venda={61, 62}, linhas_ultimas=[])
         atual, cat_atual = self.base.estado(), self.base.estado_catalogo()
         self.assertEqual((atual['watermark'], cat_atual['watermark']), (12, 12))
         self.assertEqual(atual['origem'], cat_atual['origem'])
         self.assertEqual(self.base._db.execute('SELECT produto,marca FROM estoque_produtos ORDER BY produto').fetchall(),
                          [(123, 'Marca Nova'), (789, 'Marca Nova')])
         self.assertEqual(self.base._db.execute('SELECT lancamento FROM movimentos').fetchall(), [(1,)])
+        self.assertEqual(self.base._db.execute('SELECT codigo FROM estoque_operacoes ORDER BY codigo').fetchall(),
+                         [(61,), (62,)])
         with self.assertRaises(ValueError):
             self.base.aplicar(atual, self.origem + timedelta(seconds=3), 13, set(), set(), [], [],
                               catalogo=cat_atual, produtos_saldo={123}, linhas_saldo=[saldo(2, 123)],
-                              marcas={}, filiais={2: 'Chevrolet', 3: 'Outra'})
+                              marcas={}, filiais={2: 'Chevrolet', 3: 'Outra'}, operacoes_venda={61})
         self.assertEqual(self.base.estado(), atual)
+        self.assertEqual(self.base._db.execute('SELECT codigo FROM estoque_operacoes ORDER BY codigo').fetchall(),
+                         [(61,), (62,)])
 
     def test_sincronizacao_atualiza_saldo_marca_e_movimento_juntos(self):
         self.base.gravar_lote(2, 1, 21, [movimento(1), movimento(3, produto=456)])
@@ -168,11 +173,17 @@ class CapturaEstoqueTest(unittest.TestCase):
              patch('sincronizar_estoque_movimentos.movimentos_alterados', return_value=[]), \
              patch('sincronizar_estoque_movimentos.validar_view_custos'), \
              patch('sincronizar_estoque_movimentos.filiais_confirmadas', return_value={2: 'CCH', 3: 'CCH 3'}), \
+             patch('sincronizar_estoque_movimentos.operacoes_venda', return_value={61, 62}), \
+             patch('sincronizar_estoque_movimentos.movimentos_ultimas_adicionais',
+                   return_value=[movimento(7, operacao=14)]), \
              patch('sincronizar_estoque_movimentos.saldos_dos_produtos', return_value=[saldo(2, 123), saldo(3, 123)]), \
              patch('sincronizar_estoque_movimentos.nomes_marcas', return_value={'M1': 'Nova'}):
             sincronizar_movimentos(self.base, Conexao)
-        self.assertEqual(self.base._db.execute('SELECT lancamento FROM movimentos').fetchall(), [(1,)])
+        self.assertEqual(self.base._db.execute('SELECT lancamento FROM movimentos ORDER BY lancamento').fetchall(), [(1,), (7,)])
+        self.assertTrue(self.base.ultimas_vendas_completas())
         self.assertEqual(self.base._db.execute('SELECT marca FROM estoque_produtos').fetchone()[0], 'Nova')
+        self.assertEqual(self.base._db.execute('SELECT codigo FROM estoque_operacoes ORDER BY codigo').fetchall(),
+                         [(61,), (62,)])
         self.assertEqual(self.base.estado()['watermark'], self.base.estado_catalogo()['watermark'])
 
 
