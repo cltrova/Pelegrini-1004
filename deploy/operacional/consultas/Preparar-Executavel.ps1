@@ -1,3 +1,10 @@
+function Informar-EtapaR19([string]$Etapa) {
+    Write-Host $Etapa
+    try {
+        Add-Content -LiteralPath (Join-Path $PSScriptRoot 'andamento-R19.txt') -Value ((Get-Date -Format 'HH:mm:ss') + ' ' + $Etapa) -ErrorAction Stop
+    } catch { Write-Verbose 'Ponte indisponivel para registrar etapa.' }
+}
+
 # Copia o trecho identico da R18 local, le so o complemento da ponte e valida o EXE inteiro.
 function Preparar-ExecutavelR19 {
     param([string]$Tipo, [string]$Destino, $Manifest)
@@ -20,10 +27,11 @@ function Preparar-ExecutavelR19 {
                 $saida.Write($buffer,0,$n)
                 $restante -= $n
             }
-            Write-Host 'Lendo o complemento de 14 MB na ponte. O servico continua ativo.'
+            Informar-EtapaR19 ('Lendo complemento de 14 MB para ' + $Tipo + '. Servico atual em execucao.')
             $extra = [IO.File]::OpenRead($parte)
             try { $extra.CopyTo($saida) } finally { $extra.Dispose() }
         } finally { $saida.Dispose() }
     } finally { $fonte.Dispose() }
+    Informar-EtapaR19 ('Conferindo o arquivo local de ' + $Tipo + '.')
     if ((Get-FileHash $Destino).Hash -ne $esperado) { throw 'O hash do executavel preparado nao confere.' }
 }

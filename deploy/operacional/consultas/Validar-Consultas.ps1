@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 $base = 'C:\ApiSql'
 $manifest = Get-Content (Join-Path $PSScriptRoot 'manifest_R19.json') -Raw | ConvertFrom-Json
 . (Join-Path $PSScriptRoot 'Preparar-Executavel.ps1')
+Informar-EtapaR19 'Validacao isolada iniciada.'
 $yaml = Join-Path $PSScriptRoot 'views_R19_teste.yaml'
 if ((Get-FileHash $yaml).Hash -ne $manifest.yaml_sha256) {
     throw 'Arquivo de homologacao divergente. Nenhum servico foi alterado.'
@@ -15,7 +16,7 @@ $url = 'http://127.0.0.1:5002'
 try {
     New-Item -ItemType Directory -Path $dir | Out-Null
     Preparar-ExecutavelR19 'loopback' $exe $manifest
-    Write-Host 'Iniciando a copia de teste na porta 5002.'
+    Informar-EtapaR19 'Iniciando a copia de teste na porta 5002.'
     Copy-Item -LiteralPath $yaml -Destination (Join-Path $dir 'views.yaml')
     Copy-Item -LiteralPath (Join-Path $base '.env') -Destination (Join-Path $dir '.env')
     $env:API_PORT = '5002'
@@ -47,12 +48,12 @@ try {
             @($dados.itens).Count -lt 1 -or @($dados.itens | Where-Object { $_.cod_empresa -notin @(2,3) -or $_.cod_empresa_bi -ne 10041 }).Count -gt 0) {
             throw 'Falha de validade, filial ou conteudo da Central.'
         }
-        Write-Host ('Central, leitura {0}: {1} ms. Origem ha {2:N1} s. Total: {3} produtos.' -f $i,$medida.ElapsedMilliseconds,$idade,$dados.total_itens)
+        Informar-EtapaR19 ('Central, leitura {0}: {1} ms. Origem ha {2:N1} s. Total: {3} produtos.' -f $i,$medida.ElapsedMilliseconds,$idade,$dados.total_itens)
         if ($i -eq 2 -and $medida.ElapsedMilliseconds -gt 5000) { throw 'A leitura preparada excedeu 5 s.' }
     }
     @{release=$manifest.release; loopback_sha256=$manifest.loopback_sha256; yaml_sha256=$manifest.yaml_sha256} |
         ConvertTo-Json | Set-Content (Join-Path $base 'aceite_consultas_R19.json') -Encoding UTF8
-    Write-Host 'R19 APROVADA NO TESTE ISOLADO. Producao continua na versao anterior.'
+    Informar-EtapaR19 'R19 APROVADA NO TESTE ISOLADO. Producao continua na versao anterior.'
 } finally {
     $env:API_PORT = $antes
     if ($app) {

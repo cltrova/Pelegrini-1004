@@ -4,6 +4,7 @@ $base = 'C:\ApiSql'
 . (Join-Path $PSScriptRoot 'Preparar-Executavel.ps1')
 $yamlNovo = Join-Path $PSScriptRoot 'views_R19_teste.yaml'
 $manifest = Get-Content (Join-Path $PSScriptRoot 'manifest_R19.json') -Raw | ConvertFrom-Json
+Informar-EtapaR19 'Instalador iniciado.'
 $receipt = Join-Path $base 'aceite_consultas_R19.json'
 $stamp = if (Test-Path -LiteralPath $receipt) { Get-Content $receipt -Raw | ConvertFrom-Json }
 if (!$TesteIsoladoConfirmado -and (!$stamp -or $stamp.release -ne $manifest.release -or $stamp.loopback_sha256 -ne $manifest.loopback_sha256 -or $stamp.yaml_sha256 -ne $manifest.yaml_sha256)) {
@@ -50,6 +51,7 @@ Copy-Item "$base\views.yaml" "$backup\views.yaml" -ErrorAction Stop
 $alterou = $false
 try {
     $alterou = $true
+    Informar-EtapaR19 'Troca local da API com backup pronto.'
     Stop-Service ApiSqlServer -ErrorAction Stop
     (Get-Service ApiSqlServer).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(120))
     for ($i = 0; $i -lt 20; $i++) {
@@ -89,7 +91,7 @@ try {
     if (!$dados.origem_dados -or $dados.total_itens -le 0 -or $dados.cod_empresa_bi -ne 10041) { throw 'Resposta invalida da Central.' }
     $idade = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($dados.origem_dados)).TotalSeconds
     if ($idade -lt 0 -or $idade -ge 60) { throw 'Leitura de origem vencida.' }
-    'R19 ATIVA. Central verificada e Produtividade protegida. Validar os tempos no navegador.'
+    Informar-EtapaR19 'R19 ATIVA. Central verificada e Produtividade protegida. Validar os tempos no navegador.'
     "Backup: $backup"
 } catch {
     $errorOriginal = $_
