@@ -61,7 +61,9 @@ export function EstoqueOverview({ stockData, movementData, activeCompanyCode, on
   const setMonths = (value: number) => { setLocalMonths(value); onPeriodChange?.(value); };
   const [brand, setBrand] = useState('');
   const [group, setGroup] = useState('');
-  const [branch, setBranch] = useState('');
+  const [localBranch, setBranch] = useState('');
+  const filiais = precomputed?.filiais_disponiveis;
+  const branch = filiais ? String(precomputed?.cod_empresas?.[0]) : localBranch;
   const [chartMetric, setChartMetric] = useState<OverviewMetric>('value');
   const [distributionMetric, setDistributionMetric] = useState<OverviewMetric>('value');
   const [hoveredBrand, setHoveredBrand] = useState('');
@@ -94,16 +96,16 @@ export function EstoqueOverview({ stockData, movementData, activeCompanyCode, on
     <div aria-label="Controles da visão geral" className="operational-filter-control flex min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background/95 px-2.5 py-1.5" role="toolbar">
       <Button aria-label="Abrir filtros da visão geral" className="h-7 w-7" onClick={() => setFiltersOpen(true)} size="icon" type="button" variant="outline" title="Filtros"><Filter className="h-3.5 w-3.5" /></Button>
       <span className="text-[11px] text-muted-foreground">{number.format(precomputed?.filteredCount ?? filtered.length)} produtos analisados · saldo atual ao custo médio</span>
-      <div className="ml-auto flex items-center gap-1"><span className="hidden text-[11px] text-muted-foreground sm:inline">{months} meses</span>{onRefresh && <Button aria-label="Atualizar visão geral" className="h-7 w-7" disabled={isFetching} onClick={onRefresh} size="icon" type="button" variant="ghost">{isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw className={cn('h-3.5 w-3.5')} />}</Button>}</div>
+      <div className="ml-auto flex items-center gap-1"><span className="hidden text-[11px] text-muted-foreground sm:inline">{months ? months + ' meses' : 'Todo o histórico'}</span>{onRefresh && <Button aria-label="Atualizar visão geral" className="h-7 w-7" disabled={isFetching} onClick={onRefresh} size="icon" type="button" variant="ghost">{isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw className={cn('h-3.5 w-3.5')} />}</Button>}</div>
     </div>
     <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
       <DialogContent className="operational-overlay max-w-md border-border/80 bg-card p-4">
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-sm"><Filter className="h-4 w-4 text-primary" />Filtros da visão geral</DialogTitle></DialogHeader>
         <div className="grid gap-3 pt-2">
-          <label className="grid gap-1 text-xs text-muted-foreground">Período<select aria-label="Período da visão geral" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={months} onChange={(event) => setMonths(Number(event.target.value))}><option value={3}>Últimos 3 meses</option><option value={6}>Últimos 6 meses</option><option value={12}>Últimos 12 meses</option></select></label>
+          <label className="grid gap-1 text-xs text-muted-foreground">Período<select aria-label="Período da visão geral" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={months} onChange={(event) => setMonths(Number(event.target.value))}>{filiais && <option value={0}>Todo o histórico</option>}<option value={3}>Últimos 3 meses</option><option value={6}>Últimos 6 meses</option><option value={12}>Últimos 12 meses</option></select></label>
           <label className="grid gap-1 text-xs text-muted-foreground">Marca<select aria-label="Filtrar por marca" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={brand} onChange={(event) => changeFilters({brand: event.target.value, group, branch})}><option value="">Todas as marcas</option>{visibleOptions.brands.map((item) => <option key={item}>{item}</option>)}</select></label>
           <label className="grid gap-1 text-xs text-muted-foreground">Grupo<select aria-label="Filtrar por grupo" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={group} onChange={(event) => changeFilters({brand, group: event.target.value, branch})}><option value="">Todos os grupos</option>{visibleOptions.groups.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label className="grid gap-1 text-xs text-muted-foreground">Filial<select aria-label="Filtrar por filial" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={branch} onChange={(event) => changeFilters({brand, group, branch: event.target.value})}><option value="">Todas as filiais</option>{visibleOptions.branches.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label className="grid gap-1 text-xs text-muted-foreground">Filial<select aria-label="Filtrar por filial" className="h-9 border border-border bg-background px-2 text-sm text-foreground" value={branch} onChange={(event) => changeFilters({brand, group, branch: event.target.value})}>{filiais ? filiais.map(f => <option key={f.codigo} value={f.codigo}>{f.nome} · Filial {f.codigo}</option>) : <><option value="">Todas as filiais</option>{visibleOptions.branches.map((item) => <option key={item}>{item}</option>)}</>}</select></label>
           <Button className="mt-1 w-full" onClick={() => setFiltersOpen(false)} type="button">Aplicar filtros</Button>
         </div>
       </DialogContent>
