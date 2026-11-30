@@ -27,7 +27,7 @@ class CapturaEstoque:
                 empresa SMALLINT NOT NULL, lancamento INTEGER NOT NULL, filial SMALLINT NOT NULL,
                 produto INTEGER NOT NULL, instante TIMESTAMP NOT NULL, operacao INTEGER NOT NULL,
                 tipo SMALLINT NOT NULL, quantidade DECIMAL(10,3), valor DECIMAL(11,2),
-                custo DECIMAL(13,4), PRIMARY KEY (empresa, lancamento)
+                custo DECIMAL(13,4), grupo INTEGER, PRIMARY KEY (empresa, lancamento)
             );
             CREATE TABLE IF NOT EXISTS captura (
                 identidade VARCHAR NOT NULL, watermark BIGINT NOT NULL, origem TIMESTAMP NOT NULL
@@ -36,6 +36,11 @@ class CapturaEstoque:
                 empresa SMALLINT PRIMARY KEY, proximo BIGINT NOT NULL, fim BIGINT NOT NULL
             );
         ''')
+        colunas = [row[1] for row in self._db.execute("PRAGMA table_info('movimentos')").fetchall()]
+        if colunas != ['empresa', 'lancamento', 'filial', 'produto', 'instante',
+                       'operacao', 'tipo', 'quantidade', 'valor', 'custo', 'grupo']:
+            self._db.close()
+            raise ValueError('A estrutura da captura de estoque não corresponde à projeção atual')
 
     def close(self):
         self._db.close()
@@ -78,9 +83,9 @@ class CapturaEstoque:
                 raise
 
     def _validar_linha(self, linha, filial, inicio, fim):
-        if len(linha) != 10:
+        if len(linha) != 11:
             raise ValueError('Colunas de movimento inesperadas')
-        empresa, lancamento, estoque, produto, instante, operacao, tipo, quantidade, valor, custo = linha
+        empresa, lancamento, estoque, produto, instante, operacao, tipo, quantidade, valor, custo, grupo = linha
         escopo = ESCOPOS[self.empresa]
         if (int(empresa) != filial or int(estoque) not in escopo.filiais or
                 not inicio <= int(lancamento) < fim or not isinstance(instante, datetime) or

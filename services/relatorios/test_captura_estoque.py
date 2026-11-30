@@ -11,7 +11,7 @@ from carregar_estoque import DEPENDENCIAS, iniciar_leitura
 
 def movimento(numero, *, empresa=2, filial=2, operacao=61, tipo=2):
     return (empresa, numero, filial, 123, datetime(2026, 11, 1), operacao, tipo,
-            Decimal('1.250'), Decimal('10.50'), Decimal('4.1250'))
+            Decimal('1.250'), Decimal('10.50'), Decimal('4.1250'), 10001)
 
 
 class CapturaEstoqueTest(unittest.TestCase):

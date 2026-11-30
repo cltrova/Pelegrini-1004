@@ -13,7 +13,7 @@ from sincronizar_produtos import conectar
 
 DEPENDENCIAS = tuple(dict.fromkeys(('MovEstoque', 'Produtos', 'Grupos', 'Marcas', 'Empresas',
                                      'Operacoes', *CHAVES)))
-PROJECAO = 'estoque-movimentos-r18-v1'
+PROJECAO = 'estoque-movimentos-r18-v2'
 
 
 def iniciar_leitura(cursor, empresa, anterior=None):
