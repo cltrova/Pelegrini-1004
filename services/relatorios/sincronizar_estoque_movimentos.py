@@ -74,7 +74,7 @@ def sincronizar_movimentos(base, conectar_banco):
 
 
 @contextmanager
-def executar_atualizacoes_estoque(bases, diretorio, credencial, *, porta_tunel=None):
+def executar_atualizacoes_estoque(bases, diretorio, credencial, *, porta_tunel=None, preparar_abertura=None):
     """Abre apenas capturas completas e mantém cada filial atualizada em segundo plano."""
     from captura_estoque import CapturaEstoque
     from sincronizar_produtos import conectar
@@ -112,6 +112,11 @@ def executar_atualizacoes_estoque(bases, diretorio, credencial, *, porta_tunel=N
                         credencial, empresa, timeout=30, porta_tunel=porta_tunel))
                     falhas[empresa], tentar_apos[empresa] = 0, 0.0
                     logger.info('Estoque %s', json.dumps(resultado))
+                    if preparar_abertura:
+                        try:
+                            preparar_abertura(base)
+                        except Exception as error:
+                            logger.warning('Visao inicial %s indisponivel (%s)', empresa, type(error).__name__)
                 except Exception as error:
                     falhas[empresa] += 1
                     limite = 30 if base is None else 60

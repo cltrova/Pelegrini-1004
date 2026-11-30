@@ -29,11 +29,11 @@ class CacheEstoque:
         self._resultados = OrderedDict()
         self._limite = BoundedSemaphore(2)
 
-    def obter(self, chave, calcular):
+    def obter(self, chave, calcular, *, renovar=False):
         while True:
             with self._lock:
                 salvo = self._resultados.get(chave)
-                if salvo:
+                if salvo and not renovar:
                     ate, resultado = salvo
                     idade = (datetime.now(timezone.utc) - resultado['origem']).total_seconds()
                     if monotonic() < ate and 0 <= idade < VALIDADE.total_seconds():
@@ -47,6 +47,7 @@ class CacheEstoque:
             if not lider:
                 if not evento.wait(4):
                     raise RelatorioVencido('Consulta de estoque ocupada')
+                renovar = False
                 continue
             adquiriu = False
             try:
@@ -55,7 +56,7 @@ class CacheEstoque:
                     raise RelatorioVencido('Consulta de estoque ocupada')
                 resultado = calcular()
                 with self._lock:
-                    self._resultados[chave] = (monotonic() + 10, resultado)
+                    self._resultados[chave] = (monotonic() + (60 if chave[1:] == (3, '', '', '') else 10), resultado)
                     self._resultados.move_to_end(chave)
                     while len(self._resultados) > 64:
                         self._resultados.popitem(last=False)
@@ -104,12 +105,12 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None, estoque=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
-    cache_estoque = CacheEstoque()
+    cache_estoque = cache_estoque or CacheEstoque()
     rotas = {ROTA: bases}
     if produtos is not None:
         rotas[ROTA_PRODUTOS] = produtos
@@ -271,13 +272,20 @@ def main():
                                                         porta_tunel=options.produtos_porta_tunel,
                                                         abrir_base=abrir_base))
         estoque = None
+        cache_estoque = CacheEstoque()
         if options.estoque_diretorio:
             from sincronizar_estoque_movimentos import executar_atualizacoes_estoque
+            from estoque_painel import consultar_visao_geral
+
+            def preparar_abertura(base):
+                cache_estoque.obter((base, 3, '', '', ''), lambda: consultar_visao_geral(base, 3), renovar=True)
+
             estoque = dict.fromkeys(FILIAIS)
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,
-                options.estoque_sql_credencial, porta_tunel=options.estoque_porta_tunel))
+                options.estoque_sql_credencial, porta_tunel=options.estoque_porta_tunel,
+                preparar_abertura=preparar_abertura))
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      produtos=produtos, estoque=estoque) as api:
+                      produtos=produtos, estoque=estoque, cache_estoque=cache_estoque) as api:
             api.serve_forever()
 
 
