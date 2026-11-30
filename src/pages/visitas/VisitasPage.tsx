@@ -399,9 +399,9 @@ export function AreaVisitas({
     );
   }
   return (
-    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" value={aba}
+    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
       activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
+      <div className="visita-navegacao flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
           <TabsTrigger value="novo">Novo relatório</TabsTrigger>
           <TabsTrigger value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>

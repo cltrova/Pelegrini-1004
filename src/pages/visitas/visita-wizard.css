@@ -1,3 +1,25 @@
+[data-registro-chevrolet="true"] {
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  background: linear-gradient(160deg, #112138, #08111f);
+}
+.light [data-registro-chevrolet="true"] {
+  background: linear-gradient(160deg, #e4eff6, #bbcfe2);
+}
+
+[data-registro-chevrolet="true"] > .visita-navegacao {
+  z-index: 1;
+  order: 1;
+  align-self: center;
+  width: min(calc(100% - 1.25rem), 52rem);
+  padding: .3rem 0 max(.5rem, env(safe-area-inset-bottom));
+  border: 0;
+}
+@media (max-width: 470px) {
+  [data-registro-chevrolet="true"] .visita-navegacao [role="tab"] { padding-inline: .45rem; font-size: .75rem; }
+}
+
 .visita-wizard {
   --visita-acento: #e5bc66;
   --visita-acento-texto: #f2d592;
@@ -7,14 +29,18 @@
   --visita-texto-secundario: #a9bfd8;
   --visita-positivo: #76d9b6;
   --visita-erro: #ffaba7;
-  position: relative;
-  display: grid;
-  min-height: 100%;
+  display: flex;
+  height: 100%;
   min-width: 0;
-  place-items: center;
-  isolation: isolate;
-  overflow: hidden;
-  padding: clamp(.875rem, 3dvh, 2rem) clamp(.75rem, 3vw, 2rem);
+  flex-direction: column;
+  align-items: center;
+  padding-block: .65rem;
+}
+
+.visita-wizard::before {
+  content: "";
+  /* Compensa o rodapé para centralizar o cartão na tela quando houver altura. */
+  flex: 0 1 max(0px, calc(100cqh - 100% - 1.3rem));
 }
 
 .light .visita-wizard {
@@ -28,23 +54,13 @@
   --visita-erro: #a32421;
 }
 
-.visita-wizard__contraste {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  background: radial-gradient(ellipse at 50% 50%, rgb(6 14 26 / .6) 0, rgb(6 14 26 / .2) 48%, transparent 73%);
-  pointer-events: none;
-}
-
-.light .visita-wizard__contraste {
-  background: radial-gradient(ellipse at 50% 50%, rgb(235 244 251 / .62) 0, rgb(235 244 251 / .22) 48%, transparent 74%);
-}
-
 .visita-wizard__cartao {
   position: relative;
   z-index: 2;
   display: grid;
-  width: min(100%, 52rem);
+  flex: none;
+  margin-block: auto;
+  width: min(calc(100% - 1.25rem), 52rem);
   min-width: 0;
   align-content: start;
   gap: 1rem;
@@ -57,31 +73,13 @@
   backdrop-filter: blur(13px);
 }
 
-.visita-wizard__cabecalho {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: .85rem;
-}
-
-.visita-wizard__cabecalho h1 {
-  font-size: clamp(1.16rem, 3vw, 1.7rem);
-  font-weight: 730;
-  line-height: 1.13;
-  letter-spacing: -.035em;
-}
-
-.visita-wizard__marca {
+.visita-wizard__progresso {
   display: grid;
-  flex: none;
-  min-height: 2.5rem;
-  place-items: center;
-  padding-right: .85rem;
-  border-right: 1px solid var(--visita-borda);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: clamp(.35rem, 1.4vw, 1rem);
 }
-.visita-wizard__marca img { width: clamp(5.2rem, 11vw, 7rem); height: 2rem; object-fit: contain; }
-.light .visita-wizard__marca img { filter: brightness(0) opacity(.82); }
-.visita-wizard__tema { flex: none; margin-left: auto; color: var(--visita-texto-secundario); }
+.visita-wizard__tema { color: var(--visita-texto-secundario); }
 
 .visita-wizard__passos ol {
   display: grid;
@@ -166,13 +164,13 @@
   justify-content: space-between;
   gap: .6rem 1rem;
 }
-.visita-wizard__etapa-cabecalho h2, .visita-wizard__sucesso h2 {
+.visita-wizard__etapa-cabecalho h1, .visita-wizard__sucesso h1 {
   font-size: clamp(1rem, 2.2vw, 1.24rem);
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -.017em;
 }
-.visita-wizard__etapa h2:focus, .visita-wizard__sucesso h2:focus { outline: none; }
+.visita-wizard__etapa h1:focus, .visita-wizard__sucesso h1:focus { outline: none; }
 .visita-wizard__etapa-cabecalho > button { flex: none; }
 .visita-wizard__etapa-cabecalho [data-campo="data_visita"] { width: min(10.5rem, 45%); }
 
@@ -354,9 +352,18 @@
 }
 
 @media (max-width: 470px) {
-  .visita-wizard { padding: .65rem; }
   .visita-wizard__passos ol { gap: .26rem; }
-  .visita-wizard__passos button { min-height: 2.4rem; gap: .26rem; font-size: .67rem; }
+  .visita-wizard__passos button {
+    width: 100%;
+    min-height: 2.75rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .16rem;
+    padding-inline: 0;
+    font-size: .67rem;
+  }
+  .visita-wizard__tema { align-self: center; }
   .visita-wizard__numero { width: 1.28rem; height: 1.28rem; }
   .visita-wizard__numero svg { width: .75rem; height: .75rem; }
   .visita-wizard__etapa-cabecalho { flex-wrap: wrap; }

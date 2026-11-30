@@ -252,41 +252,35 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
     <Dialog open={buscaAberta} onOpenChange={setBuscaAberta}>
       <div className="visita-wizard" data-etapa={etapa} data-confirmado={confirmado || undefined}>
         <VisitaPercurso etapa={etapa} confirmado={confirmado} />
-        <div className="visita-wizard__contraste" aria-hidden="true" />
         <form noValidate onSubmit={continuar} aria-label="Novo relatório de visita" className="visita-wizard__cartao">
-          <header className="visita-wizard__cabecalho">
-            <div className="visita-wizard__marca">
-              <img src="/brand/casa-chevrolet-wordmark.png" alt="Casa do Chevrolet" width="128" height="38" />
-            </div>
-            <h1>Registrar visita</h1>
+          <div className="visita-wizard__progresso">
+            <nav className="visita-wizard__passos" aria-label="Etapas do registro">
+              <ol>{etapas.map(({ numero, nome }) => {
+                const concluida = confirmado || numero < etapa;
+                return (
+                  <li key={numero} data-concluida={concluida || undefined} data-atual={!confirmado && numero === etapa || undefined}>
+                    <button type="button" aria-current={!confirmado && etapa === numero ? 'step' : undefined}
+                      disabled={!concluida || confirmado || mutation.isPending}
+                      onClick={() => mudarEtapa(numero)}>
+                      <span className="visita-wizard__numero">{concluida ? <Check size={15} aria-hidden="true" /> : '0' + numero}</span>
+                      <span>{nome}<span className="sr-only">{concluida ? ', concluída' : ''}</span></span>
+                    </button>
+                  </li>
+                );
+              })}</ol>
+            </nav>
             <Button className="visita-wizard__tema" type="button" variant="ghost" size="icon"
               aria-label={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
               title={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
               onClick={() => setTheme(escuro ? 'light' : 'dark')}>
               {escuro ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             </Button>
-          </header>
-
-          <nav className="visita-wizard__passos" aria-label="Etapas do registro">
-            <ol>{etapas.map(({ numero, nome }) => {
-              const concluida = confirmado || numero < etapa;
-              return (
-                <li key={numero} data-concluida={concluida || undefined} data-atual={!confirmado && numero === etapa || undefined}>
-                  <button type="button" aria-current={!confirmado && etapa === numero ? 'step' : undefined}
-                    disabled={!concluida || confirmado || mutation.isPending}
-                    onClick={() => mudarEtapa(numero)}>
-                    <span className="visita-wizard__numero">{concluida ? <Check size={15} aria-hidden="true" /> : '0' + numero}</span>
-                    <span>{nome}<span className="sr-only">{concluida ? ', concluída' : ''}</span></span>
-                  </button>
-                </li>
-              );
-            })}</ol>
-          </nav>
+          </div>
 
           {confirmado ? (
             <div className="visita-wizard__sucesso" key="confirmacao">
               <span className="visita-wizard__sucesso-icone" aria-hidden="true"><CheckCircle2 size={34} /></span>
-              <h2 ref={titulo} tabIndex={-1}>Visita registrada</h2>
+              <h1 ref={titulo} tabIndex={-1}>Visita registrada</h1>
               <p>O relatório de <strong>{dados.nome_cliente.trim()}</strong> já está disponível para a gerência.</p>
               <div className="visita-wizard__sucesso-acoes">
                 <Button type="button" variant="outline" onClick={reiniciar}>Registrar outra visita</Button>
@@ -297,7 +291,7 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
             <>
               <section className="visita-wizard__etapa" data-direcao={direcao} key={etapa} aria-labelledby="visita-etapa-titulo">
                 <div className="visita-wizard__etapa-cabecalho">
-                  <h2 id="visita-etapa-titulo" ref={titulo} tabIndex={-1}>{topoEtapa.titulo}</h2>
+                  <h1 id="visita-etapa-titulo" ref={titulo} tabIndex={-1}>{topoEtapa.titulo}</h1>
                   {etapa === 1 && (
                     <DialogTrigger asChild>
                       <Button type="button" size="sm" variant="outline"><Search aria-hidden="true" />Buscar cliente</Button>

@@ -1,6 +1,4 @@
 .visita-percurso {
-  --visita-cenario-inicio: #112138;
-  --visita-cenario-fim: #08111f;
   --visita-solo: #0e1e32;
   --visita-grade: #447099;
   --visita-arq-frente: #243d59;
@@ -10,7 +8,8 @@
   --visita-arq-janelas: #83b5d9;
   --visita-vitrine-a: #244f70;
   --visita-vitrine-b: #15243b;
-  --visita-rua-piso: #152941;
+  --visita-rua-piso: #24384a;
+  --visita-acesso: #43576a;
   --visita-rua-borda: #496781;
   --visita-linha: #a6c1da;
   --visita-trajeto-a: #4c9fea;
@@ -19,15 +18,12 @@
   --visita-caixa-frente: #67533d;
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  background: var(--visita-cenario-fim);
 }
 
 .light .visita-percurso {
-  --visita-cenario-inicio: #e4eff6;
-  --visita-cenario-fim: #bbcfe2;
   --visita-solo: #a1bad2;
   --visita-grade: #7196b8;
   --visita-arq-frente: #7092b0;
@@ -37,7 +33,8 @@
   --visita-arq-janelas: #d9ecfa;
   --visita-vitrine-a: #aecce1;
   --visita-vitrine-b: #466983;
-  --visita-rua-piso: #9cb4ca;
+  --visita-rua-piso: #829aaa;
+  --visita-acesso: #b8c8d3;
   --visita-rua-borda: #6d91ac;
   --visita-linha: #f5fbff;
   --visita-trajeto-a: #0e67b3;
@@ -51,13 +48,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  transform: translate3d(0, 0, 0) scale(1.014);
-  transform-origin: center center;
-  transition: transform 950ms cubic-bezier(.21, .73, .24, 1);
 }
-
-[data-etapa="2"] .visita-percurso__cidade { transform: translate3d(-.45%, -.3%, 0) scale(1.027); }
-[data-etapa="3"] .visita-percurso__cidade { transform: translate3d(-.95%, -.55%, 0) scale(1.039); }
 
 .visita-percurso__fundo-detail {
   transform: translateX(0);
@@ -66,7 +57,6 @@
 
 [data-etapa="2"] .visita-percurso__fundo-detail { transform: translateX(7px); }
 [data-etapa="3"] .visita-percurso__fundo-detail { transform: translateX(12px); }
-.visita-percurso__rastro { transition: stroke-dashoffset 980ms cubic-bezier(.21, .73, .24, 1); }
 .visita-percurso__estacionado { opacity: .63; }
 .visita-percurso__caixas { color: color-mix(in srgb, var(--visita-linha) 52%, transparent); }
 .visita-percurso__pessoa { fill: var(--visita-arq-janelas); opacity: .84; }
@@ -87,7 +77,6 @@
 .visita-percurso[data-leve="true"] .visita-percurso__fundo-detail,
 .visita-percurso[data-leve="true"] .visita-percurso__pulso { display: none; }
 .visita-percurso[data-pausado="true"] .visita-percurso__pulso { animation-play-state: paused; }
-.visita-percurso[data-pausado="true"] :is(.visita-percurso__cidade, .visita-percurso__rastro) { transition: none; }
 .visita-percurso[data-sem-movimento="true"] * { animation: none; transition: none; }
 
 @keyframes visita-pulso-local {
@@ -96,7 +85,6 @@
 }
 
 @media (max-width: 720px) {
-  .visita-percurso__cidade { inset: auto 0 0; height: 73%; }
   .visita-percurso__fundo-detail, .visita-percurso__pulso { display: none; }
 }
 
