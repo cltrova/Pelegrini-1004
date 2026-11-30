@@ -1,0 +1,45 @@
+"""Gera duas cópias da R19 a partir do executável e manifesto canônicos da R18."""
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('r18', type=Path)
+    parser.add_argument('construtor', type=Path, help='Diretório do construtor R18 (build_candidate.py)')
+    parser.add_argument('destino', type=Path)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.construtor.resolve()))
+    from build_candidate import build
+    src = Path(__file__).parent
+    manifest = json.loads((args.r18 / 'manifest_R18.json').read_text())
+    expected = {'teste': '075ca46bbe891cec874e6a6951d968d3acd891d8ac56981dcdfbe7243a10643d',
+                'loopback': 'd7b347b903df99bb83c71ed33e816bacaccfd2b621f713c5183c642a60a08d1e'}
+    if manifest['candidate_sha256'] != expected['teste'] or manifest['loopback_sha256'] != expected['loopback']:
+        raise ValueError('O manifesto não corresponde à R18 verificada')
+    sql = (src / 'eventos.sql').read_text()
+    addon = f'EVENTOS_R19 = {sql!r}\n' + (src / 'acelerar.py').read_text()
+    args.destino.mkdir(parents=True, exist_ok=True)
+    output = {'release': 'pelegrini-produtividade-chevrolet-20261130-r19', 'base_sha256': expected['teste']}
+    for target, sha in expected.items():
+        data = (args.r18 / f'api_sql_server_R18_{target}.exe').read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError('Executável de origem divergente')
+        binary, result = build(data, addon)
+        assert result['launcher_preserved'] and result['changed_modules'] == ['core.modules.operacional.api']
+        (args.destino / f'api_sql_server_R19_{target}.exe').write_bytes(binary)
+        output['candidate_sha256' if target == 'teste' else 'loopback_sha256'] = result['candidate_sha256']
+        del binary, data
+    views = (args.r18 / 'views_R18_teste.yaml').read_bytes()
+    output['yaml_sha256'] = hashlib.sha256(views).hexdigest()
+    if output['yaml_sha256'] != 'ac889b0801c6af3994503616d2edaf0a5bd03c00a4728085dceb24ebc05b3e4e':
+        raise ValueError('Configuração divergente')
+    (args.destino / 'views_R19_teste.yaml').write_bytes(views)
+    (args.destino / 'manifest_R19.json').write_text(json.dumps(output, indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    main()
