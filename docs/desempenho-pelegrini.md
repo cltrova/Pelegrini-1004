@@ -231,3 +231,20 @@ As medições finais usaram duas sessões reais de gerente em paralelo, com cach
 A API retornou HTTP 200 nas dez ações. A resposta dos filtros de 6 e 12 meses identificou a empresa 10041 e as filiais 2 e 3. Nas cinco aberturas finais da Chevrolet, a requisição de Estoque levou no máximo 744 ms, com até 514 ms de autorização e até 1 ms de transferência após o início da resposta. A thread principal acumulou até 842 ms de trabalho medido.
 
 O processo de Estoque usou 21,54 segundos de CPU nos primeiros 72,22 segundos após a reinicialização, incluindo as medições e a sincronização. Os picos registrados pelo systemd foram 506 MiB no processo de Estoque e 60 MiB no gateway. A captura das duas empresas ocupava 134 MiB em disco. Central de Estoque, Giro e Produtividade têm consultas próprias. As medições anteriores dessas telas continuam registradas acima.
+
+### 30/11/2026 — Giro da Chevrolet, gerente, portal 2.10.7
+
+No portal oficial, o caminho configurado do Giro devolvia HTTP 404. A tabela ainda estava vazia aos 50,07 s. A revisão `526b03f` consulta a base incremental de Estoque na VPS e entrega o resumo do período e a página solicitada. A consulta ao RSYS confirmou 113.062 combinações de filial e produto. As quatro contagens coincidiram (2.668 atendendo, 1.452 em alerta, 101.493 em ruptura e 7.449 em excesso), assim como as chaves, saldos, valores e vendas dos quatro primeiros registros.
+
+Três rodadas no navegador autenticado da Chevrolet, com a mesma sequência de navegação. Cada rodada começou com a abertura fria de Estoque e depois o clique na aba Giro. Tempos até os indicadores e as linhas estarem disponíveis, em segundos.
+
+| Ação | Rodada 1 | Rodada 2 | Rodada 3 | Maior idade da origem |
+|---|---:|---:|---:|---:|
+| Abrir Estoque, Visão geral | 4,779 | 2,583 | 2,494 | 50,15 s |
+| Abrir Giro, indicadores e primeiras 50 linhas | 2,457 | 0,854 | 0,967 | 56,60 s |
+| Ordenar por vendas | 1,274 | 0,791 | 1,007 | 51,84 s |
+| Exibir as primeiras 100 linhas | 1,336 | 0,963 | 1,166 | 52,82 s |
+
+O período oferecido pelo Giro da Chevrolet é de três meses. A janela de análise e a ação de exibir todos os registros usam a consulta completa. Os tempos da tabela cobrem as operações indicadas. O serviço de Estoque nas duas empresas atingiu 519,13 MiB e o gateway 63,20 MiB desde sua respectiva inicialização.
+
+Na mesma investigação, a Central levou 9,107 s no portal e a Produtividade mensal 13,371 s. Na comparação das consultas à origem, a central passou de 5,819 s para 3,116 s e a leitura de atividades de 8,805 s para 5,073 s. A página e os totais da Central coincidiram, e as duas consultas de atividades retornaram as mesmas 12.309 linhas, incluindo repetições. Esses testes de SQL precedem o teste da R19 no Windows e o aceite em navegador dessas duas telas.
