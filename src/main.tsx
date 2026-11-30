@@ -9,6 +9,12 @@ import { isLocalPreviewEnabled } from "./config/localPreview";
 import { consultarSessaoVisitas } from "./pages/visitas/visitasApi";
 import { preloadRoute } from "./routePreloads";
 
+declare global {
+  interface Window {
+    sessaoVisitadorNaEntrada?: Promise<boolean | null>;
+  }
+}
+
 installStaleBundleRecovery(window, {
   reload: () => window.location.reload(),
   storage: window.sessionStorage,
@@ -22,8 +28,10 @@ const isVisitas = pathname === "/visitas";
 preloadRoute(pathname);
 
 async function iniciar() {
+  const verificarSessao = async () => (await window.sessaoVisitadorNaEntrada)
+    ?? Boolean(await consultarSessaoVisitas(undefined, AbortSignal.timeout?.(5000)));
   const redirecionamento = !isVisitas && !isLocalPreviewEnabled()
-    ? consultarSessaoVisitas(undefined, AbortSignal.timeout?.(1500)).catch(() => null).then(sessao => {
+    ? verificarSessao().catch(() => null).then(sessao => {
       if (!sessao) return false;
       window.location.replace('/visitas');
       return true;

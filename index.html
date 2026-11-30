@@ -11,6 +11,21 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#073f73" />
     <script>
+      if ('%PROD%' === 'true' && !/^\/visitas\/?$/.test(location.pathname)) {
+        window.sessaoVisitadorNaEntrada = fetch('/operacional/visitas/sessao', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout?.(5000),
+        }).then(async response => {
+          if (response.status !== 200) {
+            response.body?.cancel().catch(() => {});
+            return response.status === 401 ? false : null;
+          }
+          const session = await response.json();
+          return session.perfil === 'visitador' || session.perfil === 'gerencial';
+        }).catch(() => null);
+      }
       try {
         if (localStorage.getItem('theme') === 'light') {
           document.documentElement.classList.replace('dark', 'light');

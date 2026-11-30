@@ -24,7 +24,7 @@ function portal(role: string, moduloUsuario = true, moduloEmpresa = true) {
     if (path === '/rest/v1/user_roles') return Response.json([{ role }]);
     if (path === '/rest/v1/profiles') return Response.json([{ cod_empresa_bi: 10041, filiais_permitidas: ['chevrolet'] }]);
     if (path === '/rest/v1/user_module_permissions') return Response.json([{ modulo_comercial: moduloUsuario }]);
-    if (path === '/rest/v1/empresas') return Response.json([{ modulo_comercial: moduloEmpresa }]);
+    if (path === '/rest/v1/empresas') return Response.json([{ cod_empresa_bi: '10041', modulo_comercial: moduloEmpresa }]);
     return new Response(null, { status: 404 });
   }) satisfies typeof fetch;
 }
@@ -77,8 +77,8 @@ test('estoque exige módulo Operacional e acesso à empresa, e recusa dados venc
       if (path === '/auth/v1/user') return Response.json({ id: userId, email: 'test@example.test', email_confirmed_at: 'a-date' });
       if (path === '/rest/v1/user_roles') return Response.json([{ role: 'gerencial' }]);
       if (path === '/rest/v1/profiles') return Response.json([{ cod_empresa_bi: 10041, filiais_permitidas: ['chevrolet'] }]);
-      if (path === '/rest/v1/empresas' && new URL(String(input)).searchParams.get('cod_empresa_bi') !== 'eq.10041') return Response.json([]);
-      if (path === '/rest/v1/user_module_permissions' || path === '/rest/v1/empresas') return Response.json([{ modulo_operacional: allowed }]);
+      if (path === '/rest/v1/empresas') return Response.json([{ cod_empresa_bi: '10041', modulo_operacional: allowed }]);
+      if (path === '/rest/v1/user_module_permissions') return Response.json([{ modulo_operacional: allowed }]);
       return new Response(null, { status: 404 });
     }) satisfies typeof fetch;
     const permitted = await listen(t, createReportsGateway(shared, db, env, portalEstoque(true)));
@@ -103,4 +103,8 @@ test('estoque exige módulo Operacional e acesso à empresa, e recusa dados venc
       ? Response.json([]) : portalEstoque(true)(input, init);
     const noCompany = await listen(t, createReportsGateway(shared, db, env, withoutCompany));
     assert.equal((await read(noCompany, '10041')).status, 403);
+    const otherCompany: typeof fetch = async (input, init) => new URL(String(input)).pathname === '/rest/v1/empresas'
+      ? Response.json([{ cod_empresa_bi: '1004', modulo_operacional: true }]) : portalEstoque(true)(input, init);
+    const wrongCompany = await listen(t, createReportsGateway(shared, db, env, otherCompany));
+    assert.equal((await read(wrongCompany, '10041')).status, 403);
 });

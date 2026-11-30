@@ -104,18 +104,27 @@ export async function authorizePortal(
     }
 
     const actorFilter = `eq.${account.id.toLowerCase()}`;
-    const roles = await get('/rest/v1/user_roles', { user_id: actorFilter, select: 'role' });
-    if (!Array.isArray(roles)) return 503;
-    if (roles.some((row) => isRecord(row) && row.role === 'master')) return;
-
     const select = requiredModules.join(',');
-    const [profileRows, permissionRows] = await Promise.all([
-      get('/rest/v1/profiles', {
-        user_id: actorFilter,
-        select: branch ? 'cod_empresa_bi,filiais_permitidas,filial_id' : 'cod_empresa_bi',
-      }),
-      get('/rest/v1/user_module_permissions', { user_id: actorFilter, select }),
+    const lerPerfil = () => get('/rest/v1/profiles', {
+      user_id: actorFilter, select: branch ? 'cod_empresa_bi,filiais_permitidas,filial_id' : 'cod_empresa_bi',
+    });
+    const lerPermissoes = () => get('/rest/v1/user_module_permissions', { user_id: actorFilter, select });
+    // RLS restringe as empresas visíveis. A decisão usa apenas a linha da empresa do perfil.
+    const lerEscopo = () => Promise.all([
+      lerPerfil(), lerPermissoes(), validarEmpresaDoPerfil ? get('/rest/v1/empresas', {
+        cod_empresa_bi: 'in.(1004,10041)', select: 'cod_empresa_bi,' + select,
+      }) : [],
     ]);
+    const roles = get('/rest/v1/user_roles', { user_id: actorFilter, select: 'role' });
+    // No gateway de relatórios, evita três esperas consecutivas por requisição.
+    const escopoAntecipado = validarEmpresaDoPerfil ? Promise.allSettled([lerEscopo()]) : undefined;
+    const papeis = await roles;
+    if (!Array.isArray(papeis)) return 503;
+    if (papeis.some((row) => isRecord(row) && row.role === 'master')) return;
+
+    const leitura = (await escopoAntecipado)?.[0];
+    if (leitura?.status === 'rejected') throw leitura.reason;
+    const [profileRows, permissionRows, empresas] = leitura?.value ?? await lerEscopo();
     const profile = singleRow(profileRows);
     if (!profile || !companyCodes.has(profile.cod_empresa_bi)) return 403;
     if (branch) {
@@ -125,11 +134,10 @@ export async function authorizePortal(
     }
 
     const permissions = singleRow(permissionRows);
-    const companyRows = validarEmpresaDoPerfil ? await get('/rest/v1/empresas', {
-      cod_empresa_bi: `eq.${profile.cod_empresa_bi}`, select,
-    }) : [];
+    if (!Array.isArray(empresas)) return 503;
+    const companyRows = empresas.filter(row => isRecord(row) && String(row.cod_empresa_bi) === String(profile.cod_empresa_bi));
     const company = singleRow(companyRows);
-    if (!Array.isArray(companyRows) || (companyRows.length && !company)) return 503;
+    if (companyRows.length > 1) return 503;
     if (validarEmpresaDoPerfil && !company) return 403;
     if (!permissions || !requiredModules.some((module) => permissions[module] === true && (!validarEmpresaDoPerfil || company?.[module] === true))) return 403;
   } catch (error) {

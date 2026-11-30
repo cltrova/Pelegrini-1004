@@ -176,7 +176,25 @@ export default defineConfig(async ({ command, mode }) => {
       }),
     },
   },
-  plugins: [react(), localApiProxyPlugin(), release.plugin],
+  plugins: [react(), localApiProxyPlugin(), release.plugin, {
+    name: 'precarregar-portal',
+    apply: 'build',
+    transformIndexHtml(_html, { bundle }) {
+      const portal = Object.values(bundle ?? {}).find(entry => entry.type === 'chunk' && entry.name === 'portal');
+      if (!portal) return [];
+      return [{
+        tag: 'script',
+        injectTo: 'head-prepend',
+        children: `if (!/^\\/visitas\\/?$/.test(location.pathname)) {
+          const link = document.createElement('link');
+          link.rel = 'modulepreload';
+          link.crossOrigin = 'anonymous';
+          link.href = ${JSON.stringify('/' + portal.fileName)};
+          document.head.append(link);
+        }`,
+      }];
+    },
+  }],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
