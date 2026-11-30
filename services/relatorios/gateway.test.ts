@@ -77,6 +77,7 @@ test('estoque exige módulo Operacional e acesso à empresa, e recusa dados venc
       if (path === '/auth/v1/user') return Response.json({ id: userId, email: 'test@example.test', email_confirmed_at: 'a-date' });
       if (path === '/rest/v1/user_roles') return Response.json([{ role: 'gerencial' }]);
       if (path === '/rest/v1/profiles') return Response.json([{ cod_empresa_bi: 10041, filiais_permitidas: ['chevrolet'] }]);
+      if (path === '/rest/v1/empresas' && new URL(String(input)).searchParams.get('cod_empresa_bi') !== 'eq.10041') return Response.json([]);
       if (path === '/rest/v1/user_module_permissions' || path === '/rest/v1/empresas') return Response.json([{ modulo_operacional: allowed }]);
       return new Response(null, { status: 404 });
     }) satisfies typeof fetch;
