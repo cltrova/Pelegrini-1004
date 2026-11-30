@@ -168,3 +168,24 @@ Na abertura fria de Estoque, o oficial ficou utilizável em 12,29 s e o candidat
 No teste do carregamento da sessão, as leituras do perfil e do papel passaram a começar com diferença de até 1 ms. Antes, o papel esperava a consulta do perfil terminar, com diferença de 614 a 952 ms. Nas três aberturas frias do formulário de Comissões por candidato, a maior duração passou de 3,62 para 2,26 s, e a mediana de 2,92 para 2,14 s. A busca de comissões após preencher o formulário tem medição pendente.
 
 Os testes focados deste ciclo passaram com 51 casos de sessão, acesso e Produtos, 16 do serviço de relatórios, 2 do gateway e 2 casos novos de paginação e exportação. A comparação das suítes de Cotações e dos overlays registrou as mesmas 17 falhas preexistentes na base e no candidato.
+
+## Reteste de 30/11/2026 com limite de 5 segundos
+
+Na versão pública 2.10.3 (f7d00c6), a conta da Transmissão abriu Produtos usando a rota legada. O candidato fixa os três parâmetros de relatórios preparados no build de produção. Os testes abaixo usaram os arquivos do candidato no navegador e as APIs reais. Cada abertura fria descartou o cache HTTP e ignorou o service worker. A seleção de todo o histórico foi medida a partir de Buscar, com a página já aberta. Os valores de duração e idade estão em segundos.
+
+| Ação | Transmissão | Chevrolet |
+|---|---:|---:|
+| Aplicar Todo o histórico | 3,985 | 2,439 |
+| Top Produtos | 1,663 | 1,577 |
+| Top Produtos, segunda página | 1,559 | 0,883 |
+| Categorias | 1,054 | 0,804 |
+| Sem Giro | 0,92 | 0,775 |
+| Resumo NF | 1,093 | 1,002 |
+| Resumo NF, segunda página | 0,973 | 1,266 |
+| Devoluções | 0,901 | Revisão mudou durante a consulta (HTTP 409) |
+
+Na Transmissão, a maior idade dos dados observada nesse teste foi 33,09 s. Na Chevrolet, chegou a 41,98 s nas etapas concluídas. Em três aberturas frias de Produtos da Chevrolet, os tempos foram 3,08 s, 2,59 s e 2,46 s. Outra execução, que exigiu mais 1,2 s de estabilidade do conteúdo antes de encerrar a medição, registrou 7,66 s. Essa medição também ultrapassa a meta após descontar a espera adicional.
+
+A atualização incremental da Chevrolet voltou a confirmar mudanças no RSYS. O limite de memória do DuckDB dessa empresa passou de 384 MB para 576 MB. O serviço manteve o limite de 1,5 GiB para as duas empresas. Duas atualizações com mudanças após essa alteração registraram idades de 26,70 e 26,93 s.
+
+Na rodada anterior do site oficial, a Central de Estoque da Chevrolet levou 8,41 s, Produtividade de novembro com o gerente levou 12,46 s e Visitas levou 5,17 s com Master. Giro mostrou linhas aos 5,00 s e a consulta de consolidado ainda estava em andamento. A configuração de módulos da empresa matriz precisa estar disponível ao gateway para confirmar a autorização do gerente da Chevrolet. O aceite de cinco segundos para todas as telas, perfis e anos está pendente.

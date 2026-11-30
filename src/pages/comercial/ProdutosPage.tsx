@@ -105,8 +105,13 @@ export default function ProdutosPage() {
   const productsError = usarPreparado ? painel.erro : erroLegado;
   const vendedoresDisponiveis = usarPreparado ? painel.opcoes?.vendedores ?? [] : vendedoresLegados;
   const anosDisponiveis = painel.opcoes?.anos.length ? painel.opcoes.anos : ANOS;
-  useEffect(() => setResumoPagina(0), [appliedFilters, resumoMode, searchTerm, selectedMarca, empresaPreparada]);
+  useEffect(() => setResumoPagina(0), [appliedFilters, searchTerm, selectedMarca, empresaPreparada]);
   useEffect(() => setPaginaRanking(0), [appliedFilters, searchTerm, selectedMarca, empresaPreparada, buscaRanking]);
+  const trocarTipoResumo = (modo: typeof resumoMode) => {
+    if (modo === resumoMode) return;
+    setResumoPagina(0);
+    setResumoMode(modo);
+  };
   const statusAba = usarPreparado && activeTab !== 'marcas' && !painel.tab
     ? painel.erroAba
       ? <ErrorState message="Não foi possível consultar os dados atualizados desta aba." onRetry={painel.atualizar} />
@@ -572,7 +577,7 @@ export default function ProdutosPage() {
                 aria-selected={resumoMode === 'receitas'}
                 data-state={resumoMode === 'receitas' ? 'active' : 'inactive'}
                 tabIndex={resumoMode === 'receitas' ? 0 : -1}
-                onClick={() => setResumoMode('receitas')}
+                onClick={() => trocarTipoResumo('receitas')}
                 className="h-7 rounded-sm px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               >
                 Receitas
@@ -583,7 +588,7 @@ export default function ProdutosPage() {
                 aria-selected={resumoMode === 'devolucoes'}
                 data-state={resumoMode === 'devolucoes' ? 'active' : 'inactive'}
                 tabIndex={resumoMode === 'devolucoes' ? 0 : -1}
-                onClick={() => setResumoMode('devolucoes')}
+                onClick={() => trocarTipoResumo('devolucoes')}
                 className="h-7 rounded-sm px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
               >
                 Devoluções
