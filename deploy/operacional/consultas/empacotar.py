@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
+import subprocess
 from pathlib import Path
 
 
@@ -12,8 +13,6 @@ def main():
     parser.add_argument('construtor', type=Path, help='Diretório do construtor R18 (build_candidate.py)')
     parser.add_argument('destino', type=Path)
     args = parser.parse_args()
-    sys.path.insert(0, str(args.construtor.resolve()))
-    from build_candidate import build
     src = Path(__file__).parent
     manifest = json.loads((args.r18 / 'manifest_R18.json').read_text())
     expected = {'teste': '075ca46bbe891cec874e6a6951d968d3acd891d8ac56981dcdfbe7243a10643d',
@@ -25,14 +24,16 @@ def main():
     args.destino.mkdir(parents=True, exist_ok=True)
     output = {'release': 'pelegrini-produtividade-chevrolet-20261130-r19', 'base_sha256': expected['teste']}
     for target, sha in expected.items():
-        data = (args.r18 / f'api_sql_server_R18_{target}.exe').read_bytes()
-        if hashlib.sha256(data).hexdigest() != sha:
-            raise ValueError('Executável de origem divergente')
-        binary, result = build(data, addon)
-        assert result['launcher_preserved'] and result['changed_modules'] == ['core.modules.operacional.api']
-        (args.destino / f'api_sql_server_R19_{target}.exe').write_bytes(binary)
-        output['candidate_sha256' if target == 'teste' else 'loopback_sha256'] = result['candidate_sha256']
-        del binary, data
+        original = args.r18 / f'api_sql_server_R18_{target}.exe'
+        destino = args.destino / f'api_sql_server_R19_{target}.exe'
+        with original.open('rb') as entrada:
+            if hashlib.file_digest(entrada, 'sha256').hexdigest() != sha:
+                raise ValueError('Executável de origem divergente')
+        # O processo termina e libera a memória antes da segunda compilação.
+        subprocess.run([sys.executable, __file__, '--compilar', str(args.construtor.resolve()), str(original), str(destino)],
+                       input=addon, text=True, check=True)
+        with destino.open('rb') as saida:
+            output['candidate_sha256' if target == 'teste' else 'loopback_sha256'] = hashlib.file_digest(saida,'sha256').hexdigest()
     views = (args.r18 / 'views_R18_teste.yaml').read_bytes()
     output['yaml_sha256'] = hashlib.sha256(views).hexdigest()
     if output['yaml_sha256'] != 'ac889b0801c6af3994503616d2edaf0a5bd03c00a4728085dceb24ebc05b3e4e':
@@ -42,4 +43,13 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:2] == ['--compilar']:
+        _, _, construtor, original, destino = sys.argv
+        sys.path.insert(0, construtor)
+        from build_candidate import build
+        binary, audit = build(Path(original).read_bytes(), sys.stdin.read())
+        if not audit['launcher_preserved'] or audit['changed_modules'] != ['core.modules.operacional.api']:
+            raise RuntimeError('Conteúdo inesperado no executável')
+        Path(destino).write_bytes(binary)
+    else:
+        main()
