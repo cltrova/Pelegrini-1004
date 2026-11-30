@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, Filter, LogOut, RefreshCw, Send } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -173,6 +173,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   const ativos = Object.values(filtros).filter(Boolean).length;
   const query = useQuery({
     queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
+    placeholderData: keepPreviousData,
     retry: false,
     refetchOnWindowFocus: gerencial,
     queryFn: async ({ signal }) => {
@@ -328,9 +329,9 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
         </div>
           {query.data && query.data.total > porPagina && (
             <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 py-2 text-xs">
-              <Button variant="outline" size="sm" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
+              <Button variant="outline" size="sm" disabled={query.isFetching || pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
               <span>Página {pagina + 1} de {Math.ceil(query.data.total / porPagina)}</span>
-              <Button variant="outline" size="sm" disabled={(pagina + 1) * porPagina >= query.data.total}
+              <Button variant="outline" size="sm" disabled={query.isFetching || (pagina + 1) * porPagina >= query.data.total}
                 onClick={() => setPagina(pagina + 1)}>Próxima</Button>
             </div>
           )}
