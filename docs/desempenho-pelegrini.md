@@ -263,3 +263,18 @@ Medições no navegador autenticado como gerente da Chevrolet (empresa 10041, fi
 A Central informou 56.544 produtos nas quatro rodadas. A Produtividade passou de 246 para 247 linhas por dia e responsável entre a primeira e a última leitura. Na última rodada, o Giro abriu em 985 ms com dados de 38,792 s.
 
 Na troca para Atividades, algumas tentativas do controlador de mouse expiraram sem mudar a aba. Em uma aba adicional o controlador também registrou uma troca de 5,272 s. No diagnóstico, uma tentativa não entregou nenhum evento de mouse ao documento. Repetimos o teste em primeiro plano, registrando o evento no botão e verificando a seleção e a presença dos registros. As seis aberturas por mouse com entrega confirmada levaram 513, 255, 189, 119, 101 e 101 ms. Essas medições cobrem a consulta mensal padrão e as ações registradas. A consulta de Produtividade para vários anos e outros filtros não foi cronometrada neste aceite.
+
+### 30/11/2026 — Todo o histórico de Produtividade por filial da Chevrolet
+
+O critério de aceite é consultar uma única filial física do RSYS por vez e apenas os anos com atividade daquela filial. O teste anterior que começou em 1900, juntou as filiais 2 e 3 e recebeu HTTP 504 foi descartado do aceite.
+
+Na empresa BI 10041, consultamos separadamente para cada filial os anos e os extremos das datas em `AppLogistica.Separacao.DataCadastro`, `AppLogistica.Alocacao.DataCriacao` e `dbo.LogUsuario.DataMovimento` (inclusão de NF). Na filial 2 houve guarda em cada um dos seis anos consecutivos de 2021 a 2026. A primeira alocação foi em 07/04/2021 e a última em 30/11/2026. Na filial 3 as três fontes não tinham registros. Nesse caso não há período a consultar.
+
+Em produção, o gerente da Chevrolet aplicou o filtro `cod_empresa_bi=10041&cod_empresa=2&data_ini=2021-04-07&data_fim=2026-11-30`, com cache HTTP e service worker do navegador desativados. A resposta HTTP 200 identificou exclusivamente a filial 2. As 9.868 linhas por dia e responsável continham exatamente os anos 2021, 2022, 2023, 2024, 2025 e 2026.
+
+| Ação no navegador autenticado | Tempo em uma medição | Meta |
+|---|---:|---:|
+| Aplicar o filtro até exibir os gráficos da Visão geral | 52,058 s | 5 s |
+| Abrir Atividades por dia e responsável com a consulta já carregada | 9,744 s | 5 s |
+
+O navegador registrou 41,890 s do envio HTTP ao primeiro byte e mais 8,796 s de transferência. O corpo tinha 128.157 bytes comprimidos e 4.124.618 bytes descomprimidos. A resposta desse recorte não informou a hora de leitura na origem nem o tempo exclusivo de SQL. Esta medição corresponde à aplicação do filtro no portal já aberto.

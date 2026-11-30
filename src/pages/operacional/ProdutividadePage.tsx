@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 
@@ -22,53 +22,103 @@ import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
 
 type Dados = {
-  origem_dados?: string;
+  origem_dados: string;
   cod_empresa_bi: number;
   cod_empresas: number[];
-  atualizado_em: string;
+  data_ini: string | null;
+  data_fim: string | null;
   resumo: ProdutividadeResumo;
   por_dia_responsavel: ProdutividadeLinha[];
+  guarda_por_dia: [string, number][];
 };
 
 type Filtros = ProdutividadePeriodo;
 const overviewTab = 'produtividade-visao-geral';
 const activityTab = 'produtividade-atividades';
 
-function filtrosIniciais(): Filtros {
+function mesAtual(): Filtros {
   const hoje = new Date();
   const ano = hoje.getFullYear();
   const mes = hoje.getMonth();
   const prefixo = ano + '-' + String(mes + 1).padStart(2, '0') + '-';
   const ultimoDia = new Date(ano, mes + 1, 0).getDate();
-  return { inicio: prefixo + '01', fim: prefixo + ultimoDia, filial: '' };
+  return { inicio: prefixo + '01', fim: prefixo + ultimoDia, filial: '2' };
+}
+
+function filtrosIniciais(): Filtros {
+  return { inicio: '', fim: '', filial: '2' };
 }
 
 function formatDate(date: string) {
   return date.split('-').reverse().join('/');
 }
 
-export async function buscarProdutividade(_empresa: Empresa, inicio: string, fim: string, filial: string, signal?: AbortSignal): Promise<Dados> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error('Entre novamente para consultar a produtividade.');
+const endpoint = '/api/operacional/preparado/produtividade';
+const camposAtividade = [
+  'data_atividade', 'identificacao_responsavel', 'nome_responsavel', 'pedidos_separados', 'unidades_separadas',
+  'pedidos_conferidos', 'unidades_pedidos_marcados_conferidos', 'pedidos_com_leitura',
+  'unidades_conferidas_registradas', 'notas_lancadas', 'unidades_guardadas',
+] as const;
 
-  const params = new URLSearchParams({ cod_empresa_bi: '10041', data_ini: inicio, data_fim: fim });
-  if (filial) params.set('cod_empresa', filial);
-  const response = await fetch('/api/produtividade/diario?' + params, {
-    signal, cache: 'no-store', headers: { Authorization: 'Bearer ' + token },
-  });
-  if (!response.ok || response.headers.get('x-proxy-upstream-error') === 'true') {
-    throw new Error('Não foi possível consultar a produtividade (HTTP ' + response.status + ').');
+async function consultaFilial(inicio: string, fim: string, filial: string, signal?: AbortSignal) {
+  if (!['2', '3'].includes(filial)) throw new Error('Selecione uma filial da Casa Chevrolet.');
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error('Entre novamente para consultar a produtividade.');
+  const headers = { Authorization: 'Bearer ' + data.session.access_token };
+  const base = new URLSearchParams({ cod_empresa_bi: '10041', cod_empresa: filial });
+  if (inicio || fim) { base.set('data_ini', inicio); base.set('data_fim', fim); }
+  return async (extra: Record<string, string> = {}) => {
+    const params = new URLSearchParams(base);
+    for (const [key, value] of Object.entries(extra)) params.set(key, value);
+    const response = await fetch(endpoint + '?' + params, { headers, cache: 'no-store', signal });
+    if (response.status === 409) throw new SnapshotAlterado();
+    if (!response.ok) throw new Error('Não foi possível consultar a produtividade (HTTP ' + response.status + ').');
+    const result = await response.json();
+    if (result.cod_empresa_bi !== 10041 || result.cod_empresas?.length !== 1 || result.cod_empresas[0] !== Number(filial))
+      throw new Error('A resposta não corresponde à filial da Casa Chevrolet selecionada.');
+    if (!result.origem_dados || !origemVigente(result.origem_dados)) throw new Error('Os dados de produtividade venceram.');
+    return result;
+  };
+}
+
+class SnapshotAlterado extends Error {}
+
+export async function buscarProdutividade(_empresa: Empresa, inicio: string, fim: string, filial: string, signal?: AbortSignal): Promise<Dados> {
+  const ler = await consultaFilial(inicio, fim, filial, signal);
+  const result = await ler();
+  if (!result.resumo || !Array.isArray(result.guarda_por_dia) || !Array.isArray(result.por_responsavel) ||
+      result.por_responsavel.some((row: ProdutividadeLinha) => row.cod_empresa !== Number(filial) || row.cod_empresa_bi !== 10041))
+    throw new Error('Resposta de produtividade inválida para a Casa Chevrolet.');
+  return { ...result, por_dia_responsavel: result.por_responsavel };
+}
+
+async function buscarAtividades(inicio: string, fim: string, filial: string, signal?: AbortSignal) {
+  const ler = await consultaFilial(inicio, fim, filial, signal);
+  const limit = 2000;
+  async function carregar() {
+    const primeira = await ler({ visao: 'atividades', limit: String(limit) });
+    const paginas = [primeira];
+    for (let offset = limit; offset < primeira.total; offset += 4 * limit) {
+      const lote = [];
+      for (let pos = offset; pos < Math.min(primeira.total, offset + 4 * limit); pos += limit)
+        lote.push(ler({ visao: 'atividades', offset: String(pos), limit: String(limit), versao: primeira.versao }));
+      paginas.push(...await Promise.all(lote));
+    }
+    const linhas: ProdutividadeLinha[] = [];
+    for (const pagina of paginas) {
+      if (pagina.versao !== primeira.versao || pagina.total !== primeira.total ||
+          JSON.stringify(pagina.campos) !== JSON.stringify(camposAtividade)) throw new Error('Página de atividades inválida.');
+      for (const linha of pagina.linhas) {
+        if (linha.length !== camposAtividade.length) throw new Error('Registro de produtividade incompleto.');
+        const row = Object.fromEntries(camposAtividade.map((campo, i) => [campo, linha[i]]));
+        linhas.push({ ...row, cod_empresa_bi: 10041, cod_empresa: Number(filial) } as ProdutividadeLinha);
+      }
+    }
+    if (linhas.length !== primeira.total) throw new Error('Consulta de atividades incompleta.');
+    return { linhas, origem_dados: String(primeira.origem_dados) };
   }
-  const result = await response.json() as Dados;
-  const filialPermitida = (id: number) => [2, 3].includes(Number(id)) && (!filial || Number(id) === Number(filial));
-  if (result.cod_empresa_bi !== 10041 || !Array.isArray(result.cod_empresas) ||
-      result.cod_empresas.some(id => !filialPermitida(id)) || !result.resumo || !Array.isArray(result.por_dia_responsavel) ||
-      result.por_dia_responsavel.some(row => Number(row.cod_empresa_bi) !== 10041 || !filialPermitida(row.cod_empresa))) {
-    throw new Error('A resposta não corresponde à Casa Chevrolet selecionada.');
-  }
-  if (result.origem_dados !== undefined && !origemVigente(result.origem_dados)) throw new Error('Os dados de produtividade venceram.');
-  return result;
+  try { return await carregar(); }
+  catch (error) { if (error instanceof SnapshotAlterado) return carregar(); throw error; }
 }
 
 function selecionarProdutividadeEstoque(dados: Dados): Dados {
@@ -103,8 +153,8 @@ function FiltrosProdutividade({ value, onApply }: { value: Filtros; onApply: (fi
   const [draft, setDraft] = useState(value);
   const defaults = filtrosIniciais();
   const hasPeriod = value.inicio !== defaults.inicio || value.fim !== defaults.fim;
-  const activeCount = Number(hasPeriod) + Number(Boolean(value.filial));
-  const valid = Boolean(draft.inicio && draft.fim && draft.inicio <= draft.fim);
+  const activeCount = Number(hasPeriod) + Number(value.filial !== defaults.filial);
+  const valid = (!draft.inicio && !draft.fim) || Boolean(draft.inicio && draft.fim && draft.inicio <= draft.fim);
 
   return (
     <Popover open={open} onOpenChange={next => {
@@ -124,15 +174,19 @@ function FiltrosProdutividade({ value, onApply }: { value: Filtros; onApply: (fi
           onApply(draft);
           setOpen(false);
         }}>
+          <Button type="button" variant="outline" size="sm" aria-pressed={!draft.inicio && !draft.fim}
+            onClick={() => setDraft(current => ({ ...current, inicio: '', fim: '' }))}>Todo o histórico</Button>
+          <Button type="button" variant="ghost" size="sm"
+            onClick={() => setDraft({ ...mesAtual(), filial: draft.filial })}>Mês atual</Button>
           <div className="grid grid-cols-2 gap-2">
             <div className="min-w-0 space-y-1">
               <Label htmlFor="produtividade-inicio" className="text-xs">Data inicial</Label>
-              <Input id="produtividade-inicio" required type="date" value={draft.inicio} className="h-8 min-w-0 px-2 text-sm"
+              <Input id="produtividade-inicio" type="date" value={draft.inicio} className="h-8 min-w-0 px-2 text-sm"
                 onChange={event => setDraft(current => ({ ...current, inicio: event.target.value }))} />
             </div>
             <div className="min-w-0 space-y-1">
               <Label htmlFor="produtividade-fim" className="text-xs">Data final</Label>
-              <Input id="produtividade-fim" required type="date" value={draft.fim} className="h-8 min-w-0 px-2 text-sm"
+              <Input id="produtividade-fim" type="date" value={draft.fim} className="h-8 min-w-0 px-2 text-sm"
                 onChange={event => setDraft(current => ({ ...current, fim: event.target.value }))} />
             </div>
           </div>
@@ -140,14 +194,13 @@ function FiltrosProdutividade({ value, onApply }: { value: Filtros; onApply: (fi
             <Label htmlFor="produtividade-filial" className="text-xs">Filial</Label>
             <select id="produtividade-filial" value={draft.filial} className="block h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
               onChange={event => setDraft(current => ({ ...current, filial: event.target.value }))}>
-              <option value="">Todas</option>
               <option value="2">Filial 2</option>
               <option value="3">Filial 3</option>
             </select>
           </div>
           {!valid && <p role="alert" className="text-xs text-destructive">Informe um período com data inicial anterior ou igual à final.</p>}
           <div className="flex justify-end gap-2 border-t pt-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(filtrosIniciais())}>Limpar</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft({ ...filtrosIniciais(), filial: draft.filial })}>Limpar</Button>
             <Button type="submit" size="sm" disabled={!valid}>Aplicar</Button>
           </div>
         </form>
@@ -171,13 +224,24 @@ export default function ProdutividadePage() {
     queryFn: ({ signal }) => buscarProdutividade(empresa!, inicio, fim, filial, signal),
     select: selecionarProdutividadeEstoque,
     enabled: !!empresa && companhia === '10041',
-    staleTime: 30_000,
+    staleTime: 0,
     refetchInterval: q => q.state.data?.origem_dados ? 15_000 : false,
     retry: false,
   });
 
+  const atividades = useQuery({
+    queryKey: ['produtividade-atividades', empresa?.id, usuarioId, companhia, inicio, fim, filial],
+    queryFn: ({ signal }) => buscarAtividades(inicio, fim, filial, signal),
+    enabled: !!empresa && companhia === '10041' && activeTab === activityTab,
+    staleTime: 0, refetchInterval: 15_000, retry: false,
+  });
   const vigente = useOrigemVigente(query.data?.origem_dados);
+  const atividadesVigentes = useOrigemVigente(atividades.data?.origem_dados);
   const dados = vigente ? query.data : undefined;
+  const registros = useMemo(() => atividades.data && dados
+    ? selecionarProdutividadeEstoque({ ...dados, por_dia_responsavel: atividades.data.linhas }).por_dia_responsavel : undefined,
+    [atividades.data, dados]);
+  const detalhesCarregando = activeTab === activityTab && (!registros || !atividadesVigentes) && !atividades.isError;
 
   useEffect(() => {
     if (activeTab === activityTab && focusActivity.current) {
@@ -197,7 +261,7 @@ export default function ProdutividadePage() {
     return <main className="p-4 text-sm text-muted-foreground" aria-label="Produtividade diária">Selecione a Casa Chevrolet para consultar a produtividade.</main>;
   }
 
-  const periodo = inicio === fim ? formatDate(inicio) : formatDate(inicio) + ' a ' + formatDate(fim);
+  const periodo = !inicio && !fim ? 'Todo o histórico' : inicio === fim ? formatDate(inicio) : formatDate(inicio) + ' a ' + formatDate(fim);
   return (
     <main className="operational-dashboard flex h-full min-h-0 min-w-0 flex-col overflow-auto" aria-label="Produtividade diária">
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-2 sm:px-3">
@@ -212,26 +276,27 @@ export default function ProdutividadePage() {
           <div className="flex shrink-0 items-center gap-1.5">
             <FiltrosProdutividade value={filters} onApply={setFilters} />
             <Button type="button" variant="outline" size="icon" className="h-8 w-8" title="Atualizar dados"
-              aria-label="Atualizar dados" disabled={query.isFetching} onClick={() => void query.refetch()}>
+              aria-label="Atualizar dados" disabled={query.isFetching} onClick={() => { void query.refetch(); if (activeTab === activityTab) void atividades.refetch(); }}>
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
         </div>
       </div>
-      {(query.isLoading || !vigente && !query.isError) && <LoadingState message="Carregando produtividade" variant="content" />}
+      {(query.isLoading || !vigente && !query.isError || detalhesCarregando && !!dados) && <LoadingState message="Carregando produtividade" variant="content" />}
       {query.isError && <ErrorState message={query.error instanceof Error ? query.error.message : 'Não foi possível consultar os dados.'} onRetry={() => query.refetch()} />}
+      {activeTab === activityTab && atividades.isError && <ErrorState message="Não foi possível carregar as atividades." onRetry={() => atividades.refetch()} />}
       <section id={'pelegrini-tabpanel-' + overviewTab} aria-labelledby={'pelegrini-tab-' + overviewTab}
         role="tabpanel" tabIndex={0} hidden={activeTab !== overviewTab}
         className={activeTab === overviewTab ? 'flex flex-1 flex-col gap-2 p-2 outline-none sm:p-3' : 'hidden'}>
         {activeTab === overviewTab && dados && (
           <ProdutividadeDashboard key={[inicio, fim, filial].join('|')} rows={dados.por_dia_responsavel}
-            resumo={dados.resumo} onCollaborator={openCollaboratorActivity} />
+            guardaPorDia={dados.guarda_por_dia} resumo={dados.resumo} onCollaborator={openCollaboratorActivity} />
         )}
       </section>
       <section id={'pelegrini-tabpanel-' + activityTab} aria-labelledby={'pelegrini-tab-' + activityTab}
         ref={activityPanel} role="tabpanel" tabIndex={0} hidden={activeTab !== activityTab} className="p-2 outline-none sm:p-3">
-        {activeTab === activityTab && dados && (
-          <ProdutividadeAtividades rows={dados.por_dia_responsavel} periodo={filters}
+        {activeTab === activityTab && dados && registros && atividadesVigentes && (
+          <ProdutividadeAtividades rows={registros} periodo={{ inicio: dados.data_ini || inicio, fim: dados.data_fim || fim, filial }}
             collaborator={collaborator} onCollaboratorChange={setCollaborator} />
         )}
       </section>

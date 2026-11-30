@@ -16,6 +16,8 @@ from produtos_painel import ABAS
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
+ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
+FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
 FILTROS_ESTOQUE = {'recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
@@ -106,13 +108,15 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
     cache_estoque = cache_estoque or CacheEstoque()
     rotas = {ROTA: bases}
+    if produtividade is not None:
+        rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
     if produtos is not None:
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
@@ -162,7 +166,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
-                filtros = (FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
+                filtros = (FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            PARAMETROS | {'vendedor'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(filtros))
                 if set(pares) - filtros or any(len(v) != 1 for v in pares.values()):
@@ -212,7 +216,15 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 start = perf_counter()
-                if giro:
+                if url.path == ROTA_PRODUTIVIDADE:
+                    from produtividade.consulta import consultar as consultar_produtividade
+                    filial = params.get('cod_empresa')
+                    if filial not in ('2','3'):
+                        raise ValueError('Informe uma filial da Chevrolet')
+                    dados = consultar_produtividade(base, int(filial), params.get('data_ini'), params.get('data_fim'),
+                        params.get('visao','resumo'), offset, limit, versao)
+                    resultado = {'dados': dados, 'origem': datetime.fromisoformat(dados['origem_dados']), 'versao': dados['versao']}
+                elif giro:
                     from giro_chevrolet import primeira_pagina
                     resultado = cache_estoque.obter((base, 'giro', params.get('recorte','')), lambda: primeira_pagina(base, filtros=filtros_giro))
                 elif url.path == ROTA_ESTOQUE:
@@ -231,7 +243,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             except RelatorioVencido:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
-                self.enviar(200, resultado['dados'] if url.path == ROTA_ESTOQUE else resultado,
+                self.enviar(200, resultado['dados'] if url.path in (ROTA_ESTOQUE,ROTA_PRODUTIVIDADE) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 consultas.release()
@@ -258,7 +270,13 @@ def main():
     parser.add_argument('--estoque-sql-credencial', type=Path)
     parser.add_argument('--estoque-porta-tunel', type=int)
     parser.add_argument('--somente-estoque', action='store_true')
+    parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.somente_produtividade:
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      produtividade=options.diretorio) as api:
+            api.serve_forever()
+        return
     if options.somente_produtos and not options.produtos_sql_credencial:
         parser.error('--somente-produtos exige --produtos-sql-credencial')
     if bool(options.estoque_diretorio) != bool(options.estoque_sql_credencial):
