@@ -189,3 +189,26 @@ Na Transmissão, a maior idade dos dados observada nesse teste foi 33,09 s. Na C
 A atualização incremental da Chevrolet voltou a confirmar mudanças no RSYS. O limite de memória do DuckDB dessa empresa passou de 384 MB para 576 MB. O serviço manteve o limite de 1,5 GiB para as duas empresas. Duas atualizações com mudanças após essa alteração registraram idades de 26,70 e 26,93 s.
 
 Na rodada anterior do site oficial, a Central de Estoque da Chevrolet levou 8,41 s, Produtividade de novembro com o gerente levou 12,46 s e Visitas levou 5,17 s com Master. Giro mostrou linhas aos 5,00 s e a consulta de consolidado ainda estava em andamento. A configuração de módulos da empresa matriz precisa estar disponível ao gateway para confirmar a autorização do gerente da Chevrolet. O aceite de cinco segundos para todas as telas, perfis e anos está pendente.
+
+### Produção 2.10.5 em 30/11, revisão `ab6de2f`
+
+Medições em duas sessões reais de gerente, uma por casa. As aberturas frias desativaram o cache HTTP e o service worker. O teste exigiu dados na tela. O período padrão e a ação de aplicar o histórico integral foram medidos separadamente.
+
+| Casa e tela | Ação | Maior tempo observado |
+|---|---|---:|
+| Transmissão, Produtos | Abertura fria no período padrão | 4,14 s |
+| Transmissão, Produtos | Aplicar todo o histórico | 1,27 s |
+| Transmissão, Produtos | Abas e paginação após aplicar o histórico | 1,38 s |
+| Transmissão, Estoque | Abertura fria da visão geral de 3 meses, cinco medições | 2,37 s |
+| Chevrolet, Visitas | Abertura fria da lista gerencial, duas medições | 3,86 s |
+| Chevrolet, Clientes | Abertura fria no recorte padrão, duas medições | 4,57 s |
+| Chevrolet, Estoque | Abertura fria da visão geral de 3 meses via API de origem | 10,44 s |
+| Chevrolet, Central de Estoque | Abrir a tabela consolidada a partir da visão geral | 8,71 s |
+| Chevrolet, Produtividade | Abertura fria de novembro de 2026 | 13,39 s |
+| Chevrolet, Giro | Abrir a partir da Central com o gerente | Sem linhas ao fim de 50 s |
+
+Na Transmissão, a maior idade da origem na exibição foi de 33,13 s em Produtos e 31,51 s em Estoque. As respostas legadas da Chevrolet e a lista de visitas não fornecem a mesma medição da leitura na origem. No primeiro roteiro de Produtos, o medidor perdeu o botão do filtro. A repetição confirmou o histórico no pedido HTTP, a resposta 200 e os indicadores em cada aba.
+
+O gateway agrupa as consultas de permissão e exige a empresa correspondente ao perfil. Na Chevrolet, o gerente continua consultando Estoque pelo caminho anterior enquanto o serviço não consegue verificar a configuração de módulos. Uma conta da matriz, sem módulos marcados, foi proposta e ainda não foi criada. Produtos da Transmissão voltou a incorporar as alterações lidas do RSYS após a retirada do índice secundário inválido da cópia local na VPS. A correção foi exercitada primeiro numa cópia isolada. Passaram 45 testes do serviço de relatórios, 18 de acesso e integração do gateway e 12 de entrada e visitas gerenciais.
+
+No Giro da Chevrolet, o navegador do gerente recebeu HTTP 404 nos caminhos de contingência `/estoque/giro` e `/estoque/consolidado`. O caminho de Estoque paginado usado pela Central respondeu 200. Em Produtividade, a resposta mensal da API levou 11,60 s. Esses casos permanecem abertos.
