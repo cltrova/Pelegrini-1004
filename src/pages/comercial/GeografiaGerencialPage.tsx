@@ -15,7 +15,7 @@ import { GeoMap } from '@/components/comercial/geografia/GeoMap';
 import { GeoRecords } from '@/components/comercial/geografia/GeoRecords';
 import {
   defaultGeoFilters, geoCountryLabel, geoDimensions, geoLevelDimension, geoLevelLabels, geoManagerApi, geoMetricLabels,
-  geoPeriod, geoValue, normalizedGeoText, type GeoCompany, type GeoDimension, type GeoFilters,
+  geoPeriod, geoValue, normalizedGeoText, GeoSourceUnavailableError, type GeoCompany, type GeoDimension, type GeoFilters,
   type GeoItem, type GeoKind, type GeoLevel, type GeoRecord, type GeoSeries, type GeoSummary, type Opportunity,
 } from '@/components/comercial/geografia/geografiaApi';
 import { Button } from '@/components/ui/button';
@@ -296,7 +296,11 @@ function AppliedFilters({ filters, labels, onChange }: {
   return selection.length > 0 ? <div className="geo-applied" aria-label="Filtros aplicados">{selection}</div> : null;
 }
 
-function GeoManager({ empresa, userId }: { empresa: GeoCompany; userId?: string }) {
+interface GeografiaGerencialProps {
+  unavailable?: (retry: () => void) => ReactNode;
+}
+
+function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & { empresa: GeoCompany; userId?: string }) {
   const [filters, setFilters] = useState(defaultGeoFilters);
   const [mode, setMode] = useState<'painel' | 'registros'>('painel');
   const [kind, setKind] = useState<GeoKind>('clientes');
@@ -365,6 +369,10 @@ function GeoManager({ empresa, userId }: { empresa: GeoCompany; userId?: string 
     setKind('oportunidades');
     setOpportunity(category);
     setMode('registros');
+  }
+
+  if (unavailable && !summary.data && summary.error instanceof GeoSourceUnavailableError) {
+    return unavailable(() => { void summary.refetch(); });
   }
 
   const openClient = canOpenClient ? setProfile : undefined;
@@ -473,12 +481,12 @@ function GeoManager({ empresa, userId }: { empresa: GeoCompany; userId?: string 
   );
 }
 
-export default function GeografiaGerencialPage() {
+export default function GeografiaGerencialPage({ unavailable }: GeografiaGerencialProps) {
   const { empresa, codEmpresaAtiva, isLoading } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const { user } = useAuth();
   const codigo = String(resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva || '');
   if (isLoading) return <LoadingState message="Carregando a filial" variant="content" />;
   if (!isCliente1004(codigo)) return <ErrorState title="Filial indisponível para Geografia" message="Selecione uma filial do Pelegrini no Comercial." />;
-  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} />;
+  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} unavailable={unavailable} />;
 }

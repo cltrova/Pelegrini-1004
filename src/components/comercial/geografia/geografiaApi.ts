@@ -169,6 +169,9 @@ export function normalizedGeoText(value: string) {
 }
 
 const route = '/api/geografia';
+const unavailableMessage = 'A consulta fiscal detalhada da Geografia está indisponível.';
+
+export class GeoSourceUnavailableError extends Error {}
 
 async function requestGeo<Result>(path: string, userId: string | undefined, signal?: AbortSignal, body?: unknown) {
   const token = await tokenPortal(userId);
@@ -186,10 +189,13 @@ async function requestGeo<Result>(path: string, userId: string | undefined, sign
   const contentType = response.headers.get('content-type');
   if (!response.ok || !contentType?.includes('application/json')) {
     const error = contentType?.includes('application/json') ? await response.json().catch(() => null) : null;
-    if (typeof error?.detail === 'string') throw new Error(error.detail);
-    if (response.status === 403) throw new Error('Seu perfil não tem acesso a esta consulta de Geografia.');
-    if (response.status === 401) throw new Error('Sua sessão expirou. Entre novamente pelo portal.');
-    throw new Error('A fonte RSYS da Inteligência geográfica está indisponível.');
+    const detail = typeof error?.detail === 'string' ? error.detail : undefined;
+    if (response.status === 403) throw new Error(detail ?? 'Seu perfil não tem acesso a esta consulta de Geografia.');
+    if (response.status === 401) throw new Error(detail ?? 'Sua sessão expirou. Entre novamente pelo portal.');
+    if (response.ok || [404, 405, 500, 502, 503, 504, 530].includes(response.status)) {
+      throw new GeoSourceUnavailableError(detail ?? unavailableMessage);
+    }
+    throw new Error(detail ?? 'Não foi possível consultar a Geografia.');
   }
   return response.json() as Promise<Result>;
 }

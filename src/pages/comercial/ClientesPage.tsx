@@ -1,4 +1,9 @@
-import { useState, useMemo, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useMemo, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { isCliente1004 } from '@/config/cliente1004';
+import { AppErrorBoundary } from '@/components/common/AppErrorBoundary';
+import { normalizeState } from '@/components/comercial/geografia/geoMapData';
 import { useQueryClient } from '@tanstack/react-query';
 import { useComercialData } from '@/hooks/useComercialData';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
@@ -66,6 +71,10 @@ const RANK_COLORS = [
   'hsl(217, 8%, 62%)',
 ];
 
+const GeografiaGerencialPage = lazy(() => import('./GeografiaGerencialPage'));
+const ClientesGeografiaComercial = lazy(() => import('./ClientesGeografiaComercial'));
+const abasClientes = ['ranking', 'evolucao', 'insights', 'geografica'];
+
 const ANOS_DISPONIVEIS = ['2023', '2024', '2025', '2026'];
 const CLIENTES_PER_PAGE = 50;
 
@@ -92,7 +101,21 @@ export default function ClientesPage() {
   const { filialAtiva } = useFilialSelecionada();
   const [searchTerm, setSearchTerm] = useState('');
   const [rankingPage, setRankingPage] = useState(1);
-  const [activeTab, setActiveTab] = useState('ranking');
+  const { isMaster, isGerencial } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const aba = searchParams.get('aba') ?? '';
+  const activeTab = abasClientes.includes(aba) ? aba : 'ranking';
+  const isGeographicTab = activeTab === 'geografica';
+  const canViewDetailedGeography = isCliente1004(codEmpresaAtiva) && (isMaster || isGerencial);
+
+  function selectTab(value: string) {
+    setSearchParams(params => {
+      const next = new URLSearchParams(params);
+      if (value === 'ranking') next.delete('aba');
+      else next.set('aba', value);
+      return next;
+    }, { replace: true });
+  }
 
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType>(filtrosIniciais);
   const [appliedFilters, setAppliedFilters] = useState<ComercialFiltersType>(filtrosIniciais);
@@ -142,7 +165,7 @@ export default function ClientesPage() {
     const ufMap = new Map<string, number>();
     let totalGeral = 0;
     clientesPerformance.forEach(c => {
-      const uf = c.uf || 'N/D';
+      const uf = normalizeState(c.uf) ?? 'N/D';
       ufMap.set(uf, (ufMap.get(uf) || 0) + c.faturamentoLiquido);
       totalGeral += c.faturamentoLiquido;
     });
@@ -152,8 +175,7 @@ export default function ClientesPage() {
         valor,
         percentual: totalGeral > 0 ? (valor / totalGeral) * 100 : 0,
       }))
-      .sort((a, b) => b.valor - a.valor)
-      .slice(0, 10);
+      .sort((a, b) => b.valor - a.valor);
   }, [clientesPerformance]);
 
   const top5Codigos = clientesPerformance.slice(0, 5).map(c => c.codigo);
@@ -276,22 +298,8 @@ export default function ClientesPage() {
   const showBlockingLoading = isLoadingEmpresa || (!error && !hasResolvedData);
   const pageClassName = 'clientes-page commercial-clients h-[calc(100dvh-9.5rem)] max-h-[calc(100dvh-9.5rem)] overflow-hidden overflow-x-hidden px-3 pb-3 pt-2 sm:px-4 md:h-full md:max-h-full';
 
-  if (showBlockingLoading || blockingError) {
-    return (
-      <ComercialCompactPage
-        as="div"
-        className={pageClassName}
-      >
-        <ComercialCommandBar title="Clientes" context="Carteira comercial" />
-        <ComercialDataViewport ariaLabel="Estado da carteira de clientes" className="flex items-center justify-center">
-          {showBlockingLoading
-            ? <LoadingState message="Carregando clientes" variant="content" className="w-full max-w-md" surface={false} />
-            : <ErrorState message="Erro ao carregar clientes" />}
-        </ComercialDataViewport>
-      </ComercialCompactPage>
-    );
-  }
-
+  const showCommercialData = !showBlockingLoading && !blockingError;
+  const retryClientes = () => { void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' }); };
   const toneBg = (t: 'success' | 'warning' | 'danger' | 'default') => ({
     success: 'text-success bg-success/10 ring-success/15',
     warning: 'text-warning bg-warning/10 ring-warning/15',
@@ -299,50 +307,57 @@ export default function ClientesPage() {
     default: 'text-primary bg-primary/10 ring-primary/15',
   }[t]);
 
+  const filtrosComerciais = (
+    <EnterpriseComercialFilters
+      pendingFilters={pendingFilters}
+      appliedFilters={appliedFilters}
+      onPendingFiltersChange={setPendingFilters}
+      onApply={handleBuscar}
+      isApplying={isRefreshing}
+      onClear={handleClearFilters}
+      hasChanges={hasChanges}
+      anos={ANOS_DISPONIVEIS}
+      vendedores={vendedoresDisponiveis}
+      showVendedorFilter
+      useNativeControls
+    />
+  );
+  const renderCommercialGeography = (onRetryGeografia?: () => void) => (
+    <ClientesGeografiaComercial key={dataScopeKey} estados={hasResolvedData ? distribuicaoPorUF : []}
+      periodo={appliedFilters.periodo} filtros={filtrosComerciais}
+      carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
+      onRetryComercial={retryClientes} onRetryGeografia={onRetryGeografia} />
+  );
+
   return (
     <ComercialCompactPage
       as="div"
       className={pageClassName}
     >
       <ComercialCommandBar title="Clientes" />
-
-      <EnterpriseComercialFilters
-        pendingFilters={pendingFilters}
-        appliedFilters={appliedFilters}
-        onPendingFiltersChange={setPendingFilters}
-        onApply={handleBuscar}
-        isApplying={isRefreshing}
-        onClear={handleClearFilters}
-        hasChanges={hasChanges}
-        anos={ANOS_DISPONIVEIS}
-        vendedores={vendedoresDisponiveis}
-        showVendedorFilter
-        useNativeControls
-      />
-
-      <ComercialMetricStrip
-        ariaLabel="Indicadores da carteira"
-        metrics={[
-          { label: 'Total de clientes', value: kpis.qtdClientes },
-          { label: 'Novos em 30 dias', value: novosClientes.length, tone: 'success' },
-          { label: 'Em risco', value: clientesEmRisco.length, tone: 'warning' },
-          { label: 'Estados atendidos', value: ufsUnicas.length },
-        ]}
-      />
-
-      {!hasClientData ? (
-        <ComercialDataViewport ariaLabel="Estado da carteira de clientes" className="commercial-detail-panel flex flex-1 items-center justify-center">
-          <p className="p-8 text-center text-sm text-muted-foreground">Nenhum cliente encontrado no período.</p>
-        </ComercialDataViewport>
-      ) : <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+      <Tabs value={activeTab} onValueChange={selectTab} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+        {!isGeographicTab && showCommercialData && (
+          <>
+            {filtrosComerciais}
+            <ComercialMetricStrip
+              ariaLabel="Indicadores da carteira"
+              metrics={[
+                { label: 'Total de clientes', value: kpis.qtdClientes },
+                { label: 'Novos em 30 dias', value: novosClientes.length, tone: 'success' },
+                { label: 'Em risco', value: clientesEmRisco.length, tone: 'warning' },
+                { label: 'Estados atendidos', value: ufsUnicas.length },
+              ]}
+            />
+          </>
+        )}
         <div data-testid="clientes-navigation" className="flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <TabsList className="h-9 w-fit max-w-full shrink-0 justify-start overflow-x-auto">
             <TabsTrigger value="ranking">Ranking</TabsTrigger>
             <TabsTrigger value="evolucao">Evolução</TabsTrigger>
             <TabsTrigger value="insights">Carteira</TabsTrigger>
-            <TabsTrigger value="geografico">Geográfico</TabsTrigger>
+            <TabsTrigger value="geografica">Geográfica</TabsTrigger>
           </TabsList>
-          <div className="flex min-w-0 items-center justify-end gap-2">
+          {!isGeographicTab && showCommercialData && hasClientData && <div className="flex min-w-0 items-center justify-end gap-2">
             {error && (
               <span role="status" aria-label="Falha ao atualizar clientes" className="flex min-w-0 items-center gap-1 text-xs text-warning">
                 <span className="truncate" title="Falha ao atualizar clientes. Dados anteriores mantidos.">Falha ao atualizar</span>
@@ -352,7 +367,7 @@ export default function ClientesPage() {
                   title="Tentar atualizar clientes novamente"
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   disabled={isRefreshing}
-                  onClick={() => { void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' }); }}
+                  onClick={retryClientes}
                 >
                   {isRefreshing
                     ? <LoadingIndicator size="sm" />
@@ -366,9 +381,21 @@ export default function ClientesPage() {
               onChange={handleSearchChange}
               placeholder="Nome, razão social ou fantasia"
             />
-          </div>
+          </div>}
         </div>
 
+        {!isGeographicTab && (!showCommercialData || !hasClientData) && (
+          <ComercialDataViewport ariaLabel="Estado da carteira de clientes" className="flex flex-1 items-center justify-center">
+            {showBlockingLoading ? (
+              <LoadingState message="Carregando clientes" variant="content" className="w-full max-w-md" surface={false} />
+            ) : blockingError ? (
+              <ErrorState message="Erro ao carregar clientes" onRetry={retryClientes} />
+            ) : (
+              <p className="p-8 text-center text-sm text-muted-foreground">Nenhum cliente encontrado no período.</p>
+            )}
+          </ComercialDataViewport>
+        )}
+        {showCommercialData && hasClientData && <>
         {/* =================================================== RANKING */}
         <TabsContent value="ranking" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
           <ComercialDataViewport
@@ -648,47 +675,21 @@ export default function ClientesPage() {
           </ComercialDataViewport>
         </TabsContent>
 
-        {/* =================================================== GEOGRÁFICO */}
-        <TabsContent value="geografico" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <ComercialDataViewport ariaLabel="Distribuição geográfica dos clientes" className="h-full max-h-full">
-          <EnterpriseDataPanel title="Top 10 Estados" density="compact" className="commercial-chart-frame">
-            <div className="space-y-3">
-              {distribuicaoPorUF.map((item, i) => {
-                const maxPct = distribuicaoPorUF[0]?.percentual || 1;
-                const fillPct = (item.percentual / maxPct) * 100;
-                return (
-                  <div
-                    key={item.uf}
-                  >
-                    <div className="flex items-center justify-between gap-3 mb-1.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <EnterpriseBadge tone={i < 3 ? 'info' : 'neutral'} className="shrink-0 justify-center">
-                          {i + 1}
-                        </EnterpriseBadge>
-                        <span className="font-semibold">{item.uf}</span>
-                        <span className="text-xs text-muted-foreground">{formatPercent(item.percentual)}</span>
-                      </div>
-                      <span className="mono-value shrink-0 font-semibold tabular-nums text-foreground">
-                        {formatCurrency(item.valor, true)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-muted/60 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-primary/80"
-                        style={{
-                          width: `${Math.max(fillPct, 2)}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </EnterpriseDataPanel>
-          </ComercialDataViewport>
+        </>}
+        <TabsContent value="geografica" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          {isGeographicTab && (
+            <AppErrorBoundary label="Inteligência geográfica" resetKey={dataScopeKey}>
+              <Suspense fallback={<LoadingState message="Carregando a Inteligência geográfica" variant="content" className="grow" />}>
+                {isLoadingEmpresa ? (
+                  <LoadingState message="Carregando a filial" variant="content" className="grow" />
+                ) : canViewDetailedGeography ? (
+                  <GeografiaGerencialPage unavailable={renderCommercialGeography} />
+                ) : renderCommercialGeography()}
+              </Suspense>
+            </AppErrorBoundary>
+          )}
         </TabsContent>
-      </Tabs>}
-
+      </Tabs>
     </ComercialCompactPage>
   );
 }
