@@ -60,6 +60,82 @@ function metricTone(value: number | null): Tone {
   return value > 0 ? 'positive' : 'negative';
 }
 
+type Segment = readonly [from: Point, to: Point];
+
+function stateEdges(path: string) {
+  const edges: Segment[] = [];
+  // Each ring in the local mesh starts with M and encodes the remaining vertices as relative lines.
+  for (const ring of path.match(/M[^z]+z/g) ?? []) {
+    const [x, y, ...offsets] = ring.match(/-?[\d.]+/g).map(Number);
+    const start: Point = [x, y];
+    let from = start;
+    for (let index = 0; index < offsets.length; index += 2) {
+      const to: Point = [from[0] + offsets[index], from[1] + offsets[index + 1]];
+      edges.push([from, to]);
+      from = to;
+    }
+    edges.push([from, start]);
+  }
+  return edges;
+}
+
+function labelRoom(edges: readonly Segment[], [x, y]: Point, limit: number) {
+  // Reserve space for two uppercase letters and their halo, measured in em.
+  const halfWidth = 0.94;
+  const halfHeight = 0.51;
+  const left = x - limit * halfWidth;
+  const right = x + limit * halfWidth;
+  const top = y - limit * halfHeight;
+  const bottom = y + limit * halfHeight;
+  let inside = false;
+  let room = limit;
+  for (const [[fromX, fromY], [toX, toY]] of edges) {
+    if ((fromY > y) !== (toY > y) && x < fromX + (toX - fromX) * (y - fromY) / (toY - fromY)) {
+      inside = !inside;
+    }
+    if ((fromX < left && toX < left) || (fromX > right && toX > right)
+      || (fromY < top && toY < top) || (fromY > bottom && toY > bottom)) continue;
+    const x0 = (fromX - x) / halfWidth;
+    const y0 = (fromY - y) / halfHeight;
+    const x1 = (toX - x) / halfWidth;
+    const y1 = (toY - y) / halfHeight;
+    // With these axes, the label box touches the edge at an endpoint or along a diagonal.
+    room = Math.min(room, Math.max(Math.abs(x0), Math.abs(y0)), Math.max(Math.abs(x1), Math.abs(y1)));
+    for (const slope of [1, -1]) {
+      const start = x0 - slope * y0;
+      const end = x1 - slope * y1;
+      if ((start > 0) === (end > 0)) continue;
+      const fraction = start / (start - end);
+      room = Math.min(room, Math.abs(x0 + (x1 - x0) * fraction));
+    }
+  }
+  return inside ? room : 0;
+}
+
+function fitStateLabel({ key, anchor, bounds: [left, top, right, bottom], path }: BrazilMesh['states'][number], max: number) {
+  const limit = Math.min(max, (right - left) * 0.54, (bottom - top) * 0.92);
+  const edges = stateEdges(path);
+  let best = { key, point: anchor, size: labelRoom(edges, anchor, limit) };
+  if (best.size >= limit) return best;
+
+  // Keep the mesh anchor when possible. Prefer a nearby interior point if the border crowds the text.
+  let score = best.size;
+  const step = limit / 4;
+  for (let dx = -3; dx <= 3; dx += 1) {
+    for (let dy = -3; dy <= 3; dy += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const point: Point = [anchor[0] + dx * step, anchor[1] + dy * step];
+      const size = labelRoom(edges, point, limit);
+      const candidateScore = size - Math.hypot(dx, dy) * step * 0.14;
+      if (candidateScore > score) {
+        best = { key, point, size };
+        score = candidateScore;
+      }
+    }
+  }
+  return best;
+}
+
 export function GeoMap({
   level, items, selected = EMPTY_KEYS, highlighted, onHighlight, onSelect, onDetails, state,
   metricLabel, formatValue = NUMBER.format, seller = false, coverageComplete = false, coveredKeys = EMPTY_KEYS,
@@ -68,6 +144,7 @@ export function GeoMap({
   const helpId = useId();
   const tooltipId = useId();
   const hatchId = useId();
+  const boundaryId = useId();
   const [expanded, setExpanded] = useState(false);
   const [retry, setRetry] = useState(0);
   const [focused, setFocused] = useState<string | null>(null);
@@ -79,6 +156,7 @@ export function GeoMap({
 
   const isCity = level === 'cidade';
   const isWorld = level === 'pais';
+  const showStateBoundaries = level === 'regiao' || level === 'uf';
   const uf = isCity ? normalizeState(state) : undefined;
   const scope = uf ? `cidade/${uf}` : level;
   const asset = useMapAsset<BrazilMesh | WorldMesh>(isWorld ? 'paises.json' : 'brasil.json', retry);
@@ -87,6 +165,16 @@ export function GeoMap({
   const scopeState = brazil?.states.find(({ key }) => key === uf);
   const camera = useGeoMapCamera(scope, scopeState?.bounds ?? asset?.value?.bounds, expanded);
   const detail = isCity && camera.zoom >= MUNICIPAL_ZOOM;
+  const cityDetails = isCity && (detail || seller) ? onDetails : undefined;
+  const canSelect = !!onSelect && !cityDetails;
+  const boundaryPath = useMemo(() => showStateBoundaries
+    ? brazil?.states.map(({ path }) => path).join('')
+    : undefined, [brazil, showStateBoundaries]);
+  const stateLabels = useMemo(() => {
+    if (level !== 'uf' || !brazil) return [];
+    const max = (brazil.bounds[3] - brazil.bounds[1]) / 28;
+    return brazil.states.map((geometry) => fitStateLabel(geometry, max));
+  }, [brazil, level]);
   const selectedKeys = useMemo(() => new Set(selected), [selected]);
   const coveredAreas = useMemo(() => new Set(coveredKeys), [coveredKeys]);
   const itemsByKey = useMemo(() => new Map(items.map((item) => [item.key, item])), [items]);
@@ -96,15 +184,16 @@ export function GeoMap({
 
   const dataKeys = useMemo(() => {
     const keys = new Set(selectedKeys);
-    if (!isCity) return keys;
+    if (!isCity || (!seller && keys.size > 0)) return keys;
     for (const item of itemsByKey.values()) {
       const value = metricValue(item.value);
-      if (value !== null && value !== 0) keys.add(item.key);
+      if (value !== null && (seller ? value !== 0 : value > 0)) keys.add(item.key);
     }
     return keys;
-  }, [isCity, itemsByKey, selectedKeys]);
+  }, [isCity, itemsByKey, selectedKeys, seller]);
   const relevantCities = new Set(dataKeys);
   if (isCity && hotKey) relevantCities.add(hotKey);
+  if (isCity && focused) relevantCities.add(focused);
 
   const cityPrefixes = new Set([...relevantCities].filter((key) => /^\d{7}$/.test(key)).map((key) => key.slice(0, 2)));
   const wantedStates = isCity && brazil ? brazil.states.filter((area) => {
@@ -155,10 +244,13 @@ export function GeoMap({
     areas.push({ geometry, item, tone, weight });
   }
   const focusable = areas.flatMap(({ item }) => item ? [item] : []);
-  const tabKey = focusable.find(({ key }) => key === focused || key === hotKey)?.key
+  const focusedArea = areas.find(({ item }) => item?.key === focused);
+  const hotArea = areas.find(({ item }) => item?.key === hotKey);
+  const tabKey = focusedArea?.item?.key
+    ?? hotArea?.item?.key
+    ?? focusable.find(({ key }) => selectedKeys.has(key))?.key
     ?? focusable.find(({ value }) => value !== null && value !== 0)?.key
     ?? focusable[0]?.key;
-  const hotArea = areas.find(({ item }) => item?.key === hotKey);
   const tooltip = hotArea?.item && dismissed !== hotArea.item.key && !camera.dragging ? hotArea.item : undefined;
 
   useEffect(() => {
@@ -186,8 +278,8 @@ export function GeoMap({
 
   function activate({ geometry, item }: Area, multi: boolean) {
     if (!item) return;
-    if (isCity && (detail || seller) && onDetails) {
-      onDetails(item);
+    if (cityDetails) {
+      cityDetails(item);
     } else if (onSelect) {
       onSelect(item, multi);
     } else {
@@ -206,14 +298,11 @@ export function GeoMap({
     const { key } = area.item;
     const multi = event.ctrlKey || event.metaKey;
     clearClick(key);
-    if (isCity && (detail || seller) && onDetails) {
-      event.currentTarget.focus({ preventScroll: true });
-      onDetails(area.item);
-      return;
-    }
-    if (event.detail === 0) {
+    if (event.detail > 1) return;
+    if (event.detail === 0 || cityDetails) {
+      if (cityDetails) event.currentTarget.focus({ preventScroll: true });
       activate(area, multi);
-    } else if (event.detail === 1) {
+    } else {
       pendingClicks.current.set(key, setTimeout(() => {
         pendingClicks.current.delete(key);
         activate(area, multi);
@@ -225,7 +314,13 @@ export function GeoMap({
     if (!area.item) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (!event.repeat) activate(area, event.ctrlKey || event.metaKey);
+      if (event.repeat) return;
+      clearClick(area.item.key);
+      if (event.key === 'Enter' && event.shiftKey && onDetails) {
+        onDetails(area.item);
+      } else {
+        activate(area, event.ctrlKey || event.metaKey);
+      }
       return;
     }
     const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1
@@ -247,7 +342,7 @@ export function GeoMap({
     };
     if (event.key === '+' || event.key === '=') {
       event.preventDefault();
-      const anchor = event.target === event.currentTarget ? undefined : hotArea?.geometry.anchor;
+      const anchor = event.target === event.currentTarget ? undefined : focusedArea?.geometry.anchor;
       camera.zoomTo(camera.zoom * 2, anchor);
     } else if (event.key === '-') {
       event.preventDefault();
@@ -328,7 +423,9 @@ export function GeoMap({
     tooltipStyle = { '--pgeo-tip-x': `${x}%`, '--pgeo-tip-y': `${y}%` } as CSSProperties;
     tooltipAbove = y > 42;
   }
-  const help = 'Use + e − para o zoom. No quadro do mapa, as setas deslocam a vista. Nos polígonos, as setas percorrem as áreas e Enter ativa a área em foco.';
+  const help = 'Use + e − para o zoom. No quadro do mapa, as setas deslocam a vista. Nos polígonos, as setas percorrem as áreas e Enter ativa a área em foco.'
+    + (canSelect ? ' Use Ctrl ou Command com clique ou Enter para selecionar várias áreas.' : '')
+    + (onDetails ? ' Use Shift+Enter para abrir os detalhes da área em foco.' : '');
   const valueText = (item: GeoMapItem) => item.value === null ? 'Sem cobertura' : formatValue(item.value);
   const viewport = (
     <div className="pgeo-map__canvas">
@@ -338,13 +435,15 @@ export function GeoMap({
         onPointerDown={camera.pointerDown} onPointerMove={camera.pointerMove} onPointerUp={camera.pointerEnd}
         onPointerCancel={camera.pointerEnd} onLostPointerCapture={camera.pointerEnd} onPointerLeave={camera.pointerLeave}
         onClickCapture={camera.suppressDragClick} onKeyDown={mapKeys}>
-        <svg viewBox={camera.viewBox} preserveAspectRatio="none" aria-label="Áreas geográficas"
+        <svg viewBox={camera.viewBox} preserveAspectRatio="none" role="group" aria-label="Áreas geográficas"
+          data-level={level}
           onDoubleClick={(event) => {
             for (const key of pendingClicks.current.keys()) clearClick(key);
             camera.zoomTo(isCity && !detail ? MUNICIPAL_ZOOM : camera.zoom * 2,
               camera.eventAnchor(event.clientX, event.clientY));
           }}>
           <defs>
+            {boundaryPath && <path id={boundaryId} d={boundaryPath} className="pgeo-map__boundary-path" />}
             <pattern id={hatchId} viewBox="0 0 8 8" width="8" height="8" patternUnits="userSpaceOnUse"
               patternTransform={`scale(${camera.unitsPerPixel})`}>
               <path d="M0 0H8V8H0Z" className="pgeo-map__hatch-base" />
@@ -363,7 +462,8 @@ export function GeoMap({
               <path key={key} d={geometry.path} role="button" aria-label={item.label}
                 aria-description={`${metricLabel} · ${valueText(item)}`}
                 aria-describedby={tooltip?.key === key ? tooltipId : undefined}
-                aria-pressed={onSelect || selectedKeys.has(key) ? selectedKeys.has(key) : undefined}
+                aria-pressed={canSelect || selectedKeys.has(key) ? selectedKeys.has(key) : undefined}
+                aria-keyshortcuts={onDetails ? 'Shift+Enter' : undefined}
                 tabIndex={key === tabKey ? 0 : -1} data-geo-key={key} data-tone={tone}
                 data-selected={selectedKeys.has(key) || undefined} className="pgeo-map__shape"
                 style={{ '--pgeo-shade': `${weight}%` } as CSSProperties}
@@ -375,19 +475,43 @@ export function GeoMap({
                 onDoubleClick={(event) => {
                   event.stopPropagation();
                   clearClick(key);
-                  if (onDetails && (!isCity || detail || seller)) {
+                  if (!isCity && onDetails) {
                     event.currentTarget.focus({ preventScroll: true });
                     onDetails(item);
-                  } else {
+                  } else if (!cityDetails) {
                     zoomArea(geometry);
                   }
                 }} />
             );
           })}
-          {areas.map(({ geometry, item }) => item && (item.key === hotKey || selectedKeys.has(item.key)) && (
-            <path key={item.key} className="pgeo-map__outline" data-highlighted={item.key === hotKey || undefined}
-              d={geometry.path} aria-hidden="true" />
-          ))}
+          {boundaryPath && (
+            <g className="pgeo-map__boundaries" pointerEvents="none" aria-hidden="true">
+              <use href={`#${boundaryId}`} className="pgeo-map__boundary-halo" />
+              <use href={`#${boundaryId}`} />
+            </g>
+          )}
+          {areas.map(({ geometry, item }) => {
+            if (!item) return null;
+            const selected = selectedKeys.has(item.key);
+            const highlighted = item.key === hotKey;
+            const hasFocus = item.key === focused;
+            if (!selected && !highlighted && !hasFocus) return null;
+            return (
+              <g key={item.key} className="pgeo-map__outline" pointerEvents="none" aria-hidden="true"
+                data-selected={selected || undefined} data-highlighted={highlighted || undefined}
+                data-focused={hasFocus || undefined}>
+                <path className="pgeo-map__outline-halo" d={geometry.path} />
+                <path className="pgeo-map__outline-line" d={geometry.path} />
+              </g>
+            );
+          })}
+          {stateLabels.length > 0 && (
+            <g className="pgeo-map__state-labels" pointerEvents="none" aria-hidden="true">
+              {stateLabels.map(({ key, point: [x, y], size }) => (
+                <text key={key} x={x} y={y} fontSize={Math.min(size, 14 * camera.unitsPerPixel)}>{key}</text>
+              ))}
+            </g>
+          )}
         </svg>
         {tooltip && (
           <div className="pgeo-map__tooltip" id={tooltipId} role="tooltip" style={tooltipStyle}

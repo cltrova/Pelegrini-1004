@@ -1,25 +1,24 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Download, ExternalLink, Info, List, MapPinned, Search, X,
+  ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, ExternalLink, Info, List, MapPinned, X,
 } from 'lucide-react';
 import {
   Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis,
 } from 'recharts';
-import { toast } from 'sonner';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ClienteDetalheDrilldown } from '@/components/comercial/ClienteDetalheDrilldown';
 import { GeoFiltersPopover } from '@/components/comercial/geografia/GeoFilters';
 import { GeoMap } from '@/components/comercial/geografia/GeoMap';
+import { GeoRanking } from '@/components/comercial/geografia/GeoRanking';
 import { GeoRecords } from '@/components/comercial/geografia/GeoRecords';
 import {
   defaultGeoFilters, geoCountryLabel, geoDimensions, geoLevelDimension, geoLevelLabels, geoManagerApi, geoMetricLabels,
-  geoPeriod, geoValue, normalizedGeoText, GeoSourceUnavailableError, type GeoCompany, type GeoDimension, type GeoFilters,
+  geoPeriod, geoValue, GeoSourceUnavailableError, type GeoCompany, type GeoDimension, type GeoFilters,
   type GeoItem, type GeoKind, type GeoLevel, type GeoRecord, type GeoSeries, type GeoSummary, type Opportunity,
 } from '@/components/comercial/geografia/geografiaApi';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth } from '@/contexts/AuthContext';
@@ -87,106 +86,6 @@ function MetricStrip({ summary, level }: { summary: GeoSummary; level: GeoLevel 
         description={level === 'pais' ? 'Países identificados no cadastro atual da carteira.' : 'Unidades da Federação distintas com movimento positivo no período.'}
       />
     </section>
-  );
-}
-
-function Ranking({ summary, filters, active, onActive, onSelect, onDetails }: {
-  summary: GeoSummary; filters: GeoFilters; active: string | null; onActive: (key: string | null) => void;
-  onSelect: (item: GeoItem, merge: boolean) => void; onDetails: (item: GeoItem) => void;
-}) {
-  const [sort, setSort] = useState<'maiores' | 'nunca'>('maiores');
-  const [search, setSearch] = useState('');
-  const pendingClick = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(pendingClick.current), []);
-  const never = filters.level === 'cidade' && sort === 'nunca';
-  const source = never ? summary.neverBilled : summary.locations;
-  const term = normalizedGeoText(search);
-  const rows = source.map((item, index) => ({
-    item: filters.level === 'pais' ? { ...item, label: geoCountryLabel(item.label) } : item, index,
-  })).filter(({ item }) =>
-    !term || normalizedGeoText(`${item.label} ${item.uf ?? ''} ${item.ibge ?? ''}`).includes(term));
-  const max = source.reduce((value, item) => Math.max(value, Math.abs(item.value ?? 0)), 0);
-  const selected = filters[geoLevelDimension[filters.level]];
-
-  const select = (event: MouseEvent<HTMLButtonElement>, item: GeoItem) => {
-    clearTimeout(pendingClick.current);
-    const merge = event.ctrlKey || event.metaKey;
-    if (event.detail === 0) onSelect(item, merge);
-    else if (event.detail === 1) pendingClick.current = setTimeout(() => onSelect(item, merge), 400);
-  };
-
-  async function exportCities() {
-    try {
-      const XLSX = await import('xlsx');
-      const sheet = XLSX.utils.json_to_sheet(rows.map(({ item }) => ({
-        Cidade: item.label.replace(/\s*[·–—-]\s*[A-Z]{2}$/, ''), UF: item.uf, 'Código IBGE': item.ibge,
-      })));
-      const file = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(file, sheet, 'Municípios');
-      XLSX.writeFile(file, 'municipios-sem-compradores.xlsx');
-    } catch {
-      toast.error('Não foi possível baixar a lista de municípios.');
-    }
-  }
-
-  return (
-    <Panel title="Ranking" name="ranking" actions={filters.level === 'cidade' && (
-      <div className="geo-segment" role="group" aria-label="Tipo de ranking municipal">
-        <button type="button" onClick={() => setSort('maiores')} aria-pressed={!never}>Maiores</button>
-        <button type="button" onClick={() => setSort('nunca')} aria-pressed={never}>Nunca faturaram</button>
-      </div>
-    )}>
-      {filters.level === 'cidade' && (
-        <div className="geo-ranking-tools">
-          <label className="geo-search">
-            <Search size={15} aria-hidden="true" />
-            <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar cidade ou UF" aria-label="Buscar cidade no ranking" />
-          </label>
-          {never && (
-            <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0"
-              aria-label="Baixar municípios em XLSX" title="Baixar municípios em XLSX"
-              disabled={!rows.length} onClick={() => void exportCities()}>
-              <Download aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      )}
-      {never && <p className="geo-panel-note">Municípios com zero compradores e cobertura fiscal no recorte.</p>}
-      <div className="geo-ranking-list" role="region" tabIndex={0} aria-label="Localidades do ranking">
-        {rows.length === 0 && (
-          <p className="geo-inline-empty">
-            {never && summary.coverage !== 'complete' ? 'A cobertura fiscal deste recorte ainda não permite confirmar municípios sem compradores.' : 'Nenhuma localidade neste recorte.'}
-          </p>
-        )}
-        {rows.map(({ item, index }) => (
-          <div
-            key={item.key}
-            className={cn('geo-ranked-row', (item.key === active || selected.includes(item.key)) && 'geo-ranked-row--active')}
-            onMouseEnter={() => onActive(item.key)} onMouseLeave={() => onActive(null)}
-            onFocus={() => onActive(item.key)} onBlur={() => onActive(null)}
-          >
-            <button
-              type="button" className="geo-rank-select" aria-pressed={selected.includes(item.key)}
-              onClick={event => select(event, item)}
-              onDoubleClick={() => { clearTimeout(pendingClick.current); onDetails(item); }}
-            >
-              <span className="geo-rank-position">{index + 1}</span>
-              <span className="geo-rank-name" title={item.label}>{item.label}</span>
-              <span className={cn('geo-rank-value', (item.value ?? 0) < 0 && 'geo-negative')}>
-                {geoValue(item.value, !never && filters.metric === 'venda')}
-              </span>
-              <span className="geo-rank-track" aria-hidden="true">
-                <span className={cn('geo-rank-fill', (item.value ?? 0) < 0 && 'geo-rank-fill--negative')}
-                  style={{ width: `${max ? Math.abs(item.value ?? 0) * 100 / max : 0}%` }} />
-              </span>
-            </button>
-            <button type="button" className="geo-row-detail" aria-label={`Abrir detalhes de ${item.label}`} onClick={() => onDetails(item)}>
-              <ExternalLink size={14} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-      </div>
-    </Panel>
   );
 }
 
@@ -315,10 +214,19 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   const { canAccessRoute } = useAuth();
   const canOpenClient = canAccessRoute('/comercial/clientes');
   const base = ['geo-gerencial', userId, empresa] as const;
+  const dimension = geoLevelDimension[filters.level];
+  const selected = filters[dimension];
+  const contextFilters = selected.length ? { ...filters, [dimension]: [] } : filters;
   const summary = useQuery({
     queryKey: [...base, 'resumo', filters], queryFn: ({ signal }) => geoManagerApi.summary(empresa, filters, userId, signal),
     enabled: !!userId, retry: false,
   });
+  const contextSummary = useQuery({
+    queryKey: [...base, 'resumo', contextFilters],
+    queryFn: ({ signal }) => geoManagerApi.summary(empresa, contextFilters, userId, signal),
+    enabled: !!userId && mode === 'painel' && selected.length > 0, retry: false,
+  });
+  const mapSummary = (selected.length > 0 ? contextSummary.data : undefined) ?? summary.data;
   const series = useQuery({
     queryKey: [...base, 'serie', filters], queryFn: ({ signal }) => geoManagerApi.series(empresa, filters, userId, signal),
     enabled: !!userId && mode === 'painel' && !!summary.data, retry: false,
@@ -332,17 +240,16 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   geoDimensions.forEach(key => {
     appliedOptions.data?.[key]?.forEach(item => appliedLabels.set(`${key}:${item.key}`, item.label));
   });
-  const dimension = geoLevelDimension[filters.level];
   const detailSummary = useQuery({
-    queryKey: [...base, 'resumo-localidade', filters, details?.key],
-    queryFn: ({ signal }) => geoManagerApi.summary(empresa, filters, userId, signal, details?.key),
+    queryKey: [...base, 'resumo-localidade', contextFilters, details?.key],
+    queryFn: ({ signal }) => geoManagerApi.summary(empresa, contextFilters, userId, signal, details?.key),
     enabled: !!userId && !!details, retry: false,
   });
   const kpis = detailSummary.data?.kpis;
 
   useEffect(() => {
-    summary.data?.locations.forEach(item => labels.current.set(`${dimension}:${item.key}`, item.label));
-  }, [dimension, summary.data]);
+    mapSummary?.locations.forEach(item => labels.current.set(`${dimension}:${item.key}`, item.label));
+  }, [dimension, mapSummary]);
 
   function openDetails(item: GeoItem) {
     returnedFocus.current = document.activeElement as HTMLElement | SVGElement | null;
@@ -408,6 +315,10 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
             {Object.entries(geoMetricLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
           </select>
         </label>
+        {filters.level === 'uf' && filters.states.length === 1 && (
+          <Button type="button" variant="outline" size="sm" className="h-8"
+            onClick={() => changeLevel('cidade')}>Ver cidades de {filters.states[0]}</Button>
+        )}
       </div>
       <AppliedFilters filters={filters} labels={appliedLabels} onChange={setFilters} />
       {mode === 'registros' ? (
@@ -418,30 +329,39 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
       ) : summary.isError ? (
         <ErrorState className="geo-page-state" title="Não foi possível consultar a Inteligência geográfica"
           message={summary.error.message} onRetry={() => void summary.refetch()} />
-      ) : !summary.data ? (
+      ) : !mapSummary ? (
         <LoadingState message="Carregando a Inteligência geográfica" variant="content" className="geo-page-state" />
       ) : (
         <div className="geo-workspace">
-          <MetricStrip summary={summary.data} level={filters.level} />
-          {summary.data.coverage !== 'complete' && (
+          {summary.data ? <MetricStrip summary={summary.data} level={filters.level} /> : (
+            <p className="geo-panel-note" role="status">Atualizando os totais do recorte.</p>
+          )}
+          {summary.data && summary.data.coverage !== 'complete' && (
             <p className="geo-coverage" role="status">
               {summary.data.coverage === 'partial' ? 'Cobertura parcial do RSYS neste recorte.' : 'A cobertura fiscal deste recorte está indisponível.'}
             </p>
           )}
-          {summary.data.unknownReturns > 0 && (
+          {!!summary.data?.unknownReturns && (
             <p className="geo-panel-note">Devoluções incluídas com origem não classificada: {geoValue(summary.data.unknownReturns)}.</p>
           )}
           <div className="geo-panels">
             <section className="geo-panel geo-panel--mapa" aria-label="Mapa">
-              <GeoMap level={filters.level} items={summary.data.locations} selected={filters[dimension]}
+              <GeoMap level={filters.level} items={mapSummary.locations} selected={selected}
                 state={filters.states.length === 1 ? filters.states[0] : undefined} highlighted={active} onHighlight={setActive}
-                onSelect={pick} onDetails={openDetails} coverageComplete={summary.data.mapCoverage.all}
-                coveredKeys={summary.data.mapCoverage.keys}
+                onSelect={pick} onDetails={openDetails} coverageComplete={mapSummary.mapCoverage.all}
+                coveredKeys={mapSummary.mapCoverage.keys}
                 metricLabel={geoMetricLabels[filters.metric]} formatValue={value => geoValue(value, filters.metric === 'venda')} />
             </section>
-            <Ranking key={filters.level} summary={summary.data} filters={filters} active={active} onActive={setActive} onSelect={pick} onDetails={openDetails} />
-            <Evolution data={series.data} loading={series.isLoading} failed={series.isError} />
-            <Opportunities summary={summary.data} onOpen={openOpportunities} onDetails={openDetails} />
+            <GeoRanking key={filters.level} level={filters.level} monetary={filters.metric === 'venda'}
+              locations={mapSummary.locations} neverBilled={summary.data?.neverBilled}
+              canConfirmZeroBuyers={summary.data?.neverBilledVerified ?? (summary.data?.coverage === 'complete')}
+              selected={selected} active={active} onActive={setActive} onSelect={pick} onDetails={openDetails} />
+            {summary.data && (
+              <>
+                <Evolution data={series.data} loading={series.isLoading} failed={series.isError} />
+                <Opportunities summary={summary.data} onOpen={openOpportunities} onDetails={openDetails} />
+              </>
+            )}
           </div>
         </div>
       )}
@@ -466,7 +386,7 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
                 <Metric title="Carteira" value={kpis?.carteira} description="Clientes atendidos até a data final com localização no cadastro atual." />
               </div>
               {detailSummary.isError && <p className="geo-panel-note" role="alert">{detailSummary.error.message}</p>}
-              <GeoRecords key={details.key} empresa={empresa} userId={userId} filters={filters} kind={detailsKind}
+              <GeoRecords key={details.key} empresa={empresa} userId={userId} filters={contextFilters} kind={detailsKind}
                 locality={details.key} onKindChange={setDetailsKind} onOpenClient={openClient} />
             </>
           )}

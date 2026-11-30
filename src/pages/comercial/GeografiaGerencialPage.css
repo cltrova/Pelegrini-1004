@@ -483,3 +483,94 @@
 @media (prefers-reduced-motion: reduce) {
   .geo-info { transition: none; }
 }
+
+.geo-commercial-source,
+.geo-commercial-recap {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--geo-border, hsl(var(--border)));
+  color: var(--geo-muted, hsl(var(--muted-foreground)));
+  font-size: 0.74rem;
+}
+
+.geo-commercial-source { justify-content: space-between; }
+.geo-commercial-source p { flex: 1 1 16rem; }
+.geo-commercial-recap { column-gap: clamp(12px, 4vw, 44px); padding-block: 8px; }
+.geo-commercial-recap strong { margin-inline-start: 4px; color: hsl(var(--foreground)); font-size: 0.85rem; }
+
+.geo-commercial-controls .geo-segment button {
+  min-height: 29px;
+  padding-inline: 10px;
+  border-radius: 4px;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.geo-commercial-controls .geo-segment button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--geo-current) 14%, hsl(var(--card)));
+  color: var(--geo-current);
+}
+.geo-commercial-controls .geo-segment button:hover { background: hsl(var(--muted)); }
+
+.geo-commercial-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 5px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.geo-commercial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+
+.geo-rank-uf { color: var(--geo-muted); font-size: 0.72rem; }
+.geo-ranked-row { transition: background-color 160ms ease, box-shadow 160ms ease; }
+.geo-ranked-row[data-selected] { box-shadow: inset 2px 0 0 var(--geo-current); }
+.geo-rank-fill { transition: width 200ms ease; }
+
+.geo-local-records {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 12px 12px;
+}
+.geo-local-records-tools { display: flex; align-items: center; gap: 8px; }
+.geo-local-records-tools input { min-width: 0; flex: 1; }
+.geo-local-records-tools span { flex: none; }
+.geo-local-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+}
+.geo-local-table th {
+  position: sticky;
+  top: 0;
+  padding: 7px 8px;
+  background: hsl(var(--muted));
+  text-align: start;
+}
+.geo-local-table th:last-child { text-align: end; }
+.geo-local-table td { padding: 7px 8px; border-bottom: 1px solid hsl(var(--border)); }
+
+@media (max-width: 800px), (max-height: 620px) {
+  .geo-commercial-content { overflow-y: auto; overscroll-behavior: contain; }
+  .geo-commercial-grid { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .geo-commercial-grid .geo-panel--mapa { min-height: 300px; }
+  .geo-commercial-grid .geo-panel--ranking { max-height: 360px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.geo-commercial-controls .geo-segment button, .geo-ranked-row, .geo-rank-fill) { transition: none; }
+}
