@@ -1,0 +1,29 @@
+[Unit]
+Description=Pelegrini gateway de estoque
+After=network.target pelegrini-estoque.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-estoque/atual
+EnvironmentFile=/etc/pelegrini/relatorios-homologacao.env
+Environment=RELATORIOS_GATEWAY_PORT=8331
+Environment=RELATORIOS_ESTOQUE_PORT=8330
+Environment=RELATORIOS_TOKEN_FILE=%d/relatorios-token
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+ExecStart=/usr/bin/node services/relatorios/gateway.ts
+Restart=on-failure
+RestartSec=8s
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=30
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

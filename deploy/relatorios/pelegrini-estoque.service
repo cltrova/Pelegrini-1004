@@ -1,0 +1,33 @@
+[Unit]
+Description=Pelegrini Estoque preparado e sincronizacao incremental
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-estoque/atual
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+StateDirectory=pelegrini-estoque-carga-v2
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 services/relatorios/servidor.py --somente-estoque --porta 8330 --diretorio %S/pelegrini-estoque-carga-v2 --token-file %d/relatorios-token --estoque-diretorio %S/pelegrini-estoque-carga-v2 --estoque-sql-credencial %d/sql.json --estoque-porta-tunel 15007
+Restart=on-failure
+RestartSec=8s
+MemoryHigh=640M
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=32
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
