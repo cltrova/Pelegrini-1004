@@ -20,7 +20,7 @@ ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
 FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
-FILTROS_ESTOQUE = {'recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
+FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 
 
 class CacheEstoque:
@@ -182,7 +182,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 if giro:
                     from giro_chevrolet import validar_filtros
                     filtros_giro = validar_filtros(json.loads(params.get('recorte','{}')))
-                if url.path == ROTA_ESTOQUE and meses not in (3, 6, 12):
+                if url.path == ROTA_ESTOQUE and meses not in (0, 3, 6, 12):
                     raise ValueError('Período de estoque inválido')
                 inicio, fim = data(params.get('inicio')), data(params.get('fim'))
                 offset, limit = int(params.get('offset', 0)), int(params.get('limit', 50))
@@ -230,8 +230,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
-                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial),
-                        lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial))
+                    cod_filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
+                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial, cod_filial),
+                        lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial, cod_filial=cod_filial))
                 else:
                     consultar = base.consultar_painel if painel else base.consultar
                     resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
@@ -309,10 +310,10 @@ def main():
             from estoque_painel import consultar_visao_geral
 
             def preparar_abertura(base):
-                periodos = (3, 6, 12) if str(base.empresa) == '10041' else (3,)
-                for meses in periodos:
-                    cache_estoque.obter((base, meses, '', '', ''),
-                        lambda meses=meses: consultar_visao_geral(base, meses), renovar=True)
+                from estoque_rsys import ESCOPOS
+                principal = ESCOPOS[base.empresa].filiais[0]
+                cache_estoque.obter((base, 0, '', '', '', principal),
+                    lambda: consultar_visao_geral(base, 0, cod_filial=principal), renovar=True)
 
             estoque = dict.fromkeys(FILIAIS)
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,

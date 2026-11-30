@@ -359,7 +359,7 @@ export function buildOperationalEstoqueFallbackFromGiro(
 }
 
 export function useEstoqueData(
-  periodMonths = 3,
+  requestedMonths?: number,
   activeTab: 'overview' | 'central' | 'giro' | 'assistente' = 'central',
   overviewFilters = { brand: '', group: '', branch: '' },
   viewMode: ViewMode = 'consolidado',
@@ -375,6 +375,9 @@ export function useEstoqueData(
   const isPelegriniVps = empresa?.vps_cliente_identificador === 'pelegrini';
   const overviewPreparado = isPelegriniVps && (isCT ? import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true'
     : (isMaster || isGerencial) && String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
+  const periodMonths = requestedMonths ?? (activeTab === 'overview' && overviewPreparado ? 0 : 3);
+  const overviewBranch = overviewPreparado
+    ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
   const usaGiroPreparado = overviewPreparado && !isCT && activeTab === 'giro';
   const carregarBase = !usaGiroPreparado || giroCompleto;
   const paginaGiro = useQuery({
@@ -425,7 +428,7 @@ export function useEstoqueData(
   const period = getEstoqueAnalysisPeriod(periodMonths);
   const currentCT = () => fetchFromEndpoint(empresa!, '/operacional/estoque/analise/produtos?cod_empresa_bi=1004');
   const overviewQuery = useQuery({
-    queryKey: ['estoque-visao-geral-r9', estoqueCompanyCode, periodMonths, overviewFilters.brand, overviewFilters.group, overviewFilters.branch,
+    queryKey: ['estoque-visao-geral-filial', estoqueCompanyCode, periodMonths, overviewFilters.brand, overviewFilters.group, overviewBranch,
       overviewPreparado ? usuarioId : 'original'],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
@@ -434,7 +437,8 @@ export function useEstoqueData(
       });
       if (overviewFilters.brand) params.set('marca', overviewFilters.brand);
       if (overviewFilters.group) params.set('grupo', overviewFilters.group);
-      if (overviewFilters.branch) params.set('filial', overviewFilters.branch);
+      if (overviewPreparado) params.set('cod_empresa', overviewBranch);
+      else if (overviewBranch) params.set('filial', overviewBranch);
       return overviewPreparado ? fetchPreparedOverview(params, usuarioId!, signal)
         : fetchOverviewFromEndpoint(empresa!, `/operacional/estoque/visao-geral?${params}`);
     },
@@ -607,6 +611,7 @@ export function useEstoqueData(
   const isError = activeTab === 'overview' ? overviewStatus === 'error' : consolidadoQuery.isError || detalhadoQuery.isError || giroQuery.isError;
 
   return {
+    periodMonths,
     activeCompanyCode: String(estoqueCompanyCode ?? ''),
     usaGiroPreparado, giroAtual,
     giroCompletoCarregado: giroQuery.isSuccess && consolidadoQuery.isSuccess,

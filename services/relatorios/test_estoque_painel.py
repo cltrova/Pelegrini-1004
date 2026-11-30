@@ -50,6 +50,16 @@ class VisaoGeralTest(unittest.TestCase):
         self.assertEqual(dados['topRisk'][0]['produto'], 'Produto Y')
         self.assertEqual(dados['topExcess'][0]['produto'], 'Produto X')
 
+    def test_historico_de_uma_filial_preserva_o_mes_da_venda_e_da_devolucao(self):
+        dados = consultar_visao_geral(self.base, 0, cod_filial=1, agora=self.agora, instante=self.origem)['dados']
+        self.assertEqual(dados['cod_empresas'], [1])
+        self.assertEqual(dados['anos'], [2026])
+        self.assertEqual([m['vendas'] for m in dados['summary']['months']], [-1, 5])
+        self.assertEqual(dados['summary']['sales'], dados['summary']['movements'])
+        for filial in (None, 2):
+            with self.assertRaises(ValueError):
+                consultar_visao_geral(self.base, 0, cod_filial=filial)
+
     def test_filtra_sem_alterar_opcoes_e_falha_se_fonte_vencer(self):
         resultado = consultar_visao_geral(self.base, 3, marca='Outra', agora=self.agora, instante=self.origem)
         self.assertEqual(resultado['dados']['summary']['totalProducts'], 1)

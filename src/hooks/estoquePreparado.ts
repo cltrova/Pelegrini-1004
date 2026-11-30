@@ -26,7 +26,8 @@ export async function fetchPreparedOverview(params: URLSearchParams, usuario: st
   const filiais = (payload as (StockOverviewResponse & { cod_empresas?: number[] }) | null)?.cod_empresas;
   if (!payload || !origem || !stockDataIsCurrent(origem) || !['1004', '10041'].includes(empresa ?? '') ||
       String(payload.cod_empresa_bi) !== empresa || !Array.isArray(filiais) ||
-      filiais.some((filial) => !(empresa === '1004' ? [1] : [2, 3]).includes(Number(filial))) ||
+      filiais.length !== 1 || String(filiais[0]) !== params.get('cod_empresa') ||
+      !(empresa === '1004' ? [1] : [2, 3]).includes(filiais[0]) ||
       !payload.summary || !payload.options || !Array.isArray(payload.topValue)) throw new PreparedStockError(503);
   return { ...payload, origem_dados: origem };
 }
@@ -35,9 +36,10 @@ export function anteciparEstoquePreparado(client: QueryClient, usuario: string, 
   const empresa = filial === 'transmissao' && import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true' ? '1004'
     : filial === 'chevrolet' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true' ? '10041' : null;
   if (!empresa) return;
-  const params = new URLSearchParams({ cod_empresa_bi: empresa, periodo_meses: '3' });
+  const fisica = empresa === '1004' ? '1' : '2';
+  const params = new URLSearchParams({ cod_empresa_bi: empresa, cod_empresa: fisica, periodo_meses: '0' });
   void client.prefetchQuery({
-    queryKey: ['estoque-visao-geral-r9', empresa, 3, '', '', '', usuario],
+    queryKey: ['estoque-visao-geral-filial', empresa, 0, '', '', fisica, usuario],
     queryFn: ({ signal }) => fetchPreparedOverview(params, usuario, signal),
     staleTime: 5_000,
     retry: false,

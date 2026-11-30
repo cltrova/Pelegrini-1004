@@ -66,7 +66,7 @@ it('antecipa a leitura somente para a Transmissão e expira na fronteira de um m
   expect(fetcher).not.toHaveBeenCalled();
   anteciparEstoquePreparado(client, 'usuario-1', 'transmissao');
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(client.getQueryData(['estoque-visao-geral-r9', '1004', 3, '', '', '', 'usuario-1'])).toBeTruthy());
+  await waitFor(() => expect(client.getQueryData(['estoque-visao-geral-filial', '1004', 0, '', '', '1', 'usuario-1'])).toBeTruthy());
   const agora = Date.now();
   expect(stockDataIsCurrent(new Date(agora - 59_999).toISOString(), agora)).toBe(true);
   expect(stockDataIsCurrent(new Date(agora - 60_000).toISOString(), agora)).toBe(false);
@@ -96,7 +96,7 @@ it('quando habilitada, a Chevrolet usa seus dados e recusa resposta da Transmiss
   await waitFor(() => expect(result.current.overviewStatus).toBe('error'));
   expect(String(fetcher.mock.calls[0][0])).toContain('cod_empresa_bi=10041');
   expect(result.current.overviewData).toBeUndefined();
-  fetcher.mockImplementation(async () => new Response(JSON.stringify({ ...body, cod_empresa_bi: 10041, cod_empresas: [2, 3] }), {
+  fetcher.mockImplementation(async () => new Response(JSON.stringify({ ...body, cod_empresa_bi: 10041, cod_empresas: [2] }), {
     headers: { 'X-Data-As-Of': new Date(Date.now() - 1_000).toISOString() },
   }));
   await act(async () => { await result.current.refetch(); });

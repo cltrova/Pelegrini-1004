@@ -88,7 +88,7 @@ interface EstoquePageProps {
 }
 
 export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProps) {
-  const [overviewMonths, setOverviewMonths] = useState(3);
+  const [overviewMonths, setOverviewMonths] = useState<number>();
   const [overviewFilters, setOverviewFilters] = useState({brand: '', group: '', branch: ''});
   const [giroFilters, setGiroFilters] = useState<GiroFiltersState>(DEFAULT_GIRO_FILTERS);
   const [activeTab, setActiveTab] = useState<EstoqueTab>(initialTab);
@@ -104,7 +104,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   if (giroFilters.empresas.length) recorteGiro.empresas = giroFilters.empresas;
   if (giroFilters.statusFilter.length) recorteGiro.status = giroFilters.statusFilter;
   if (giroFilters.searchTerm) recorteGiro.busca = giroFilters.searchTerm;
-  const { usaGiroPreparado, giroAtual, giroCompletoCarregado, giroCompletoErro, activeCompanyCode, consolidadoData, detalhadoData, giroData, overviewData, overviewError, overviewStatus, overviewLastUpdated, isLoading, isInitialLoading, empresa, sourceErrors, sourceStatus, sourceLastUpdated, lastSuccessfulUpdate, partialSources, recoveredSources, recoveryStatus, isFetching, refetch, isServerPagedStock, stockPage, stockPageLoading, stockColumnFiltersSupported } = useEstoqueData(activeTab === 'giro' ? giroFilters.periodoMeses : overviewMonths, activeTab, overviewFilters, viewMode, stockPageQuery, giroCompleto, recorteGiro);
+  const { periodMonths, usaGiroPreparado, giroAtual, giroCompletoCarregado, giroCompletoErro, activeCompanyCode, consolidadoData, detalhadoData, giroData, overviewData, overviewError, overviewStatus, overviewLastUpdated, isLoading, isInitialLoading, empresa, sourceErrors, sourceStatus, sourceLastUpdated, lastSuccessfulUpdate, partialSources, recoveredSources, recoveryStatus, isFetching, refetch, isServerPagedStock, stockPage, stockPageLoading, stockColumnFiltersSupported } = useEstoqueData(activeTab === 'giro' ? giroFilters.periodoMeses : overviewMonths, activeTab, overviewFilters, viewMode, stockPageQuery, giroCompleto, recorteGiro);
   const { codEmpresaContexto, filialAtiva } = useFilialSelecionada();
 
   const [pendingGiro, setPendingGiro] = useState<GiroFiltersState>(DEFAULT_GIRO_FILTERS);
@@ -226,7 +226,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   useEffect(() => {
     setGiroCompleto(false);
     setOrdemGiro({});
-    setOverviewMonths(3);
+    setOverviewMonths(undefined);
     setOverviewFilters({brand: '', group: '', branch: ''});
     setGiroFilters(DEFAULT_GIRO_FILTERS);
     setPendingGiro(DEFAULT_GIRO_FILTERS);
@@ -406,7 +406,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
             <LazyEstoqueOverview
               activeCompanyCode={activeCompanyCode}
               isFetching={isFetching}
-              months={overviewMonths}
+              months={periodMonths}
               onPeriodChange={setOverviewMonths}
               movementData={giroData}
               onOpenCentral={openCentralFromOverview}
