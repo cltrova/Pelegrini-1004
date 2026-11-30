@@ -4,6 +4,8 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { authorizePortal, type PortalModule } from '../ia/portal-auth.ts';
 
+import { createStockModuleLookup } from './estoque-matriz.ts';
+
 const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
@@ -12,7 +14,8 @@ const branchByCompany = new Map([['1004', 'transmissao'], ['10041', 'chevrolet']
 const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 'vary',
   'x-data-as-of', 'x-data-version', 'retry-after'] as const;
 
-export function createReportsGateway(token: string, port: number, env = process.env, fetchPortal = globalThis.fetch) {
+export function createReportsGateway(token: string, port: number, env = process.env, fetchPortal = globalThis.fetch,
+  stockModuleLookup?: ReturnType<typeof createStockModuleLookup>) {
   const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
   if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535 ||
       !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535) {
@@ -42,7 +45,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     outgoing.on('close', () => client.abort());
     const started = performance.now();
     const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
-      env, fetchPortal, client.signal, branch, true);
+      env, fetchPortal, client.signal, branch, true, stockModuleLookup);
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
@@ -82,5 +85,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const token = readFileSync(process.env.RELATORIOS_TOKEN_FILE!, 'ascii').trim();
   const upstreamPort = Number(process.env.RELATORIOS_UPSTREAM_PORT ?? 8328);
   const port = Number(process.env.RELATORIOS_GATEWAY_PORT ?? 8329);
-  createReportsGateway(token, upstreamPort).listen(port, '127.0.0.1');
+  const passwordFile = process.env.ESTOQUE_MATRIZ_CREDENCIAL;
+  const lookup = passwordFile ? createStockModuleLookup(readFileSync(passwordFile, 'utf8').trim()) : undefined;
+  createReportsGateway(token, upstreamPort, process.env, globalThis.fetch, lookup).listen(port, '127.0.0.1');
 }

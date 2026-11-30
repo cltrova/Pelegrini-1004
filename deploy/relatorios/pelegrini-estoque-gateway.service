@@ -8,6 +8,8 @@ WorkingDirectory=/opt/pelegrini-estoque/atual
 EnvironmentFile=/etc/pelegrini/relatorios-homologacao.env
 Environment=RELATORIOS_GATEWAY_PORT=8331
 Environment=RELATORIOS_ESTOQUE_PORT=8330
+Environment=ESTOQUE_MATRIZ_CREDENCIAL=%d/estoque-matriz
+LoadCredentialEncrypted=estoque-matriz:/etc/credstore.encrypted/pelegrini/estoque-matriz.cred
 Environment=RELATORIOS_TOKEN_FILE=%d/relatorios-token
 LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
 ExecStart=/usr/bin/node services/relatorios/gateway.ts

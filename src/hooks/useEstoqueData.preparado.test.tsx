@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const context = vi.hoisted(() => ({ filial: 'transmissao', usuario: 'usuario-1' }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({
   empresa: { cod_empresa_bi: '1004', modulo_operacional: true, vps_cliente_identificador: 'pelegrini' },
-  codEmpresaAtiva: '1004', isLoading: false, usuarioId: context.usuario,
+  codEmpresaAtiva: '1004', isLoading: false, isGerencial: true, usuarioId: context.usuario,
 }) }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: context.filial }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({

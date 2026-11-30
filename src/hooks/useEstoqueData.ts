@@ -352,14 +352,14 @@ export function useEstoqueData(
   viewMode: ViewMode = 'consolidado',
   stockPageQuery: StockPageQuery = DEFAULT_STOCK_PAGE_QUERY,
 ) {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId, isMaster, isGerencial } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const estoqueCompanyCode = resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva;
 
   const isCT = String(estoqueCompanyCode) === '1004';
   const isPelegriniVps = empresa?.vps_cliente_identificador === 'pelegrini';
   const overviewPreparado = isPelegriniVps && (isCT ? import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true'
-    : String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
+    : (isMaster || isGerencial) && String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
   const isPelegriniCentral = isPelegriniVps && activeTab === 'central';
   const stockPageQueryKey = [stockPageQuery.page, stockPageQuery.search, stockPageQuery.quickFilter,
     [...stockPageQuery.brands].sort(), [...stockPageQuery.groups].sort(), [...stockPageQuery.lines].sort(), stockPageQuery.sortMode, stockPageQuery.columnFilters];

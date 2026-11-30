@@ -95,15 +95,16 @@ function PrecarregarProdutos() {
 }
 
 function PrecarregarEstoque() {
-  const { user, codEmpresa, isMaster } = useAuth();
+  const { user, codEmpresa, isMaster, isGerencial } = useAuth();
   const { empresaSelecionada } = useEmpresaSelecionada();
   const usuario = user?.id;
   const empresa = isMaster ? empresaSelecionada : codEmpresa ?? empresaSelecionada;
   useEffect(() => {
     if (usuario && (empresa === '1004' || empresa === '10041') && window.location.pathname === '/operacional/estoque') {
-      anteciparEstoquePreparado(queryClient, usuario, empresa === '10041' ? 'chevrolet' : lerFilialSelecionada(empresa));
+      const filial = empresa === '10041' ? 'chevrolet' : lerFilialSelecionada(empresa);
+      if (filial !== 'chevrolet' || isMaster || isGerencial) anteciparEstoquePreparado(queryClient, usuario, filial);
     }
-  }, [usuario, empresa]);
+  }, [usuario, empresa, isMaster, isGerencial]);
   return null;
 }
 
