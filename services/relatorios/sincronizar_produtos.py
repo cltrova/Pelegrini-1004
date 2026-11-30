@@ -120,9 +120,6 @@ def sincronizar(base, conectar_banco, *, carga=False, cobertura=(None, None), le
 
 @contextmanager
 def executar_atualizacoes(bases, credencial, *, porta_tunel=None, abrir_base=None):
-    import duckdb
-    import pymssql
-
     parar = Event()
     logger = logging.getLogger('produtos')
 
@@ -139,7 +136,7 @@ def executar_atualizacoes(bases, credencial, *, porta_tunel=None, abrir_base=Non
                     resultado = sincronizar(base, lambda: conectar(credencial, empresa, timeout=12,
                                                                  porta_tunel=porta_tunel))
                     logger.info('Produtos %s', json.dumps(resultado))
-                except (RecargaNecessaria, RelatorioVencido, pymssql.Error, duckdb.Error, ValueError, OSError) as error:
+                except Exception as error:
                     logger.warning('Atualização de Produtos %s falhou (%s)', empresa, type(error).__name__)
             parar.wait(10)
 
