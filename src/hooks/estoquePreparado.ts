@@ -19,6 +19,15 @@ export async function fetchPreparedOverview(params: URLSearchParams, usuario: st
     cache: 'no-store', signal,
     headers: { Accept: 'application/json', Authorization: `Bearer ${session.access_token}` },
   });
+  if (response.status === 401) {
+    const { data: { session: currentSession } } = await supabase.auth.getSession();
+    if (currentSession?.access_token === session.access_token) {
+      const { error } = await supabase.auth.getUser(session.access_token);
+      if (error?.code === 'session_not_found' || error?.code === 'refresh_token_not_found') {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    }
+  }
   if (!response.ok) throw new PreparedStockError(response.status);
   const origem = response.headers.get('X-Data-As-Of');
   const payload = await response.json() as StockOverviewResponse;
