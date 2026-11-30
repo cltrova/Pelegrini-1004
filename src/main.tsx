@@ -7,6 +7,7 @@ import "./styles/management-workspace.css";
 import { installStaleBundleRecovery } from "./utils/staleBundleRecovery";
 import { isLocalPreviewEnabled } from "./config/localPreview";
 import { consultarSessaoVisitas } from "./pages/visitas/visitasApi";
+import { preloadRoute } from "./routePreloads";
 
 installStaleBundleRecovery(window, {
   reload: () => window.location.reload(),
@@ -18,9 +19,7 @@ const root = createRoot(document.getElementById("root")!);
 const pathname = window.location.pathname.replace(/\/$/, "");
 const isVisitas = pathname === "/visitas";
 
-if (pathname === '/comercial/produtos' && import.meta.env.VITE_PRODUTOS_PREPARADOS === 'true') {
-  void import('./pages/comercial/ProdutosPage').catch(() => {});
-}
+preloadRoute(pathname);
 
 async function iniciar() {
   const redirecionamento = !isVisitas && !isLocalPreviewEnabled()
