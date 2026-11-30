@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { useComercialData } from '@/hooks/useComercialData';
 import ClientesPage from './ClientesPage';
@@ -30,9 +31,10 @@ vi.mock('@/hooks/useComercialData', () => ({
   useComercialData: vi.fn(),
 }));
 
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ isMaster: false }),
-}));
+const authMock = vi.hoisted(() => ({ isMaster: false, isGerencial: false }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authMock }));
+vi.mock('./GeografiaGerencialPage', () => ({ default: () => <div>Painel geográfico gerencial</div> }));
+vi.mock('@/components/comercial/geografia/GeoMap', () => ({ GeoMap: () => <div>Mapa por estado</div> }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
   useFilialSelecionada: () => filialAtivaMock.current,
@@ -116,11 +118,17 @@ function mockClientesData(overrides: Partial<ReturnType<typeof useComercialData>
   } as ReturnType<typeof useComercialData>);
 }
 
-function renderClientesPage() {
+function QueryLocation() {
+  return <output aria-label="URL da subaba">{useLocation().search}</output>;
+}
+
+function renderClientesPage(address = '/comercial/clientes') {
   return render(
     <main aria-label="Modulo comercial">
       <ClientesPage />
+      <QueryLocation />
     </main>,
+    { wrapper: ({ children }) => <MemoryRouter initialEntries={[address]}>{children}</MemoryRouter> },
   );
 }
 
@@ -139,6 +147,7 @@ function expectNoNestedCommercialPanels(container: ParentNode) {
 describe('ClientesPage compacta', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authMock.isGerencial = false;
     empresaAtivaMock.current = { codEmpresaAtiva: '1004', isLoading: false };
     filialAtivaMock.current = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     mockClientesData();
@@ -370,7 +379,7 @@ describe('ClientesPage compacta', () => {
 
   it('preserva o resultado vazio resolvido durante um novo refetch', () => {
     mockClientesData({ clientesPerformance: [], kpis: { qtdClientes: 0 } });
-    const { rerender } = render(<ClientesPage />);
+    const { rerender } = render(<ClientesPage />, { wrapper: MemoryRouter });
 
     expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
@@ -381,7 +390,7 @@ describe('ClientesPage compacta', () => {
       isLoading: true,
       isFetching: true,
     });
-    rerender(<ClientesPage />);
+    rerender(<ClientesPage />, { wrapper: MemoryRouter });
 
     const searchButton = screen.getByRole('button', { name: 'Buscar' });
     expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeInTheDocument();
@@ -391,13 +400,13 @@ describe('ClientesPage compacta', () => {
   });
 
   it('exibe falha de atualizacao com carteira preservada e permite tentar novamente', () => {
-    const { rerender } = render(<ClientesPage />);
+    const { rerender } = render(<ClientesPage />, { wrapper: MemoryRouter });
     const table = screen.getByRole('table');
     const indicators = screen.getByLabelText('Indicadores da carteira');
     const values = indicators.textContent;
 
     mockClientesData({ error: new Error('Falha no refresh') });
-    rerender(<ClientesPage />);
+    rerender(<ClientesPage />, { wrapper: MemoryRouter });
     expect(screen.getByRole('status', { name: 'Falha ao atualizar clientes' })).toBeVisible();
     expect(screen.getByRole('table')).toBe(table);
     expect(indicators.textContent).toBe(values);
@@ -406,14 +415,14 @@ describe('ClientesPage compacta', () => {
     expect(refetchQueries).toHaveBeenCalledWith({ queryKey: ['comercial', 'raw', '1004'], type: 'active' });
 
     mockClientesData({ error: new Error('Falha no refresh'), isFetching: true });
-    rerender(<ClientesPage />);
+    rerender(<ClientesPage />, { wrapper: MemoryRouter });
     const retryButton = screen.getByRole('button', { name: 'Tentar atualizar clientes novamente' });
     expect(retryButton).toBeDisabled();
     expect(within(retryButton).getByTestId('loading-indicator')).toHaveClass('h-4', 'w-4');
     expect(screen.getByRole('table')).toBe(table);
 
     mockClientesData();
-    rerender(<ClientesPage />);
+    rerender(<ClientesPage />, { wrapper: MemoryRouter });
     expect(screen.queryByRole('status', { name: 'Falha ao atualizar clientes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tentar atualizar clientes novamente' })).not.toBeInTheDocument();
     expect(screen.getByRole('table')).toBe(table);
@@ -423,11 +432,11 @@ describe('ClientesPage compacta', () => {
     renderClientesPage();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Carteira' }), { button: 0, ctrlKey: false });
     expect(screen.getByRole('tabpanel').querySelectorAll('[style*="animation"]')).toHaveLength(0);
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfico' }), { button: 0, ctrlKey: false });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
     expect(screen.getByRole('tabpanel').querySelectorAll('[style*="animation"]')).toHaveLength(0);
   });
 
-  it('atribui moldura somente aos paineis internos sem aninhar paineis semanticos', () => {
+  it('atribui moldura somente aos paineis internos sem aninhar paineis semanticos', async () => {
     renderClientesPage();
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Evolução' }), { button: 0, ctrlKey: false });
@@ -444,12 +453,35 @@ describe('ClientesPage compacta', () => {
     portfolioPanels.forEach((panel) => expect(panel).toHaveClass('commercial-detail-panel'));
     expectNoNestedCommercialPanels(portfolioViewport);
 
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfico' }), { button: 0, ctrlKey: false });
-    const geographicViewport = screen.getByRole('region', { name: 'Distribuição geográfica dos clientes' });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
+    const geographicViewport = await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' });
     const geographicPanel = within(geographicViewport).getByTestId('enterprise-data-panel');
     expect(geographicViewport).not.toHaveClass('commercial-chart-frame', 'commercial-detail-panel');
     expect(geographicPanel).toHaveClass('commercial-chart-frame');
     expectNoNestedCommercialPanels(geographicViewport);
+  });
+
+  it('abre a análise gerencial na subaba Geográfica mesmo sem movimento na carteira', async () => {
+    authMock.isGerencial = true;
+    mockClientesData({ clientesPerformance: [], kpis: { qtdClientes: 0 } });
+    renderClientesPage('/comercial/clientes?aba=geografica');
+
+    const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
+    expect(panel).toContainElement(await screen.findByText('Painel geográfico gerencial'));
+    expect(screen.queryByRole('searchbox', { name: 'Buscar clientes' })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Ranking' }), { button: 0, ctrlKey: false });
+    expect(screen.getByLabelText('URL da subaba')).toBeEmptyDOMElement();
+    expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeVisible();
+  });
+
+  it('mostra a distribuição comercial na subaba sem abrir o painel gerencial para outros perfis', async () => {
+    renderClientesPage('/comercial/clientes?origem=dashboard');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
+    const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
+    expect(panel).toContainElement(await screen.findByRole('heading', { name: 'Faturamento líquido por UF' }));
+    expect(within(panel).getByText('SP')).toBeVisible();
+    expect(within(panel).queryByText('Painel geográfico gerencial')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('URL da subaba')).toHaveTextContent('?origem=dashboard&aba=geografica');
   });
 
   it('aplica filtros pendentes somente ao buscar e restaura o periodo inicial ao limpar', () => {

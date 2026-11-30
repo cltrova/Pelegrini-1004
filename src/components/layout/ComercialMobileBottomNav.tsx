@@ -1,5 +1,5 @@
  import { NavLink, useLocation, useNavigate } from 'react-router-dom';
- import { LayoutDashboard, Calendar, Users, Home, Clock, MoreHorizontal, XCircle, ClipboardList, MapPinned } from 'lucide-react';
+ import { LayoutDashboard, Calendar, Users, Home, Clock, MoreHorizontal, XCircle, ClipboardList } from 'lucide-react';
  import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
  import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
  import { ThemeToggle } from '@/components/common/ThemeToggle';
@@ -31,12 +31,9 @@
    const showQuoteNavigation = codEmpresaAtiva === '1004' || codEmpresaAtiva === '10041';
    const mostrarRelatoriosVisitas = !carregandoFilial && (isMaster || isGerencial)
      && filialPermiteRelatoriosVisitas(codEmpresaAtiva, filialAtiva);
-   const mostrarGeografia = !carregandoFilial && (isMaster || isGerencial) && showQuoteNavigation;
-   const geografia = '/comercial/vendas-e-resultados/geografia';
    const rotaDoMenuMais = location.pathname === '/comercial/cotacoes'
      || location.pathname === '/comercial/perdidas'
-     || (mostrarRelatoriosVisitas && location.pathname === '/comercial/visitas')
-     || (mostrarGeografia && location.pathname === geografia);
+     || (mostrarRelatoriosVisitas && location.pathname === '/comercial/visitas');
  
    const isActive = (item: NavItem) => {
      if (item.match) {
@@ -92,15 +89,6 @@
                </button>
              </PopoverTrigger>
              <PopoverContent side="top" align="end" className="commercial-overlay w-56 p-1">
-               {mostrarGeografia && (
-                 <>
-                   <p className="px-2 pt-2 text-xs text-muted-foreground">Vendas e resultados</p>
-                   <NavLink to={geografia} className="flex h-11 items-center gap-2 rounded-sm px-2 text-sm hover:bg-primary/10">
-                     <MapPinned aria-hidden="true" className="h-4 w-4" />
-                     Inteligência geográfica
-                   </NavLink>
-                 </>
-               )}
                <NavLink to="/comercial/cotacoes" className="flex h-11 items-center gap-2 rounded-sm px-2 text-sm hover:bg-primary/10">
                  <Clock aria-hidden="true" className="h-4 w-4" />
                  Cotações Abertas

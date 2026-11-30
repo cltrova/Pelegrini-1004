@@ -4,7 +4,6 @@ import {
   ClipboardList,
   Clock,
   LayoutDashboard,
-  MapPinned,
   Package,
   Users,
   XCircle,
@@ -53,12 +52,6 @@ export function ComercialSidebar() {
   const theme = resolvePelegriniTheme(filialAtiva || codEmpresaAtiva);
   const comercialMenuItems = getComercialMenuItems(codEmpresaAtiva || '');
   const showFutureItems = !hasCotacoesComerciais(codEmpresaAtiva || '');
-  if (!carregandoFilial && (isMaster || isGerencial) && hasCotacoesComerciais(codEmpresaAtiva || '')) {
-    comercialMenuItems.splice(1, 0, {
-      label: 'Inteligência geográfica', sectionLabel: 'Vendas e resultados', icon: MapPinned,
-      path: '/comercial/vendas-e-resultados/geografia',
-    });
-  }
   if (!carregandoFilial && (isMaster || isGerencial) && filialPermiteRelatoriosVisitas(codEmpresaAtiva, filialAtiva)) {
     comercialMenuItems.push({ label: 'Relatórios de visitas', icon: ClipboardList, path: '/comercial/visitas' });
   }
