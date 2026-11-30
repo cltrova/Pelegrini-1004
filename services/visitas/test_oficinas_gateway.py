@@ -1,5 +1,8 @@
+import json
 import unittest
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -76,6 +79,88 @@ class OficinasGatewayTest(unittest.TestCase):
         with patch("oficinas_gateway.consultar_pagina", return_value=pagina):
             resposta = self.client.get(self.rota, headers=self.headers, params=self.escopo)
         self.assertEqual(resposta.status_code, 503)
+
+    def test_busca_do_visitador_encaminha_so_a_sessao_da_visita_e_os_proprios_cadastros(self):
+        rota_busca = f"{self.rota}/busca"
+        self.assertEqual(self.client.get(rota_busca, params=self.escopo).status_code, 401)
+        cookie = "pelegrini_visitas=" + "A" * 43
+        headers = {"Cookie": f"outro_cookie=segredo; {cookie}"}
+        sessao = {"perfil": "visitador", "filiais": [self.escopo], "troca_senha_pendente": False}
+        historico = {"total": 2, "relatorios": [
+            {**self.relatorio(2, cnpj=self.oficina["cnpj"], filial="transmissao"), "nome_cliente": "Nome de outra filial"},
+            {**self.relatorio(1, cnpj=self.oficina["cnpj"]), "nome_cliente": "Nome no meu cadastro"},
+        ]}
+        with patch("oficinas_gateway.HTTPConnection") as transporte:
+            conexao = transporte.return_value
+            conexao.getresponse.side_effect = [Mock(status=200, read=Mock(return_value=json.dumps(d).encode()))
+                                               for d in (sessao, historico)]
+            resposta = self.client.get(rota_busca, params={**self.escopo, "busca": "meu cadastro"}, headers=headers)
+        self.assertEqual(resposta.status_code, 200, resposta.text)
+        oficina, = resposta.json()["oficinas"]
+        self.assertEqual(oficina["nome_cadastrado"], "Nome no meu cadastro")
+        self.assertNotIn("status", oficina)
+        self.assertEqual(resposta.headers["Cache-Control"], "private, no-store")
+        sessao_call, relatorios_call = conexao.request.call_args_list
+        self.assertEqual(sessao_call.args[1], "/operacional/visitas/sessao")
+        self.assertEqual(parse_qs(urlsplit(relatorios_call.args[1]).query)["escopo"], ["meus"])
+        for call in (sessao_call, relatorios_call):
+            self.assertEqual(call.kwargs["headers"]["Cookie"], cookie)
+            self.assertNotIn("Authorization", call.kwargs["headers"])
+
+    def test_busca_recusa_visitador_com_senha_pendente_sem_consultar_relatorios(self):
+        sessao = {"perfil": "visitador", "filiais": [self.escopo], "troca_senha_pendente": True}
+        with patch("oficinas_gateway.HTTPConnection") as transporte:
+            conexao = transporte.return_value
+            conexao.getresponse.return_value = Mock(status=200, read=Mock(return_value=json.dumps(sessao).encode()))
+            resposta = self.client.get(f"{self.rota}/busca", params=self.escopo,
+                                       headers={"Cookie": "pelegrini_visitas=" + "A" * 43})
+        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(conexao.request.call_count, 1)
+
+    def test_busca_recusa_perfil_ou_filial_nao_autorizados(self):
+        for perfil, filiais in [("gerencial", [self.escopo]), ("visitador", []),
+                                 ("visitador", [{"cod_empresa_bi": "1004", "filial_id": "transmissao"}])]:
+            with self.subTest(perfil=perfil, filiais=filiais), patch("oficinas_gateway.HTTPConnection") as transporte:
+                sessao = {"perfil": perfil, "filiais": filiais, "troca_senha_pendente": False}
+                conexao = transporte.return_value
+                conexao.getresponse.return_value = Mock(status=200, read=Mock(return_value=json.dumps(sessao).encode()))
+                resposta = self.client.get(f"{self.rota}/busca", params=self.escopo,
+                                           headers={"Cookie": "pelegrini_visitas=" + "A" * 43})
+                self.assertEqual(resposta.status_code, 403)
+                self.assertEqual(conexao.request.call_count, 1)
+
+    def test_busca_por_cnpj_mascarado_e_sessao_expirada(self):
+        sessao = {"perfil": "visitador", "filiais": [self.escopo], "troca_senha_pendente": False}
+        cnpj = self.oficina["cnpj"]
+        mascara = f"{cnpj[:2]}.{cnpj[2:5]}.{cnpj[5:8]}/{cnpj[8:12]}-{cnpj[12:]}"
+        with patch("oficinas_gateway.consultar_rsys", side_effect=[
+            json.dumps(sessao).encode(), b'{"total":0,"relatorios":[]}',
+        ]):
+            resposta = self.client.get(f"{self.rota}/busca", params={**self.escopo, "busca": mascara},
+                                       headers={"Cookie": "pelegrini_visitas=" + "A" * 43})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual([row["cnpj"] for row in resposta.json()["oficinas"]], [cnpj])
+        self.assertNotIn("ultima_visita", resposta.json()["oficinas"][0])
+        with patch("oficinas_gateway.HTTPConnection") as transporte:
+            transporte.return_value.getresponse.return_value = Mock(status=401)
+            resposta = self.client.get(f"{self.rota}/busca", params=self.escopo,
+                                       headers={"Cookie": "pelegrini_visitas=" + "B" * 43})
+        self.assertEqual(resposta.status_code, 401)
+
+    def test_catalogo_e_relido_quando_uma_nova_competencia_e_instalada(self):
+        original = carregar_catalogo()
+        with TemporaryDirectory() as pasta:
+            caminho = Path(pasta) / "catalogo_oficinas.json"
+            novo = caminho.with_suffix(".tmp")
+            primeiro = {**original, "oficinas": [self.oficina]}
+            seguinte = {**primeiro, "competencia": "2026-12", "oficinas": [{**self.oficina, "bairro": "Bairro atualizado"}]}
+            caminho.write_text(json.dumps(primeiro), encoding="utf-8")
+            with patch("oficinas.CAMINHO_CATALOGO", caminho, create=True):
+                self.assertEqual(carregar_catalogo()["competencia"], primeiro["competencia"])
+                novo.write_text(json.dumps(seguinte), encoding="utf-8")
+                novo.replace(caminho)
+                self.assertEqual(carregar_catalogo()["competencia"], "2026-12")
+                self.assertEqual(carregar_catalogo()["oficinas"][0]["bairro"], "Bairro atualizado")
 
 
 if __name__ == "__main__":

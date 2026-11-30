@@ -21,10 +21,10 @@ async function carregarMunicipios() {
   return { municipios, ufs: new Set(municipios.map(({ uf }) => uf)) };
 }
 
-export function CidadeVisitaCampo() {
+export function CidadeVisitaCampo({ cidadeInicial = '' }: { cidadeInicial?: string }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState('');
-  const [cidade, setCidade] = useState('');
+  const [cidade, setCidade] = useState(cidadeInicial);
   const { data: catalogo, isPending, isError } = useQuery({
     queryKey: ['municipios-ibge-visitas'],
     queryFn: carregarMunicipios,

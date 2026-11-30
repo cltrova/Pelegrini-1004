@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, Filter, LogOut, RefreshCw, Send } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -16,7 +16,7 @@ import { getFilialPorId } from '@/config/filiaisEmpresa';
 import { applyCnpjMask, formatCalendarDate, formatCnpjDisplay } from '@/utils/formatters';
 import { CidadeVisitaCampo } from './CidadeVisitaCampo';
 import { OficinasVisitas } from './OficinasVisitas';
-import { enviarVisita, listarVisitas, type CarregarOficinas, type SessaoVisitas } from './visitasApi';
+import { buscarOficinas, enviarVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
 
 const dadosCliente = [
   { key: 'nome_cliente', label: 'Nome do cliente', required: true },
@@ -33,6 +33,7 @@ const itens = ['Atendimento', 'Entrega', 'Preço', 'Prazo'] as const;
 const campos = ['Observações / oportunidades', 'Ações', 'Responsáveis'] as const;
 const filtrosVazios = { cliente: '', visitador: '', inicio: '', fim: '' };
 type FilialVisitas = SessaoVisitas['filiais'][number];
+type OficinaSelecionada = DadosOficina & { versao: number };
 const porPagina = 20;
 const dataHoje = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
@@ -49,8 +50,13 @@ function formatarCampoCnpj({ currentTarget, nativeEvent }: ChangeEvent<HTMLInput
   currentTarget.setSelectionRange(cursor, cursor);
 }
 
-function Formulario({ filial, onEnviado }: { filial: FilialVisitas; onEnviado: () => void }) {
+function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; oficina: OficinaSelecionada | null; onEnviado: () => void }) {
   const [erro, setErro] = useState('');
+  const formulario = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (oficina) formulario.current?.focus();
+  }, [oficina]);
+
   const mutation = useMutation({
     retry: false,
     mutationFn: async (form: FormData) => {
@@ -85,23 +91,27 @@ function Formulario({ filial, onEnviado }: { filial: FilialVisitas; onEnviado: (
   }
 
   return (
-    <form onSubmit={enviar} className="space-y-5">
+    <form ref={formulario} tabIndex={-1} aria-label="Novo relatório de visita" onSubmit={enviar} className="space-y-5">
       <fieldset disabled={mutation.isPending} className="min-w-0 space-y-4">
         <div className="grid min-w-0 gap-3 rounded-sm border bg-card p-3 md:grid-cols-2 xl:grid-cols-4">
-          {dadosCliente.map(({ key, label, ...field }) => (
-            <div key={key} className="min-w-0 space-y-1.5">
-              <Label htmlFor={key}>{label}</Label>
-              {key === 'cidade' ? <CidadeVisitaCampo /> : (
-                <Input id={key} name={key} required={'required' in field}
-                  type={key === 'data_visita' ? 'date' : 'text'}
-                  defaultValue={key === 'data_visita' ? dataHoje() : undefined}
-                  placeholder={key === 'cnpj' ? '00.000.000/0000-00' : undefined}
-                  autoCapitalize={key === 'cnpj' ? 'characters' : undefined}
-                  onChange={key === 'cnpj' ? formatarCampoCnpj : undefined}
-                  maxLength={key === 'cnpj' ? 24 : 200} />
-              )}
-            </div>
-          ))}
+          {dadosCliente.map(({ key, label, ...field }) => {
+            const preencheComOficina = key === 'nome_cliente' || key === 'cnpj' || key === 'cidade';
+            const valorInicial = preencheComOficina ? oficina?.[key] : undefined;
+            return (
+              <div key={preencheComOficina && oficina ? `${key}-${oficina.versao}` : key} className="min-w-0 space-y-1.5">
+                <Label htmlFor={key}>{label}</Label>
+                {key === 'cidade' ? <CidadeVisitaCampo cidadeInicial={valorInicial} /> : (
+                  <Input id={key} name={key} required={'required' in field}
+                    type={key === 'data_visita' ? 'date' : 'text'}
+                    defaultValue={key === 'data_visita' ? dataHoje() : valorInicial}
+                    placeholder={key === 'cnpj' ? '00.000.000/0000-00' : undefined}
+                    autoCapitalize={key === 'cnpj' ? 'characters' : undefined}
+                    onChange={key === 'cnpj' ? formatarCampoCnpj : undefined}
+                    maxLength={key === 'cnpj' ? 24 : 200} />
+                )}
+              </div>
+            );
+          })}
         </div>
         <div className="grid min-w-0 gap-3 lg:grid-cols-2">
           {itens.map((item, i) => (
@@ -314,6 +324,8 @@ function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, a
   const [aba, setAba] = useState('novo');
   const [enviado, setEnviado] = useState(false);
   const [acoesOficinas, setAcoesOficinas] = useState<HTMLDivElement | null>(null);
+  const [oficina, setOficina] = useState<OficinaSelecionada | null>(null);
+  const [versaoFormulario, setVersaoFormulario] = useState(0);
   const queryClient = useQueryClient();
   if (gerencial) {
     const historico = <Historico usuario={usuario} filial={filial} carregar={carregar} acoes={acoes} />;
@@ -342,16 +354,30 @@ function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, a
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
           <TabsTrigger value="novo">Novo relatório</TabsTrigger>
+          <TabsTrigger value="oficinas">Oficinas</TabsTrigger>
           <TabsTrigger value="historico">Meus relatórios</TabsTrigger>
         </TabsList>
-        {acoes}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <div ref={setAcoesOficinas} className="shrink-0 empty:hidden" />
+          {acoes}
+        </div>
       </div>
-      <TabsContent value="novo" className="mt-0 min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
-        <Formulario filial={filial} onEnviado={() => {
+      <TabsContent value="novo" forceMount hidden={aba !== 'novo'} className="mt-0 min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
+        <Formulario key={versaoFormulario} filial={filial} oficina={oficina} onEnviado={() => {
           void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
+          void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
+          setOficina(null);
+          setVersaoFormulario((atual) => atual + 1);
           setEnviado(true);
           setAba('historico');
         }} />
+      </TabsContent>
+      <TabsContent value="oficinas" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas}
+          onSelecionar={(dados) => {
+            setOficina((atual) => ({ ...dados, versao: (atual?.versao ?? 0) + 1 }));
+            setAba('novo');
+          }} />
       </TabsContent>
       <TabsContent value="historico" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         {enviado && (
@@ -404,7 +430,7 @@ export default function VisitasPage({ sessao, logout, carregar, carregarOficinas
     <section aria-label="Conteúdo dos relatórios de visitas"
       className={`flex min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background ${logout ? 'h-dvh' : 'h-[calc(100dvh-5rem)] md:h-auto md:flex-1'}`}>
       {filial ? (
-        <AreaVisitas key={`${sessao.id}:${sessao.perfil}:${gerencial ? filial.filial_id : ''}`}
+        <AreaVisitas key={`${sessao.id}:${sessao.perfil}:${filial.filial_id}`}
           usuario={sessao.id} filial={filial} gerencial={gerencial} carregar={carregar} carregarOficinas={carregarOficinas} acoes={acoes} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">

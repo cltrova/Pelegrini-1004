@@ -89,6 +89,7 @@ export async function listarVisitas(params: URLSearchParams, signal: AbortSignal
 }
 
 export type StatusOficina = 'visitada' | 'sem_visita' | 'a_conferir';
+export type DadosOficina = Pick<Visita, 'nome_cliente' | 'cnpj' | 'cidade'>;
 
 type Oficina = {
   id: string;
@@ -96,8 +97,9 @@ type Oficina = {
   nome: string;
   razao_social: string | null;
   bairro: string | null;
-  status: StatusOficina;
-  ultima_visita: string | null;
+  nome_cadastrado?: string | null;
+  status?: StatusOficina;
+  ultima_visita?: string | null;
   origem: 'receita' | 'historico';
 };
 
@@ -109,12 +111,12 @@ type PaginaOficinas = {
 
 export type CarregarOficinas = (params: URLSearchParams, signal: AbortSignal) => Promise<PaginaOficinas>;
 
-export async function listarOficinas(params: URLSearchParams, signal: AbortSignal, accessToken: string) {
+const oficinas = '/operacional/visitas/oficinas';
+
+async function consultarOficinas(path: string, params: URLSearchParams, signal: AbortSignal, headers?: HeadersInit) {
   const fallback = 'Não foi possível consultar as oficinas.';
   try {
-    const data = await request<PaginaOficinas>(`/operacional/visitas/oficinas?${params}`, {
-      signal, headers: { Authorization: `Bearer ${accessToken}` },
-    }, 200, fallback);
+    const data = await request<PaginaOficinas>(`${path}?${params}`, { signal, headers }, 200, fallback);
     if (!data.catalogo?.cidade || !data.catalogo.uf || !Array.isArray(data.oficinas)
         || !Number.isInteger(data.total) || data.total < 0) throw new Error(fallback);
     return data;
@@ -124,6 +126,13 @@ export async function listarOficinas(params: URLSearchParams, signal: AbortSigna
   }
 }
 
+export function listarOficinas(params: URLSearchParams, signal: AbortSignal, accessToken: string) {
+  return consultarOficinas(oficinas, params, signal, { Authorization: `Bearer ${accessToken}` });
+}
+
+export function buscarOficinas(params: URLSearchParams, signal: AbortSignal) {
+  return consultarOficinas(`${oficinas}/busca`, params, signal);
+}
 
 class VisitasAuthError extends Error {}
 
