@@ -212,3 +212,22 @@ Na Transmissão, a maior idade da origem na exibição foi de 33,13 s em Produto
 O gateway agrupa as consultas de permissão e exige a empresa correspondente ao perfil. Na Chevrolet, o gerente continua consultando Estoque pelo caminho anterior enquanto o serviço não consegue verificar a configuração de módulos. Uma conta da matriz, sem módulos marcados, foi proposta e ainda não foi criada. Produtos da Transmissão voltou a incorporar as alterações lidas do RSYS após a retirada do índice secundário inválido da cópia local na VPS. A correção foi exercitada primeiro numa cópia isolada. Passaram 45 testes do serviço de relatórios, 18 de acesso e integração do gateway e 12 de entrada e visitas gerenciais.
 
 No Giro da Chevrolet, o navegador do gerente recebeu HTTP 404 nos caminhos de contingência `/estoque/giro` e `/estoque/consolidado`. O caminho de Estoque paginado usado pela Central respondeu 200. Em Produtividade, a resposta mensal da API levou 11,60 s. Esses casos permanecem abertos.
+
+### Estoque em produção em 30/11/2026 · portal 2.10.6
+
+O site oficial serviu a revisão `b6f5d85`. A conta técnica da matriz 1004 foi criada no portal com sete módulos desligados e nenhuma filial. A configuração da empresa retornou Operacional habilitado. Ao solicitar dados de Estoque com a própria conta técnica, o gateway devolveu HTTP 403 tanto para a empresa 1004 quanto para a 10041. A conta técnica só consulta a configuração da matriz. O gateway confirma separadamente a sessão, o perfil, a filial e a permissão individual do gerente.
+
+Na primeira rodada em produção, cinco aberturas frias da visão geral da Chevrolet levaram de 1,79 a 3,69 s. Uma primeira troca para seis meses retornou HTTP 503. O processo de Estoque passou a preparar sequencialmente os três períodos disponíveis da Chevrolet após sincronizar a origem, na revisão `c314cd9`. O limite de validade continua em 60 s a partir da leitura na origem.
+
+As medições finais usaram duas sessões reais de gerente em paralelo, com cache HTTP desativado e service worker ignorado nas aberturas. A visão geral oferece 3, 6 e 12 meses.
+
+| Casa e ação | Medições | Maior tempo até a tela utilizável | Maior idade da origem |
+|---|---:|---:|---:|
+| Chevrolet, abertura fria em 3 meses | 5 | 2,88 s | 41,45 s |
+| Transmissão, abertura fria em 3 meses | 3 | 2,83 s | 26,90 s |
+| Chevrolet, selecionar 6 meses | 1 | 0,75 s | 32,13 s |
+| Chevrolet, selecionar 12 meses | 1 | 1,13 s | 33,39 s |
+
+A API retornou HTTP 200 nas dez ações. A resposta dos filtros de 6 e 12 meses identificou a empresa 10041 e as filiais 2 e 3. Nas cinco aberturas finais da Chevrolet, a requisição de Estoque levou no máximo 744 ms, com até 514 ms de autorização e até 1 ms de transferência após o início da resposta. A thread principal acumulou até 842 ms de trabalho medido.
+
+O processo de Estoque usou 21,54 segundos de CPU nos primeiros 72,22 segundos após a reinicialização, incluindo as medições e a sincronização. Os picos registrados pelo systemd foram 506 MiB no processo de Estoque e 60 MiB no gateway. A captura das duas empresas ocupava 134 MiB em disco. Central de Estoque, Giro e Produtividade têm consultas próprias. As medições anteriores dessas telas continuam registradas acima.
