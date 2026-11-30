@@ -72,6 +72,53 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByText('01.234.567/0001-89')).toBeVisible();
   });
 
+  it('busca uma oficina pelo nome, abre o relatório preenchido e preserva o rascunho', async () => {
+    const responderRelatorios = mock.fetch.getMockImplementation()!;
+    mock.fetch.mockImplementation(async (url, init) => url.includes('/oficinas/busca?')
+      ? Response.json({
+        total: 1,
+        catalogo: { uf: 'MG', cidade: 'Uberlândia', competencia: '2026-11', fonte: 'https://dados.gov.br/' },
+        oficinas: [{ id: '12ABC34501DE35', cnpj: '12ABC34501DE35', nome: 'Centro Diesel',
+          nome_cadastrado: 'Oficina Diesel no relatório', razao_social: 'Centro Diesel Ltda', bairro: 'Centro', origem: 'receita' }],
+      })
+      : responderRelatorios(url, init));
+
+    renderPage();
+    fireEvent.change(within(screen.getByRole('group', { name: 'Atendimento' })).getByLabelText('Ações'), {
+      target: { value: 'Falar sobre o orçamento na próxima visita' },
+    });
+    expect(mock.fetch).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Oficinas' }), { button: 0, ctrlKey: false });
+    const busca = screen.getByRole('searchbox', { name: 'Nome ou CNPJ' });
+    fireEvent.change(busca, { target: { value: 'Diesel Centro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar', exact: true }));
+    await waitFor(() => {
+      const [url, options] = mock.fetch.mock.lastCall!;
+      const params = new URL(url, 'https://visitas.example').searchParams;
+      expect(params.get('busca')).toBe('Diesel Centro');
+      expect(params.get('filial_id')).toBe('chevrolet');
+      expect(options.credentials).toBe('same-origin');
+      expect(options.headers.has('Authorization')).toBe(false);
+    });
+    expect(screen.queryByRole('columnheader', { name: 'Última visita' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Preencher relatório para Centro Diesel' }));
+    expect(screen.getByRole('tab', { name: 'Novo relatório' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Oficina Diesel no relatório');
+    expect(screen.getByLabelText('CNPJ')).toHaveValue('12.ABC.345/01DE-35');
+    expect(screen.getByRole('button', { name: 'Cidade' })).toHaveTextContent('Uberlândia - MG');
+    expect(screen.getByLabelText('Responsáveis por compras')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar relatório' }));
+    expect(await screen.findByText(/Relatório enviado/)).toBeVisible();
+
+    const [, post] = mock.fetch.mock.calls.find(([, options]) => options.method === 'POST')!;
+    expect(JSON.parse(post.body)).toMatchObject({
+      nome_cliente: 'Oficina Diesel no relatório', cnpj: '12.ABC.345/01DE-35', cidade: 'Uberlândia - MG',
+      avaliacoes: { Atendimento: ['', 'Falar sobre o orçamento na próxima visita', ''] },
+    });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Novo relatório' }), { button: 0, ctrlKey: false });
+    expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
+  });
+
   it('formata o CNPJ durante a digitação e ao colar um CNPJ alfanumérico', () => {
     renderPage();
     const campo = screen.getByLabelText<HTMLInputElement>('CNPJ');

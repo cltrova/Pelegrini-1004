@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 
 
 CNPJ = re.compile(r"[A-Z0-9]{12}[0-9]{2}")
+CNPJ_NO_TEXTO = re.compile(
+    r"\b(?:[A-Z0-9]{2}[.\s][A-Z0-9]{3}[.\s][A-Z0-9]{3}[/\s][A-Z0-9]{4}[-\s][0-9]{2}|[A-Z0-9]{12}[0-9]{2})\b",
+    re.IGNORECASE | re.ASCII,
+)
+CAMINHO_CATALOGO = Path(__file__).with_name("catalogo_oficinas.json")
 Situacao = Literal["visitada", "sem_visita", "a_conferir"]
 FiltroSituacao = Literal["todas", "visitada", "sem_visita", "a_conferir"]
 
@@ -33,21 +38,29 @@ class CatalogoReceita(CoberturaCatalogo):
     oficinas: list[Estabelecimento] = Field(min_length=1)
 
 
-class Oficina(BaseModel):
+class OficinaCadastro(BaseModel):
     id: str
     cnpj: str | None
     nome: str
     razao_social: str | None = None
     bairro: str | None = None
-    status: Situacao
-    ultima_visita: date | None
+    nome_cadastrado: str | None = None
     origem: Literal["receita", "historico"]
 
 
-class PaginaOficinas(BaseModel):
+class Oficina(OficinaCadastro):
+    status: Situacao
+    ultima_visita: date | None
+
+
+class PaginaCadastroOficinas(BaseModel):
     catalogo: CoberturaCatalogo
-    oficinas: list[Oficina]
+    oficinas: list[OficinaCadastro]
     total: int
+
+
+class PaginaOficinas(PaginaCadastroOficinas):
+    oficinas: list[Oficina]
 
 
 @dataclass(frozen=True)
@@ -59,9 +72,13 @@ class VisitaRegistrada:
     data: date
 
 
-@lru_cache(maxsize=1)
 def carregar_catalogo():
-    caminho = Path(__file__).with_name("catalogo_oficinas.json")
+    arquivo = CAMINHO_CATALOGO.stat()
+    return catalogo_em_cache(CAMINHO_CATALOGO, (arquivo.st_ino, arquivo.st_mtime_ns, arquivo.st_size))
+
+
+@lru_cache(maxsize=1)
+def catalogo_em_cache(caminho: Path, _revisao: tuple[int, int, int]):
     catalogo = CatalogoReceita.model_validate_json(caminho.read_text(encoding="utf-8"))
     if len({row.cnpj for row in catalogo.oficinas}) != len(catalogo.oficinas):
         raise ValueError("Catálogo com CNPJs duplicados.")
@@ -133,6 +150,7 @@ def classificar_oficinas(catalogo, rows) -> list[Oficina]:
         else:
             status = "sem_visita"
         oficinas.append(Oficina(id=cnpj, cnpj=cnpj, nome=nome, razao_social=empresa["razao_social"],
+                                nome_cadastrado=visita.nome if visita and visita.nome != nome else None,
                                 bairro=empresa["bairro"] or None, status=status,
                                 ultima_visita=visita.data if visita else None, origem="receita"))
 
@@ -148,27 +166,40 @@ def classificar_oficinas(catalogo, rows) -> list[Oficina]:
 
 
 def filtrar_oficinas(oficinas: list[Oficina], busca: str, status: FiltroSituacao) -> list[Oficina]:
-    nome = normalizar_texto(busca)
-    documento = normalizar_documento(busca)
+    termos = normalizar_texto(busca).split()
+    compacto = normalizar_documento(busca)
+    documentos = {normalizar_documento(doc) for doc in CNPJ_NO_TEXTO.findall(busca)}
+    documentos.add(compacto)
+    documentos_exatos = {doc for doc in documentos if cnpj_valido(doc)}
+    documento_parcial = compacto if (re.fullmatch(r"[A-Z0-9]+", compacto)
+                                    and any(char.isdigit() for char in compacto)) else ""
+
     resultados = []
     for oficina in oficinas:
         if status != "todas" and oficina.status != status:
             continue
-        if busca and not (
-            (documento and oficina.cnpj and documento in oficina.cnpj)
-            or (nome and (nome in normalizar_texto(oficina.nome) or nome in normalizar_texto(oficina.razao_social or "")))
-        ):
-            continue
+        if documentos_exatos:
+            if oficina.cnpj not in documentos_exatos:
+                continue
+        elif busca and not (documento_parcial and oficina.cnpj and documento_parcial in oficina.cnpj):
+            nomes = (normalizar_texto(nome) for nome in (oficina.nome, oficina.razao_social, oficina.nome_cadastrado) if nome)
+            if not termos or not any(all(termo in nome for termo in termos) for nome in nomes):
+                continue
         resultados.append(oficina)
     return sorted(resultados, key=lambda row: (normalizar_texto(row.nome), row.id))
 
 
 def catalogo_cobre(catalogo, uf: str | None, cidade: str | None) -> bool:
-    return ((not uf or uf.upper() == catalogo["uf"])
-            and (not cidade or normalizar_texto(cidade) == normalizar_texto(catalogo["cidade"])))
+    municipio, estado = catalogo["cidade"], catalogo["uf"]
+    return ((not uf or uf.strip().upper() == estado)
+            and (not cidade or normalizar_texto(cidade) in {normalizar_texto(municipio), normalizar_texto(f"{municipio} {estado}")}))
 
 
 def pagina_oficinas(catalogo, rows, busca: str, status: FiltroSituacao, offset: int, limit: int):
     resultados = filtrar_oficinas(classificar_oficinas(catalogo, rows), busca.strip(), status)
     cobertura = {key: catalogo[key] for key in CoberturaCatalogo.model_fields}
     return {"catalogo": cobertura, "oficinas": resultados[offset:offset + limit], "total": len(resultados)}
+
+
+def pagina_busca_oficinas(catalogo, rows, busca: str, offset: int, limit: int) -> PaginaCadastroOficinas:
+    return PaginaCadastroOficinas.model_validate(pagina_oficinas(catalogo, rows, busca, "todas", offset, limit))

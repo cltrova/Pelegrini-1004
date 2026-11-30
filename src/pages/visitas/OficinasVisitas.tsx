@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronDown, Filter, RefreshCw } from 'lucide-react';
+import { ArrowRight, ChevronDown, Filter, RefreshCw, Search } from 'lucide-react';
 import { ComercialDataViewport } from '@/components/comercial/compact';
 import { LoadingState } from '@/components/common/LoadingState';
 import { Badge } from '@/components/ui/badge';
@@ -9,8 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 import { formatCnpjDisplay, formatPeriod } from '@/utils/formatters';
-import type { CarregarOficinas, SessaoVisitas, StatusOficina } from './visitasApi';
+import type { CarregarOficinas, DadosOficina, SessaoVisitas, StatusOficina } from './visitasApi';
 
 const statusLabels = {
   visitada: 'Com visita registrada',
@@ -27,18 +28,21 @@ type Props = {
   filial: SessaoVisitas['filiais'][number];
   carregar: CarregarOficinas;
   acoesContainer: HTMLDivElement | null;
+  onSelecionar?: (dados: DadosOficina) => void;
 };
 
-export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: Props) {
+export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onSelecionar }: Props) {
+  const [textoBusca, setTextoBusca] = useState('');
   const [status, setStatus] = useState<(typeof statusVisiveis)[number]>('todas');
   const [filtros, setFiltros] = useState(filtrosVazios);
   const [pagina, setPagina] = useState(0);
   const query = useQuery({
-    queryKey: ['oficinas-visitas', usuario, filial, status, filtros, pagina],
+    queryKey: ['oficinas-visitas', onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina],
     retry: false,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ ...filial, status, limit: String(porPagina), offset: String(pagina * porPagina) });
+      const params = new URLSearchParams({ ...filial, limit: String(porPagina), offset: String(pagina * porPagina) });
+      if (!onSelecionar) params.set('status', status);
       for (const [key, value] of Object.entries(filtros)) if (value) params.set(key, value);
       return carregar(params, signal);
     },
@@ -57,7 +61,19 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: P
     const form = new FormData(event.currentTarget);
     const valor = (campo: string) => String(form.get(campo) ?? '').trim();
     setPagina(0);
-    setFiltros({ busca: valor('busca'), uf: valor('uf'), cidade: valor('cidade') });
+    setFiltros({ busca: textoBusca.trim(), uf: valor('uf'), cidade: valor('cidade') });
+  }
+
+  function buscar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPagina(0);
+    setFiltros((atual) => ({ ...atual, busca: textoBusca.trim() }));
+  }
+
+  function limpar() {
+    setPagina(0);
+    setFiltros(filtrosVazios);
+    setTextoBusca('');
   }
 
   return (
@@ -82,8 +98,8 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: P
         )}
         {catalogo && (
           <CollapsibleContent asChild forceMount>
-            <form aria-label="Filtros de oficinas" onSubmit={aplicar} onReset={() => { setFiltros(filtrosVazios); setPagina(0); }}
-              className="grid max-h-[45dvh] shrink-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-2 overflow-y-auto border-b bg-card px-3 py-2 data-[state=closed]:hidden sm:px-4 md:grid-cols-[5rem_minmax(0,11rem)_minmax(0,24rem)_auto] md:items-end md:justify-end">
+            <form aria-label="Filtros de oficinas" onSubmit={aplicar} onReset={limpar}
+              className="grid max-h-[45dvh] shrink-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-2 overflow-y-auto border-b bg-card px-3 py-2 data-[state=closed]:hidden sm:grid-cols-[5rem_minmax(0,11rem)_auto] sm:items-end sm:justify-end sm:px-4">
               <div className="space-y-1">
                 <Label htmlFor="oficina-uf">UF</Label>
                 <select id="oficina-uf" name="uf" className="h-8 w-full rounded-sm border bg-background px-2 text-sm">
@@ -96,11 +112,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: P
                   <option value={catalogo.cidade}>{catalogo.cidade}</option>
                 </select>
               </div>
-              <div className="col-span-2 space-y-1 md:col-span-1">
-                <Label htmlFor="oficina-busca">Nome ou CNPJ</Label>
-                <Input id="oficina-busca" type="search" name="busca" maxLength={200} className="h-8" />
-              </div>
-              <div className="col-span-2 flex justify-end gap-2 md:col-span-1">
+              <div className="col-span-2 flex justify-end gap-2 sm:col-span-1">
                 <Button type="reset" variant="ghost" size="sm" className="h-8">Limpar</Button>
                 <Button type="submit" size="sm" className="h-8">Aplicar</Button>
               </div>
@@ -108,16 +120,26 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: P
           </CollapsibleContent>
         )}
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:px-4">
-          <div role="group" aria-label="Situação da visita"
-            className="inline-grid min-w-0 max-w-full grid-cols-[auto_repeat(2,minmax(0,1fr))] gap-0.5 rounded-md border bg-muted/60 p-0.5">
-            {statusVisiveis.map((opcao) => (
-              <Button key={opcao} type="button" size="sm" variant="ghost" aria-pressed={status === opcao}
-                className="h-auto min-h-8 whitespace-normal rounded-sm border border-transparent px-2 py-1 text-xs leading-tight text-muted-foreground hover:bg-background/70 hover:text-foreground focus-visible:z-10 focus-visible:ring-offset-0 aria-pressed:border-primary/25 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm sm:min-h-7 sm:px-2.5"
-                onClick={() => { setStatus(opcao); setPagina(0); }}>
-                {filtrosStatus[opcao]}
-              </Button>
-            ))}
-          </div>
+          <form aria-label="Pesquisar oficinas" onSubmit={buscar} className="flex w-full min-w-0 items-center gap-1.5 sm:w-80">
+            <Label htmlFor="oficina-busca" className="sr-only">Nome ou CNPJ</Label>
+            <Input id="oficina-busca" type="search" name="busca" maxLength={200} className="h-8 min-w-0 text-base md:text-sm"
+              placeholder="Nome, razão social ou CNPJ" value={textoBusca} onChange={(event) => setTextoBusca(event.target.value)} />
+            <Button type="submit" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs [&_svg]:size-3.5">
+              <Search aria-hidden="true" />Buscar
+            </Button>
+          </form>
+          {!onSelecionar && (
+            <div role="group" aria-label="Situação da visita"
+              className="inline-grid min-w-0 max-w-full grid-cols-[auto_repeat(2,minmax(0,1fr))] gap-0.5 rounded-md border bg-muted/60 p-0.5">
+              {statusVisiveis.map((opcao) => (
+                <Button key={opcao} type="button" size="sm" variant="ghost" aria-pressed={status === opcao}
+                  className="h-auto min-h-8 whitespace-normal rounded-sm border border-transparent px-2 py-1 text-xs leading-tight text-muted-foreground hover:bg-background/70 hover:text-foreground focus-visible:z-10 focus-visible:ring-offset-0 aria-pressed:border-primary/25 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm sm:min-h-7 sm:px-2.5"
+                  onClick={() => { setStatus(opcao); setPagina(0); }}>
+                  {filtrosStatus[opcao]}
+                </Button>
+              ))}
+            </div>
+          )}
           {catalogo && (
             <span className="text-xs text-muted-foreground sm:ml-auto">
               {catalogo.cidade} · {catalogo.uf} · <a className="underline-offset-2 hover:underline focus:underline"
@@ -131,40 +153,62 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer }: P
           {!carregando && query.isSuccess && (total === 0 ? (
             <p className="rounded-sm border bg-card p-3 text-sm text-muted-foreground">Nenhuma oficina encontrada com os filtros selecionados.</p>
           ) : (
-            <table className="w-full min-w-[39rem] text-sm">
-              <caption className="sr-only">Oficinas e histórico da filial</caption>
+            <table className={cn('w-full text-sm', !onSelecionar && 'min-w-[39rem]')}>
+              <caption className="sr-only">{onSelecionar ? 'Oficinas para preencher o relatório' : 'Oficinas e histórico da filial'}</caption>
               <thead className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-3 py-2 text-left font-medium">Oficina</th>
-                  {['CNPJ', 'Bairro', 'Situação', 'Última visita'].map((label) => (
-                    <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 text-center font-medium">{label}</th>
+                  {(onSelecionar ? ['CNPJ', 'Bairro'] : ['CNPJ', 'Bairro', 'Situação', 'Última visita']).map((label) => (
+                    <th key={label} scope="col" className={cn('whitespace-nowrap px-3 py-2 text-center font-medium',
+                      onSelecionar && label === 'Bairro' && 'hidden sm:table-cell')}>{label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {query.data.oficinas.map((oficina) => (
                   <tr key={oficina.id} className="border-b hover:bg-muted/40">
-                    <td className="px-3 py-2 text-left">
-                      <div className="font-medium">{oficina.nome}</div>
-                      {oficina.origem === 'historico' && <span className="text-xs text-muted-foreground">Só no histórico</span>}
+                    <td className="break-words px-3 py-2 text-left">
+                      {onSelecionar ? (
+                        <button type="button" aria-label={`Preencher relatório para ${oficina.nome}`}
+                          className="rounded-sm text-left font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => onSelecionar({
+                            nome_cliente: oficina.nome_cadastrado || oficina.nome,
+                            cnpj: formatCnpjDisplay(oficina.cnpj),
+                            cidade: `${query.data.catalogo.cidade} - ${query.data.catalogo.uf}`,
+                          })}>
+                          {oficina.nome}<ArrowRight aria-hidden="true" className="ml-1 inline-block size-3.5" />
+                        </button>
+                      ) : <div className="font-medium">{oficina.nome}</div>}
+                      {oficina.origem === 'historico' && <span className="block text-xs text-muted-foreground">
+                        {onSelecionar ? 'Nos meus relatórios' : 'Só no histórico'}
+                      </span>}
                       {oficina.razao_social && oficina.razao_social !== oficina.nome && (
-                        <span className="text-xs text-muted-foreground">{oficina.razao_social}</span>
+                        <span className="block text-xs text-muted-foreground">{oficina.razao_social}</span>
+                      )}
+                      {oficina.nome_cadastrado && oficina.nome_cadastrado !== oficina.razao_social && (
+                        <span className="block text-xs text-muted-foreground">No relatório · {oficina.nome_cadastrado}</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-center tabular-nums">{formatCnpjDisplay(oficina.cnpj) || '—'}</td>
-                    <td className="px-3 py-2 text-center">{oficina.bairro || '—'}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-center">
-                      <Badge variant={oficina.status === 'sem_visita' ? 'secondary' : 'outline'}
-                        title={oficina.status === 'a_conferir' ? 'Possível vínculo com um relatório sem CNPJ confirmado' : undefined}
-                        className={oficina.status === 'visitada'
-                          ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-                          : oficina.status === 'a_conferir' ? 'border-amber-500/40 text-amber-700 dark:text-amber-400' : undefined}>
-                        {statusLabels[oficina.status]}
-                      </Badge>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-center tabular-nums">
-                      {oficina.ultima_visita ? oficina.ultima_visita.split('-').reverse().join('/') : '—'}
-                    </td>
+                    <td className={cn('px-3 py-2 text-center', onSelecionar && 'hidden sm:table-cell')}>{oficina.bairro || '—'}</td>
+                    {!onSelecionar && (
+                      <>
+                        <td className="whitespace-nowrap px-3 py-2 text-center">
+                          {oficina.status ? (
+                            <Badge variant={oficina.status === 'sem_visita' ? 'secondary' : 'outline'}
+                              title={oficina.status === 'a_conferir' ? 'Possível vínculo com um relatório sem CNPJ confirmado' : undefined}
+                              className={oficina.status === 'visitada'
+                                ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
+                                : oficina.status === 'a_conferir' ? 'border-amber-500/40 text-amber-700 dark:text-amber-400' : undefined}>
+                              {statusLabels[oficina.status]}
+                            </Badge>
+                          ) : '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-center tabular-nums">
+                          {oficina.ultima_visita ? oficina.ultima_visita.split('-').reverse().join('/') : '—'}
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
