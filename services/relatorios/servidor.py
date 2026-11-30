@@ -56,7 +56,8 @@ class CacheEstoque:
                     raise RelatorioVencido('Consulta de estoque ocupada')
                 resultado = calcular()
                 with self._lock:
-                    self._resultados[chave] = (monotonic() + (60 if chave[1:] == (3, '', '', '') else 10), resultado)
+                    sem_filtro = not any(chave[2:])
+                    self._resultados[chave] = (monotonic() + (60 if sem_filtro else 10), resultado)
                     self._resultados.move_to_end(chave)
                     while len(self._resultados) > 64:
                         self._resultados.popitem(last=False)
@@ -278,7 +279,10 @@ def main():
             from estoque_painel import consultar_visao_geral
 
             def preparar_abertura(base):
-                cache_estoque.obter((base, 3, '', '', ''), lambda: consultar_visao_geral(base, 3), renovar=True)
+                periodos = (3, 6, 12) if str(base.empresa) == '10041' else (3,)
+                for meses in periodos:
+                    cache_estoque.obter((base, meses, '', '', ''),
+                        lambda meses=meses: consultar_visao_geral(base, meses), renovar=True)
 
             estoque = dict.fromkeys(FILIAIS)
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,
