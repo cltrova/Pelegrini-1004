@@ -170,6 +170,7 @@ export default defineConfig(async ({ command, mode }) => {
       ...(process.env.PELEGRINI_RELATORIOS_TARGET && {
         '/api/comercial/preparado/': process.env.PELEGRINI_RELATORIOS_TARGET,
       }),
+      ...(process.env.GEOGRAFIA_API_TARGET && { '/api/geografia/': process.env.GEOGRAFIA_API_TARGET }),
       ...(process.env.VISITAS_API_TARGET && {
         '/operacional/visitas/': process.env.VISITAS_API_TARGET,
       }),

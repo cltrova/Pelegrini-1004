@@ -131,9 +131,9 @@ function TechnicalBackdrop({ focusedBranch }: { focusedBranch: HomeBranch | null
 export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperienceProps) {
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
-  const { isAuthenticated, user, logout, isVendedor, canAccessSettings, codEmpresa: codEmpresaUsuario, profile } = useAuth();
-  const { hasModulo, isMaster } = useEmpresaConfig();
-  const { permissions, hasUserModuleAccess } = useUserModulePermissions();
+  const { isAuthenticated, user, logout, isVendedor, isGerencial, canAccessSettings, codEmpresa: codEmpresaUsuario, profile } = useAuth();
+  const { hasModulo, isMaster, isLoading: empresaLoading } = useEmpresaConfig();
+  const { permissions, hasUserModuleAccess, isLoading: permissionsLoading } = useUserModulePermissions();
   const { filialAtiva, setFilialAtivaForEmpresa } = useFilialSelecionada();
   const { setEmpresaSelecionada } = useEmpresaSelecionada();
   const [selectedBranch, setSelectedBranch] = useState<HomeBranch | null>(() => (
@@ -162,9 +162,13 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
       );
     });
 
+  const sellerGeographyOnly = hasModulo('comercial') && hasUserModuleAccess('comercial')
+    && !(hasModulo('whatsapp') && hasUserModuleAccess('whatsapp'));
   useEffect(() => {
-    if (isAuthenticated && isVendedor) navigate('/whatsapp');
-  }, [isAuthenticated, isVendedor, navigate]);
+    if (isAuthenticated && isVendedor && !isMaster && !isGerencial && !empresaLoading && !permissionsLoading) {
+      navigate(sellerGeographyOnly ? '/meus-clientes/geografia' : '/whatsapp', { replace: true });
+    }
+  }, [empresaLoading, isAuthenticated, isGerencial, isMaster, isVendedor, navigate, permissionsLoading, sellerGeographyOnly]);
 
   useEffect(() => {
     if (!selectedBranch) return undefined;

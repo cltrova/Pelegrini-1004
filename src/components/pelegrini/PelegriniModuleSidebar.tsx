@@ -1,7 +1,7 @@
 import { useLocation, useNavigate, NavLink } from 'react-router-dom';
 import { ChevronLeft, House, Menu, Moon, Sun, X } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type * as React from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { PelegriniTheme } from '@/config/pelegriniTheme';
@@ -17,6 +17,7 @@ export interface PelegriniSidebarItem {
   icon: React.ComponentType<{ className?: string }>;
   disabled?: boolean;
   badge?: string;
+  sectionLabel?: string;
 }
 
 export interface PelegriniModuleSidebarProps {
@@ -204,12 +205,12 @@ export function PelegriniModuleSidebar({
 
         <nav aria-label="Navegação do módulo" className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-3 scrollbar-thin">
           {items.map((item) => (
-            <SidebarLink
-              key={item.label}
-              item={item}
-              active={location.pathname === item.path}
-              onNavigate={finishNavigation}
-            />
+            <Fragment key={item.label}>
+              {item.sectionLabel && (
+                <p className="sidebar-section-label sidebar-label pt-2">{item.sectionLabel}</p>
+              )}
+              <SidebarLink item={item} active={location.pathname === item.path} onNavigate={finishNavigation} />
+            </Fragment>
           ))}
 
           {futureItems.length > 0 && (

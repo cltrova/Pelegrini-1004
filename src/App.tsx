@@ -13,6 +13,7 @@ import { ComercialLayout } from "@/components/layout/ComercialLayout";
 import { WhatsappLayout } from "@/components/layout/WhatsappLayout";
 import { OperacionalLayout } from "@/components/layout/OperacionalLayout";
 import { EcommerceLayout } from "@/components/layout/EcommerceLayout";
+import { GeografiaVendedorLayout } from "@/components/layout/GeografiaVendedorLayout";
 import { AppErrorBoundary } from "@/components/common/AppErrorBoundary";
 import { AppInstallBranding } from "@/components/common/AppInstallBranding";
 import { LoadingState } from "@/components/common/LoadingState";
@@ -34,6 +35,8 @@ const SaldoAVencerPage = lazy(() => import('./pages/financeiro/SaldoAVencerPage'
 // ComercialDashboardPage removido do roteamento: layout antigo (MetasVendedoresPage) restaurado para todas as empresas.
 const MetasVendedoresPage = lazy(() => import('./pages/comercial/MetasVendedoresPage'));
 const ClientesAnalysePage = lazy(() => import('./pages/comercial/ClientesAnalysePage'));
+const GeografiaGerencialPage = lazy(() => import('./pages/comercial/GeografiaGerencialPage'));
+const GeografiaVendedorPage = lazy(() => import('./pages/comercial/GeografiaVendedorPage'));
 const ProdutosPage = lazy(() => import('./pages/comercial/ProdutosPage'));
 const ComissaoPage = lazy(() => import('./pages/comercial/ComissaoPage'));
 const CotacoesAbertasPage = lazy(() => import('./pages/comercial/CotacoesAbertasPage'));
@@ -227,6 +230,17 @@ const App = () => (
 
               <Route path="/mobile" element={<Navigate to="/comercial/dashboard" replace />} />
 
+              <Route path="/meus-clientes" element={
+                <RequireRole allowedRoles={['vendedor']}>
+                  <RequireModule moduleKey="comercial">
+                    <RequirePelegrini redirectTo="/whatsapp"><GeografiaVendedorLayout /></RequirePelegrini>
+                  </RequireModule>
+                </RequireRole>
+              }>
+                <Route index element={<Navigate to="/meus-clientes/geografia" replace />} />
+                <Route path="geografia" element={<AppErrorBoundary label="Geografia" resetKey="seller-geography"><GeografiaVendedorPage /></AppErrorBoundary>} />
+              </Route>
+
               {/* E-Commerce - exclusivo da filial Casa do Chevrolet */}
               <Route path="/ecommerce" element={
                 <RequireEcommerceBranch>
@@ -293,6 +307,13 @@ const App = () => (
                 } />
                 <Route path="metas-diarias" element={<Navigate to="/comercial/dashboard" replace />} />
                 <Route path="clientes" element={<ClientesAnalysePage />} />
+                <Route path="vendas-e-resultados/geografia" element={
+                  <RequireRole allowedRoles={['master', 'gerencial']}>
+                    <RequirePelegrini redirectTo="/comercial/dashboard">
+                      <AppErrorBoundary label="Inteligência geográfica" resetKey="management-geography"><GeografiaGerencialPage /></AppErrorBoundary>
+                    </RequirePelegrini>
+                  </RequireRole>
+                } />
                 <Route path="produtos" element={<ProdutosPage />} />
                 <Route path="marcas" element={<Navigate to="/comercial/produtos" replace />} />
                 <Route path="queda-clientes" element={<Navigate to="/comercial/clientes" replace />} />

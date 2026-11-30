@@ -9,11 +9,15 @@ import {
   X,
   Zap,
   Bot,
+  MapPinned,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { resolvePelegriniTheme } from '@/config/pelegriniTheme';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { useUserModulePermissions } from '@/hooks/useUserModulePermissions';
+import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import {
   Collapsible,
   CollapsibleContent,
@@ -38,6 +42,10 @@ export function WhatsappHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { codEmpresaAtiva } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
+  const { isVendedor, isMaster, isGerencial } = useAuth();
+  const { canAccessComercial } = useUserModulePermissions();
+  const { hasModulo } = useEmpresaConfig();
+  const showGeography = isVendedor && !isMaster && !isGerencial && canAccessComercial && hasModulo('comercial');
   const theme = resolvePelegriniTheme(filialAtiva || codEmpresaAtiva);
   const headerRef = useRef<HTMLDivElement>(null);
 
@@ -134,6 +142,12 @@ export function WhatsappHeader() {
                   </NavLink>
                 );
               })}
+              {showGeography && (
+                <NavLink to="/meus-clientes/geografia" className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent">
+                  <MapPinned aria-hidden="true" className="h-4 w-4" />
+                  <span>Meus clientes · Geografia</span>
+                </NavLink>
+              )}
 
               {/* Separator */}
               <div className="h-6 w-px bg-sidebar-border mx-2 hidden sm:block" />
