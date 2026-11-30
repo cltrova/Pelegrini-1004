@@ -36,7 +36,8 @@ class Produtos:
         self._escrita = Lock()
         diretorio.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._db = duckdb.connect(str(diretorio / f'produtos-{empresa}.duckdb'), config={
-            'threads': 1, 'memory_limit': '384MB', 'max_temp_directory_size': '4GB',
+            'threads': 1, 'memory_limit': '576MB' if empresa == '10041' else '384MB',
+            'max_temp_directory_size': '4GB',
         })
         self._db.execute('''
             CREATE TABLE IF NOT EXISTS produtos (
