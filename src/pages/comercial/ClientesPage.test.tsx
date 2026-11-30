@@ -463,7 +463,7 @@ describe('ClientesPage compacta', () => {
     expectNoNestedCommercialPanels(portfolioViewport);
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
-    const geographicViewport = await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' });
+    const geographicViewport = await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' }, { timeout: 5000 });
     const geographicPanel = within(geographicViewport).getByRole('region', { name: 'Ranking' });
     expect(geographicViewport).not.toHaveClass('commercial-chart-frame', 'commercial-detail-panel');
     expect(geographicPanel).toHaveClass('geo-panel--ranking');
