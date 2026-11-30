@@ -50,6 +50,7 @@ export interface GeoSummary {
   locations: GeoItem[];
   mapCoverage: { all: boolean; keys: string[] };
   neverBilled: Array<GeoItem & { uf: string; ibge: string }>;
+  neverBilledVerified?: boolean;
   opportunities: {
     semCompra: number | null;
     inativos90: number | null;

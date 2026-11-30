@@ -326,7 +326,7 @@ export default function ClientesPage() {
     />
   );
   const renderCommercialGeography = (onRetryGeografia?: () => void) => (
-    <ClientesGeografiaComercial key={dataScopeKey} estados={hasResolvedData ? distribuicaoPorUF : []}
+    <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
       periodo={appliedFilters.periodo} filtros={filtrosComerciais}
       carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
       onRetryComercial={retryClientes} onRetryGeografia={onRetryGeografia} />

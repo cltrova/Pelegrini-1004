@@ -165,6 +165,7 @@ class CoverageAndOpportunitiesTest(unittest.TestCase):
         ], cidades=[BH["ibge"], RIO["ibge"]])
         geo = analysis(data)
         self.assertEqual(geo.summary()["coverage"], "partial")
+        self.assertTrue(geo.summary()["neverBilledVerified"])
         self.assertEqual(geo.summary()["mapCoverage"], {"all": False, "keys": [BH["ibge"], RIO["ibge"]]})
         self.assertEqual([row["key"] for row in geo.summary()["neverBilled"]], [BH["ibge"], RIO["ibge"]])
         self.assertEqual([row["key"] for row in analysis(data, start=None).summary()["neverBilled"]], [RIO["ibge"]])
@@ -176,7 +177,9 @@ class CoverageAndOpportunitiesTest(unittest.TestCase):
         for flags in ({"completa": False}, {"cidades": []}, {"fim": "2024-03-22"}):
             with self.subTest(flags=flags):
                 without_proof = {**data, "cobertura": {**data["cobertura"], **flags}}
-                self.assertEqual(analysis(without_proof).summary()["neverBilled"], [])
+                result = analysis(without_proof).summary()
+                self.assertFalse(result["neverBilledVerified"])
+                self.assertEqual(result["neverBilled"], [])
         data["cobertura"]["historico_completo"] = False
         self.assertEqual(analysis(data, start=None).summary()["neverBilled"], [])
         self.assertEqual([row["key"] for row in analysis(data).summary()["neverBilled"]], [BH["ibge"], RIO["ibge"]])
