@@ -65,7 +65,8 @@ export default function ProdutosPage() {
   const isLayoutPremium = String(codEmpresaAtiva ?? '') === '1004';
   const empresaAtual = String(codEmpresaAtiva ?? '');
   const usarPreparado = import.meta.env.VITE_PRODUTOS_PREPARADOS === 'true'
-    && ['1004', '10041'].includes(empresaAtual);
+    && ['1004', '10041'].includes(empresaAtual)
+    && (import.meta.env.VITE_PRODUTOS_PREPARADOS_CCH !== 'false' || (empresaAtual === '1004' && filialAtiva === 'transmissao'));
   const empresaPreparada = usarPreparado
     ? empresaAtual === '10041' || filialAtiva === 'chevrolet' ? '10041'
       : filialAtiva === 'transmissao' ? '1004' : undefined

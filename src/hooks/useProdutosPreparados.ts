@@ -102,6 +102,7 @@ function consultaVisao(usuario: string | undefined, consulta: string) {
 
 export function anteciparProdutosPreparados(client: QueryClient, usuario: string, filial: string | null) {
   if (filial !== 'transmissao' && filial !== 'chevrolet') return;
+  if (filial === 'chevrolet' && import.meta.env.VITE_PRODUTOS_PREPARADOS_CCH === 'false') return;
   const empresa = filial === 'transmissao' ? '1004' : '10041';
   void client.prefetchQuery(consultaVisao(usuario, paramsDaConsulta(empresa, getDefaultFilters()).toString()));
 }

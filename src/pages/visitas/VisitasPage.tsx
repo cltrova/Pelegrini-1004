@@ -173,7 +173,8 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   const ativos = Object.values(filtros).filter(Boolean).length;
   const query = useQuery({
     queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
-    placeholderData: keepPreviousData,
+    placeholderData: gerencial ? undefined : keepPreviousData,
+    gcTime: gerencial ? 0 : undefined,
     retry: false,
     refetchOnWindowFocus: gerencial,
     queryFn: async ({ signal }) => {
@@ -275,7 +276,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
         <ComercialDataViewport ariaLabel="Resultados dos relatórios de visitas" className="space-y-2 px-3 py-3 sm:px-4">
           {query.isPending && <LoadingState message="Carregando relatórios" variant="content" className="min-h-full" />}
           {query.isError && (
-            <ErrorState title="Não foi possível carregar os relatórios." message="Tente atualizar a consulta." onRetry={() => void query.refetch()} />
+            <ErrorState title="Não foi possível carregar os relatórios." message={query.error.message} onRetry={() => void query.refetch()} />
           )}
           {query.isSuccess && query.data.total === 0 && (
             <EmptyState title="Nenhum relatório encontrado." message={ativos ? 'Limpe os filtros para ver todos os relatórios.' : 'Os relatórios de visitas aparecem aqui após o envio.'} className="w-full" />
@@ -341,7 +342,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   );
 }
 
-function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, acoes }: {
+export function AreaVisitas({ usuario, filial, gerencial, carregar, carregarOficinas, acoes }: {
   usuario: string;
   filial: FilialVisitas;
   gerencial: boolean;

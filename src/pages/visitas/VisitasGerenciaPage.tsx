@@ -1,43 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router-dom';
 import { LoadingState } from '@/components/common/LoadingState';
-import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
-import VisitasPage from './VisitasPage';
-import { consultarSessaoVisitas, listarOficinas, listarVisitas } from './visitasApi';
+import { AreaVisitas } from './VisitasPage';
+import { listarOficinas, listarVisitas } from './visitasApi';
 import { tokenPortal } from './portalSession';
 
 export default function VisitasGerenciaPage() {
   const { user } = useAuth();
   const { filialAtiva } = useFilialSelecionada();
   const filialComVisitas = filialAtiva === 'chevrolet' || filialAtiva === 'transmissao';
-  const session = useQuery({
-    queryKey: ['sessao-visitas-gerencia', user?.id],
-    enabled: !!user?.id && filialComVisitas,
-    staleTime: 0,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const result = await consultarSessaoVisitas(await tokenPortal(user?.id), signal);
-      if (result?.id !== user?.id || result?.perfil !== 'gerencial') {
-        throw new Error('Sua sessão do Comercial não está disponível. Entre novamente pelo portal.');
-      }
-      return result;
-    },
-  });
-
   if (!filialComVisitas) return <Navigate to="/comercial/dashboard" replace />;
-  if (session.isPending) {
-    return <LoadingState message="Carregando relatórios de visitas" variant="content" className="flex-1" />;
-  }
-  if (session.isError) return (
-    <div className="space-y-3 p-4">
-      <p role="alert" className="text-sm text-muted-foreground">{session.error.message}</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => void session.refetch()}>Tentar novamente</Button>
-    </div>
-  );
+  if (!user) return <LoadingState message="Carregando sessão" />;
 
-  return <VisitasPage key={session.data.id} sessao={session.data} filialAtiva={filialAtiva}
-    carregarOficinas={async (params, signal) => listarOficinas(params, signal, await tokenPortal(user?.id))}
-    carregar={async (params, signal) => listarVisitas(params, signal, await tokenPortal(user?.id))} />;
+  const filial = { cod_empresa_bi: filialAtiva === 'chevrolet' ? '10041' : '1004', filial_id: filialAtiva };
+  return (
+    <section aria-label="Conteúdo dos relatórios de visitas" className="flex h-[calc(100dvh-5rem)] min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background md:h-auto md:flex-1">
+      <AreaVisitas key={`${user.id}:${filialAtiva}`} usuario={user.id} filial={filial} gerencial
+        carregarOficinas={async (params, signal) => listarOficinas(params, signal, await tokenPortal(user.id))}
+        carregar={async (params, signal) => listarVisitas(params, signal, await tokenPortal(user.id))} />
+    </section>
+  );
 }

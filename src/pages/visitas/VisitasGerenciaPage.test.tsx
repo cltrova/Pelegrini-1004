@@ -41,12 +41,12 @@ it('consulta a Chevrolet em largura integral, com os filtros no topo e sem cabe�
   expect(screen.queryByRole('button', { name: 'Entrar no sistema' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Sair', exact: true })).not.toBeInTheDocument();
   const calls = fetcher.mock.calls;
-  expect(calls).toHaveLength(2);
+  expect(calls).toHaveLength(1);
   for (const [, init] of calls) {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-do-portal');
     expect(init.credentials).toBe('omit');
   }
-  const params = new URL(calls[1][0], 'http://localhost').searchParams;
+  const params = new URL(calls[0][0], 'http://localhost').searchParams;
   expect([params.get('escopo'), params.get('cod_empresa_bi'), params.get('filial_id')]).toEqual(['gerencia', '10041', 'chevrolet']);
 });
 
@@ -61,7 +61,7 @@ it('consulta a Transmissão quando é a filial ativa e autorizada', async () => 
   render(<QueryClientProvider client={new QueryClient()}><VisitasGerenciaPage /></QueryClientProvider>);
 
   expect(await screen.findByText('Nenhum relatório encontrado.')).toBeVisible();
-  const params = new URL(fetcher.mock.calls[1][0], 'http://localhost').searchParams;
+  const params = new URL(fetcher.mock.calls[0][0], 'http://localhost').searchParams;
   expect([params.get('escopo'), params.get('cod_empresa_bi'), params.get('filial_id')]).toEqual(['gerencia', '1004', 'transmissao']);
 });
 
@@ -135,4 +135,11 @@ it('busca oficinas na filial ativa, separa os status e aplica os filtros de loca
 
   fireEvent.mouseDown(within(barraDeAbas).getByRole('tab', { name: 'Relatórios' }), { button: 0, ctrlKey: false });
   expect(screen.queryByRole('button', { name: 'Atualizar oficinas' })).not.toBeInTheDocument();
+});
+
+it('mostra o bloqueio gerencial devolvido pela listagem protegida', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 403 })));
+  render(<QueryClientProvider client={new QueryClient()}><VisitasGerenciaPage /></QueryClientProvider>);
+  expect(await screen.findByText('Seu perfil não tem acesso à empresa ou à filial selecionada.')).toBeVisible();
+  expect(screen.queryByText('Nenhum relatório encontrado.')).toBeNull();
 });
