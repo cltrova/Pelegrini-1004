@@ -117,6 +117,7 @@ export default function ClientesPage() {
     }, { replace: true });
   }
 
+  const [filterContainer, setFilterContainer] = useState<HTMLDivElement | null>(null);
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType>(filtrosIniciais);
   const [appliedFilters, setAppliedFilters] = useState<ComercialFiltersType>(filtrosIniciais);
 
@@ -325,11 +326,11 @@ export default function ClientesPage() {
       hideActiveCount={isGeographicTab}
     />
   );
-  const renderCommercialGeography = (onRetryGeografia?: () => void) => (
+  const renderCommercialGeography = () => (
     <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
-      periodo={appliedFilters.periodo} filtros={filtrosComerciais}
+      periodo={appliedFilters.periodo} filtros={filtrosComerciais} filterContainer={filterContainer} filters={appliedFilters}
       carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
-      onRetryComercial={retryClientes} onRetryGeografia={onRetryGeografia} />
+      onRetryComercial={retryClientes} />
   );
 
   return (
@@ -353,13 +354,14 @@ export default function ClientesPage() {
             />
           </>
         )}
-        <div data-testid="clientes-navigation" className="flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="h-9 w-fit max-w-full shrink-0 justify-start overflow-x-auto">
+        <div data-testid="clientes-navigation" className="clientes-tabs-toolbar flex min-w-0 shrink-0 items-center gap-2">
+          <TabsList className="clientes-tabs-strip grid h-9 min-w-0 flex-1 grid-cols-4">
             <TabsTrigger value="ranking">Ranking</TabsTrigger>
             <TabsTrigger value="evolucao">Evolução</TabsTrigger>
             <TabsTrigger value="insights">Carteira</TabsTrigger>
             <TabsTrigger value="geografica">Geográfica</TabsTrigger>
           </TabsList>
+          {isGeographicTab && <div ref={setFilterContainer} className="flex size-9 shrink-0 items-center justify-end" data-testid="geografia-filtros-slot" />}
           {!isGeographicTab && showCommercialData && hasClientData && <div className="flex min-w-0 items-center justify-end gap-2">
             {error && (
               <span role="status" aria-label="Falha ao atualizar clientes" className="flex min-w-0 items-center gap-1 text-xs text-warning">
@@ -686,7 +688,7 @@ export default function ClientesPage() {
                 {isLoadingEmpresa ? (
                   <LoadingState message="Carregando a filial" variant="content" className="grow" />
                 ) : canViewDetailedGeography ? (
-                  <GeografiaGerencialPage unavailable={renderCommercialGeography} />
+                  <GeografiaGerencialPage unavailable={renderCommercialGeography} filterContainer={filterContainer} />
                 ) : renderCommercialGeography()}
               </Suspense>
             </AppErrorBoundary>

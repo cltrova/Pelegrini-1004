@@ -3,7 +3,7 @@ import { normalizeState } from './geoMapData';
 import { normalizedGeoText, type GeoItem, type GeoLevel } from './geografiaApi';
 
 export type ClienteGeoComercial = Pick<ClientePerformance,
-  'codigo' | 'razao' | 'fantasia' | 'cidade' | 'uf' | 'faturamentoLiquido' | 'totalPedidos'>;
+  'codigo' | 'razao' | 'fantasia' | 'cidade' | 'uf' | 'faturamentoLiquido' | 'totalPedidos' | 'ultimaCompra'>;
 export type MunicipioGeo = Readonly<{ ibge: string; cidade: string; uf: string }>;
 export type MetricaGeoComercial = 'venda' | 'compradores';
 export type SelecaoGeoComercial = Partial<Record<GeoLevel, GeoItem[]>>;

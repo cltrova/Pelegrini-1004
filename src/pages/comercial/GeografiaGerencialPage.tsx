@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Evolution, Opportunities } from '@/components/comercial/geografia/GeoInsights';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, ExternalLink, Info, List, MapPinned, X,
+  ChartNoAxesCombined, ExternalLink, Info, List, X,
 } from 'lucide-react';
-import {
-  Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis,
-} from 'recharts';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ClienteDetalheDrilldown } from '@/components/comercial/ClienteDetalheDrilldown';
@@ -16,7 +15,7 @@ import { GeoRecords } from '@/components/comercial/geografia/GeoRecords';
 import {
   defaultGeoFilters, geoCountryLabel, geoDimensions, geoLevelDimension, geoLevelLabels, geoManagerApi, geoMetricLabels,
   geoPeriod, geoValue, GeoSourceUnavailableError, type GeoCompany, type GeoDimension, type GeoFilters,
-  type GeoItem, type GeoKind, type GeoLevel, type GeoRecord, type GeoSeries, type GeoSummary, type Opportunity,
+  type GeoItem, type GeoKind, type GeoLevel, type GeoRecord, type GeoSummary, type Opportunity,
 } from '@/components/comercial/geografia/geografiaApi';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -34,26 +33,6 @@ const dimensionLabels: Record<GeoDimension, string> = {
   countries: 'País', regions: 'Região', states: 'UF', cities: 'Cidade',
   clients: 'Cliente', salespeople: 'Vendedor da venda', owners: 'Responsável pela carteira',
 };
-const opportunityLabels: Record<Opportunity, string> = {
-  semCompra: 'Não comprou no período', inativos90: 'Inativos · >90 dias', inativos180: 'Inativos · >180 dias',
-};
-const pct = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-const axis = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-
-function Panel({ title, actions, children, name }: {
-  title: string; actions?: ReactNode; children: ReactNode; name: string;
-}) {
-  return (
-    <section className={cn('geo-panel', `geo-panel--${name}`)} aria-labelledby={`geo-${name}-title`}>
-      <header className="geo-panel-heading">
-        <h2 id={`geo-${name}-title`}>{title}</h2>
-        {actions && <div className="geo-panel-actions">{actions}</div>}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 function Metric({ title, value, money = false, description }: {
   title: string; value?: number | null; money?: boolean; description: string;
 }) {
@@ -89,87 +68,6 @@ function MetricStrip({ summary, level }: { summary: GeoSummary; level: GeoLevel 
   );
 }
 
-function Evolution({ data, loading, failed }: { data?: GeoSeries; loading: boolean; failed: boolean }) {
-  return (
-    <Panel title="Evolução" name="evolucao" actions={data?.change != null && (
-      <span className={cn('geo-delta', data.change >= 0 ? 'geo-positive' : 'geo-negative')}>
-        {data.change >= 0 ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownRight size={14} aria-hidden="true" />}
-        {pct.format(data.change / 100)}
-      </span>
-    )}>
-      {loading ? <LoadingState variant="content" message="Carregando evolução geográfica" className="geo-chart-state" /> : failed ? (
-        <p role="alert" className="geo-inline-empty">A evolução do período está indisponível.</p>
-      ) : !data?.points.some(point => point.current != null || point.previous != null) ? (
-        <p className="geo-inline-empty">Sem movimentos com cobertura neste período.</p>
-      ) : (
-        <>
-          <div className="geo-series-legend">
-            <span><i />Período atual</span>
-            <span><i />Ano anterior</span>
-            {data.points.some(point => point.partial) && <span>* Período parcial</span>}
-          </div>
-          <div className="geo-chart-frame" aria-label="Comparação da venda líquida com o ano anterior">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={data.points.map(point => ({ ...point, tick: `${point.label}${point.partial ? '*' : ''}` }))}
-                margin={{ top: 5, right: 14, bottom: 2, left: 2 }}>
-                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="2 5" />
-                <XAxis dataKey="tick" tick={{ fontSize: 10 }} minTickGap={14} tickLine={false} axisLine={false} />
-                <YAxis tickFormatter={axis.format} tick={{ fontSize: 10 }} width={50} tickLine={false} axisLine={false} />
-                <ChartTooltip
-                  cursor={{ fill: 'hsl(var(--muted) / 0.45)', stroke: 'hsl(var(--border))' }}
-                  contentStyle={{ background: 'hsl(var(--popover))', borderColor: 'hsl(var(--border))', borderRadius: 7 }}
-                  itemStyle={{ color: 'hsl(var(--foreground))' }} labelStyle={{ color: 'hsl(var(--foreground))' }}
-                  formatter={(value) => typeof value === 'number' ? geoValue(value, true) : 'Sem cobertura'}
-                  filterNull={false}
-                />
-                {data.kind === 'bar' ? (
-                  <Bar dataKey="previous" name="Ano anterior" fill="hsl(var(--chart-2) / 0.17)" stroke="var(--geo-previous)" strokeDasharray="3 2" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                ) : (
-                  <Line dataKey="previous" name="Ano anterior" stroke="var(--geo-previous)" strokeDasharray="4 3" strokeWidth={2} dot={false} isAnimationActive={false} />
-                )}
-                {data.kind === 'bar' ? (
-                  <Bar dataKey="current" name="Período atual" fill="var(--geo-current)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                ) : (
-                  <Line dataKey="current" name="Período atual" stroke="var(--geo-current)" strokeWidth={2.4} dot={false} isAnimationActive={false} />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </>
-      )}
-    </Panel>
-  );
-}
-
-function Opportunities({ summary, onOpen, onDetails }: {
-  summary: GeoSummary; onOpen: (category?: Opportunity) => void; onDetails: (item: GeoItem) => void;
-}) {
-  const counts = summary.opportunities;
-  return (
-    <Panel title="Oportunidades" name="oportunidades"
-      actions={<Button onClick={() => onOpen()} variant="ghost" size="sm" className="h-7">Ver clientes <ArrowUpRight aria-hidden="true" /></Button>}>
-      <div className="geo-opportunity-metrics">
-        {(Object.keys(opportunityLabels) as Opportunity[]).map(key => (
-          <button type="button" onClick={() => onOpen(key)} key={key}>
-            <span>{opportunityLabels[key]}</span>
-            <strong>{geoValue(counts[key])}</strong>
-          </button>
-        ))}
-      </div>
-      <div className="geo-declines">
-        <h3>Localidades em queda</h3>
-        {counts.declines.length === 0 && <p className="text-muted-foreground">Nenhuma queda com base comparável.</p>}
-        {counts.declines.map(item => (
-          <button type="button" key={item.key} onClick={() => onDetails(item)}>
-            <span className="truncate">{item.label}</span>
-            <span className="geo-negative">{geoValue(item.delta ?? item.value, true)}{item.percent == null ? '' : ` · ${pct.format(item.percent / 100)}`}</span>
-          </button>
-        ))}
-      </div>
-    </Panel>
-  );
-}
-
 function AppliedFilters({ filters, labels, onChange }: {
   filters: GeoFilters; labels: ReadonlyMap<string, string>; onChange: (next: GeoFilters) => void;
 }) {
@@ -196,10 +94,11 @@ function AppliedFilters({ filters, labels, onChange }: {
 }
 
 interface GeografiaGerencialProps {
+  filterContainer?: HTMLDivElement | null;
   unavailable?: (retry: () => void) => ReactNode;
 }
 
-function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & { empresa: GeoCompany; userId?: string }) {
+function GeoManager({ empresa, userId, unavailable, filterContainer }: GeografiaGerencialProps & { empresa: GeoCompany; userId?: string }) {
   const [filters, setFilters] = useState(defaultGeoFilters);
   const [mode, setMode] = useState<'painel' | 'registros'>('painel');
   const [kind, setKind] = useState<GeoKind>('clientes');
@@ -285,14 +184,9 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   const openClient = canOpenClient ? setProfile : undefined;
   return (
     <section className="geo-page" aria-label="Inteligência geográfica">
-      <header className="geo-header">
-        <h1><MapPinned size={19} aria-hidden="true" />Inteligência geográfica</h1>
-        <div className="geo-header-actions">
-          <span className="geo-period">{geoPeriod(filters)}</span>
-          <GeoFiltersPopover empresa={empresa} userId={userId} value={filters} onApply={setFilters} />
-        </div>
-      </header>
+      {filterContainer && createPortal(<GeoFiltersPopover empresa={empresa} userId={userId} value={filters} onApply={setFilters} />, filterContainer)}
       <div className="geo-controls">
+        {!filterContainer && <GeoFiltersPopover empresa={empresa} userId={userId} value={filters} onApply={setFilters} />}
         <div className="geo-mode" role="group" aria-label="Visualização">
           <Button ref={tabButton} type="button" variant="outline" size="icon" aria-label="Painel" title="Painel"
             aria-pressed={mode === 'painel'} onClick={() => setMode('painel')}>
@@ -401,12 +295,12 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   );
 }
 
-export default function GeografiaGerencialPage({ unavailable }: GeografiaGerencialProps) {
+export default function GeografiaGerencialPage({ unavailable, filterContainer }: GeografiaGerencialProps) {
   const { empresa, codEmpresaAtiva, isLoading } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const { user } = useAuth();
   const codigo = String(resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva || '');
   if (isLoading) return <LoadingState message="Carregando a filial" variant="content" />;
   if (!isCliente1004(codigo)) return <ErrorState title="Filial indisponível para Geografia" message="Selecione uma filial do Pelegrini no Comercial." />;
-  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} unavailable={unavailable} />;
+  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} unavailable={unavailable} filterContainer={filterContainer} />;
 }

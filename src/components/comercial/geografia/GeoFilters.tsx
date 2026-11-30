@@ -296,9 +296,8 @@ export function GeoFiltersPopover(props: GeoFiltersProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="commercial-filter-control h-8 gap-1.5 text-xs">
+        <Button type="button" variant="outline" size="icon" aria-label="Filtros de geografia" title="Filtros" className="commercial-filter-control size-9 shrink-0">
           <Filter aria-hidden="true" />
-          Filtros
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Filtros de geografia" className="commercial-overlay max-h-[min(var(--radix-popover-content-available-height),80dvh)] w-[34rem] overflow-auto overscroll-contain p-3">

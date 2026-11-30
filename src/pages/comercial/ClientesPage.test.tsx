@@ -298,7 +298,7 @@ describe('ClientesPage compacta', () => {
 
     expect(compactPage).toHaveClass('min-w-0', 'max-w-full', 'overflow-x-hidden', 'sm:px-4');
     expect(indicators).toHaveClass('comercial-metric-strip');
-    expect(tabs).toHaveClass('max-w-full', 'overflow-x-auto');
+    expect(tabs).toHaveClass('min-w-0', 'flex-1', 'grid-cols-4');
     expect(viewport).toHaveClass('min-w-0', 'max-w-full', 'overflow-auto');
   });
 
@@ -487,7 +487,13 @@ describe('ClientesPage compacta', () => {
     renderClientesPage('/comercial/clientes?origem=dashboard');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Geográfica' }), { button: 0, ctrlKey: false });
     const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
-    expect(panel).toContainElement(await screen.findByRole('heading', { name: 'Inteligência geográfica' }));
+    expect(panel).toContainElement(await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' }));
+    expect(within(panel).queryByRole('heading', { name: 'Inteligência geográfica' })).not.toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Evolução' })).toBeVisible();
+    expect(within(panel).getByRole('heading', { name: 'Oportunidades' })).toBeVisible();
+    expect(within(screen.getByTestId('geografia-filtros-slot')).getByRole('button', { name: 'Expandir filtros' })).toBeVisible();
+    expect(within(panel).queryByText(/Exibindo os dados do Comercial/)).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Atualizar consulta detalhada' })).not.toBeInTheDocument();
     fireEvent.click(within(panel).getByRole('button', { name: 'UF' }));
     expect(within(panel).getByText('SP')).toBeVisible();
     expect(within(panel).queryByText('Painel geográfico gerencial')).not.toBeInTheDocument();

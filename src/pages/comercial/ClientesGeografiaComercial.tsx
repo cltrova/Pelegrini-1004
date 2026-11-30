@@ -1,6 +1,14 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useComercialData } from '@/hooks/useComercialData';
+import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
+import { isCliente1004 } from '@/config/cliente1004';
+import type { ComercialFilters } from '@/types/comercial';
+import { commercialInsights, geoHistoryPeriod } from '@/components/comercial/geografia/geoCommercialInsights';
+import { Evolution, Opportunities } from '@/components/comercial/geografia/GeoInsights';
+import { defaultGeoFilters, type Opportunity } from '@/components/comercial/geografia/geografiaApi';
 import { useQuery } from '@tanstack/react-query';
-import { MapPin, RefreshCw, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -24,13 +32,14 @@ interface Props {
   carregando: boolean;
   erro: boolean;
   onRetryComercial: () => void;
-  onRetryGeografia?: () => void;
+  filterContainer?: HTMLDivElement | null;
+  filters?: ComercialFilters;
 }
 
 const niveis = Object.entries(geoLevelLabels) as [GeoLevel, string][];
 const porPagina = 50;
 
-function ClientesDaLocalidade({ rows }: { rows: ClienteLocalizado[] }) {
+function ClientesDaLocalidade({ rows, showLastPurchase = false }: { rows: ClienteLocalizado[]; showLastPurchase?: boolean }) {
   const [busca, setBusca] = useState('');
   const [maximo, setMaximo] = useState(porPagina);
   const termo = normalizedGeoText(busca);
@@ -49,14 +58,14 @@ function ClientesDaLocalidade({ rows }: { rows: ClienteLocalizado[] }) {
       <div className="geo-local-table" tabIndex={0} role="region" aria-label="Clientes da localidade">
         <table className="pelegrini-table w-full min-w-[21rem] text-xs">
           <thead>
-            <tr><th>Cliente</th><th>Cidade/UF</th><th>Faturamento líquido</th></tr>
+            <tr><th>Cliente</th><th>Cidade/UF</th><th>{showLastPurchase ? 'Última compra' : 'Faturamento líquido'}</th></tr>
           </thead>
           <tbody>
             {filtrados.slice(0, maximo).map(({ cliente, locais }) => (
               <tr key={cliente.codigo}>
                 <td>{cliente.fantasia || cliente.razao}</td>
                 <td>{locais.cidade.label}{locais.cidade.uf ? ` / ${locais.cidade.uf}` : ''}</td>
-                <td className="whitespace-nowrap text-right tabular-nums">{geoValue(cliente.faturamentoLiquido, true)}</td>
+                <td className="whitespace-nowrap text-right tabular-nums">{showLastPurchase ? cliente.ultimaCompra?.split('-').reverse().join('/') || '—' : geoValue(cliente.faturamentoLiquido, true)}</td>
               </tr>
             ))}
           </tbody>
@@ -72,8 +81,14 @@ function ClientesDaLocalidade({ rows }: { rows: ClienteLocalizado[] }) {
 }
 
 export default function ClientesGeografiaComercial({
-  clientes, periodo, filtros, carregando, erro, onRetryComercial, onRetryGeografia,
+  clientes, periodo, filtros, carregando, erro, onRetryComercial, filterContainer, filters,
 }: Props) {
+  const { codEmpresaAtiva } = useEmpresaAtiva();
+  const defaults = defaultGeoFilters();
+  const period = useMemo(() => periodo ?? { inicio: defaults.start!, fim: defaults.end }, [periodo, defaults.start, defaults.end]);
+  const historyPeriod = geoHistoryPeriod(period);
+  const history = useComercialData({ ...filters, anos: [], meses: [], periodo: historyPeriod }, { enabled: !carregando && !erro, keepPreviousData: false });
+  const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [nivel, setNivel] = useState<GeoLevel>('regiao');
   const [metrica, setMetrica] = useState<MetricaGeoComercial>('venda');
   const [selecao, setSelecao] = useState<SelecaoGeoComercial>({});
@@ -105,6 +120,10 @@ export default function ClientesGeografiaComercial({
   const totaisDetalhe = useMemo(() => totaisGeograficos(clientesDetalhe), [clientesDetalhe]);
   const ibgeDetalhe = nivel === 'cidade' && detalhes && /^\d{7}$/.test(detalhes.key) ? detalhes.key : undefined;
 
+  const insights = useMemo(() => commercialInsights(history.pedidos ?? [], period, selecao, nivel,
+    isCliente1004(codEmpresaAtiva), catalogo.data), [history.pedidos, period, selecao, nivel, codEmpresaAtiva, catalogo.data]);
+  const counts = history.isLoading || history.error ? { semCompra: null, inativos90: null, inativos180: null, declines: [] } : insights.counts;
+
   function alternarLocal(item: GeoItem, combinar: boolean) {
     const cadastrado = itens.find(local => local.key === item.key) ?? item;
     setSelecao(atual => {
@@ -123,23 +142,7 @@ export default function ClientesGeografiaComercial({
 
   return (
     <section className="geo-page geo-commercial" aria-label="Inteligência geográfica">
-      <header className="geo-header">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <MapPin size={18} aria-hidden="true" /> Inteligência geográfica
-        </h2>
-        <div className="geo-header-actions">
-          <span className="geo-period">{periodoTexto}</span>
-          {filtros}
-        </div>
-      </header>
-      {onRetryGeografia && (
-        <div className="geo-commercial-source">
-          <p role="status">Exibindo os dados do Comercial. A consulta fiscal detalhada está indisponível.</p>
-          <Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5" onClick={onRetryGeografia}>
-            <RefreshCw size={14} aria-hidden="true" /> Atualizar consulta detalhada
-          </Button>
-        </div>
-      )}
+      {filterContainer ? createPortal(filtros, filterContainer) : <div className="geo-standalone-filter">{filtros}</div>}
       <div className="geo-controls geo-commercial-controls">
         <div className="geo-segment" role="group" aria-label="Nível geográfico">
           {niveis.map(([valor, rotulo], i) => (
@@ -198,9 +201,21 @@ export default function ClientesGeografiaComercial({
               <GeoRanking key={nivel} level={nivel} monetary={monetario} locations={itens}
                 selected={marcados} active={destaque} onActive={setDestaque} onSelect={alternarLocal} onDetails={abrirDetalhes} />
             )}
+            <Evolution data={insights.series} loading={history.isLoading} failed={!!history.error} />
+            <Opportunities summary={{ opportunities: counts }} onOpen={category => setOpportunity(category ?? 'semCompra')}
+              onDetails={item => { setSelecao(current => ({...current, [nivel]: [item]})); setOpportunity('semCompra'); }}
+              note={history.error ? 'Histórico indisponível para calcular oportunidades.' :
+                'Base: clientes com compras no histórico de ' + geoPeriod({start: historyPeriod.inicio, end: historyPeriod.fim})} />
           </div>
         </div>
       )}
+      <Sheet open={!!opportunity} onOpenChange={open => { if (!open) setOpportunity(null); }}>
+        <SheetContent className="geo-detail-sheet">
+          <SheetHeader className="geo-detail-heading"><SheetTitle>Clientes · {opportunity === 'inativos90' ? 'Inativos há mais de 90 dias' : opportunity === 'inativos180' ? 'Inativos há mais de 180 dias' : 'Sem compra no período'}</SheetTitle>
+            <SheetDescription>{periodoTexto} · Histórico consultado a partir de {historyPeriod.inicio.split('-').reverse().join('/')}</SheetDescription></SheetHeader>
+          <ClientesDaLocalidade rows={opportunity ? insights.opportunities[opportunity] : []} showLastPurchase />
+        </SheetContent>
+      </Sheet>
       <Sheet open={!!detalhes} onOpenChange={open => { if (!open) setDetalhes(null); }}>
         <SheetContent className="geo-detail-sheet" onCloseAutoFocus={event => {
           event.preventDefault();
