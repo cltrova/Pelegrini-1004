@@ -151,6 +151,37 @@ class ProdutosTest(unittest.TestCase):
 
 
 class AtualizacoesTest(unittest.TestCase):
+    def test_reopens_invalidated_company_and_keeps_other_company(self):
+        from duckdb import FatalException
+        from unittest.mock import Mock
+        old, new, other = Mock(), Mock(), Mock()
+        recovered = Event()
+        opened = []
+
+        def reopen(company):
+            opened.append(company)
+            return new
+
+        def sync(base, connect):
+            if base is old:
+                raise FatalException('invalidated')
+            if base is new:
+                recovered.set()
+            return {}
+
+        real_event = Event()
+        fast_event = Mock(wraps=real_event)
+        fast_event.wait.side_effect = lambda _: real_event.wait(0.01)
+        bases = {'1004': old, '10041': other}
+        with patch('sincronizar_produtos.Event', return_value=fast_event), \
+             patch('sincronizar_produtos.sincronizar', side_effect=sync):
+            with executar_atualizacoes(bases, Path('/unused'), abrir_base=reopen):
+                self.assertTrue(recovered.wait(2))
+                self.assertIs(bases['10041'], other)
+                other.close.assert_not_called()
+        self.assertEqual(opened, ['1004'])
+        old.close.assert_called_once()
+
     def test_retries_unexpected_driver_failure(self):
         recovered = Event()
         calls = []

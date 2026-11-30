@@ -47,7 +47,9 @@ class Produtos:
                 quantidade DECIMAL(26,4), venda DECIMAL(26,4), devolucao DECIMAL(26,4),
                 liquido DECIMAL(26,4), custo DECIMAL(26,4), registro JSON NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS produtos_documento ON produtos (documento);
+            -- Change Tracking replaces batches of documents. The old secondary ART
+            -- index can invalidate DuckDB when committing a delete and reinsert.
+            DROP INDEX IF EXISTS produtos_documento;
             CREATE TABLE IF NOT EXISTS produtos_revisao (
                 versao VARCHAR NOT NULL, origem TIMESTAMP NOT NULL, identidade VARCHAR NOT NULL,
                 watermark BIGINT, quantidade BIGINT NOT NULL, inicio DATE, fim_exclusivo DATE,

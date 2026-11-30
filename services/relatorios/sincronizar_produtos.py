@@ -3,6 +3,8 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
+
+from duckdb import FatalException
 from threading import Event, Thread
 from time import perf_counter, sleep
 
@@ -136,6 +138,16 @@ def executar_atualizacoes(bases, credencial, *, porta_tunel=None, abrir_base=Non
                     resultado = sincronizar(base, lambda: conectar(credencial, empresa, timeout=12,
                                                                  porta_tunel=porta_tunel))
                     logger.info('Produtos %s', json.dumps(resultado))
+                except FatalException:
+                    # DuckDB invalidates the entire database handle on a fatal error.
+                    # Keep the other company serving while this one reopens its WAL.
+                    if abrir_base and base is not None:
+                        bases[empresa] = None
+                        try:
+                            base.close()
+                        except FatalException:
+                            pass
+                    logger.error('DuckDB de Produtos %s invalidado; reabertura necessária', empresa)
                 except Exception as error:
                     logger.warning('Atualização de Produtos %s falhou (%s)', empresa, type(error).__name__)
             parar.wait(10)
