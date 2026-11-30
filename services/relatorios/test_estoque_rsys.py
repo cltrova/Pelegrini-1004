@@ -1,10 +1,12 @@
 import unittest
 
-from estoque_rsys import alteracoes, movimentos, movimentos_alterados, movimentos_dos_produtos, produtos_permitidos_dos_grupos
+from estoque_rsys import (alteracoes, movimentos, movimentos_alterados, movimentos_dos_produtos,
+                          filiais_confirmadas, nomes_marcas, produtos_permitidos_dos_grupos, saldos,
+                          saldos_dos_produtos, validar_view_custos)
 
 
 class Cursor:
-    def execute(self, sql, params):
+    def execute(self, sql, params=None):
         self.sql, self.params = sql, params
 
     def fetchall(self):
@@ -48,16 +50,56 @@ class EstoqueRsysTest(unittest.TestCase):
     def test_alteracoes_e_grupos_sao_consultados_por_chave(self):
         class Changes(Cursor):
             def fetchall(self):
-                return [(2, 123)] if '[MovEstoque]' in self.sql else [(77,)]
+                if '[MovEstoque]' in self.sql: return [(2, 123)]
+                if '[EstoqueProduto]' in self.sql or '[ItemListaPreco]' in self.sql: return [(77, 2)]
+                if '[Marcas]' in self.sql: return [(' M1 ',)]
+                return [(77,)]
         cursor = Changes()
         mudancas = alteracoes(cursor, '10041', 10, 20)
         self.assertEqual(mudancas['MovEstoque'], [(2, 123)])
         self.assertEqual(mudancas['Produtos'], [(77,)])
         self.assertEqual(mudancas['Grupos'], [(77,)])
+        self.assertEqual(mudancas['EstoqueProduto'], [(77, 2)])
+        self.assertEqual(mudancas['Marcas'], [('M1',)])
         self.assertEqual(produtos_permitidos_dos_grupos(cursor, '10041', [77]), [77])
         self.assertIn("LIKE '%%FORCA P%%'", cursor.sql)
         with self.assertRaises(ValueError):
             alteracoes(cursor, '10041', 21, 20)
+
+    def test_filiais_e_nomes_de_marca_falham_fechados(self):
+        class Filiais(Cursor):
+            def fetchall(self): return [(2, 'CCH', 2, 2), (3, 'CCH 3', 3, 3)]
+        self.assertEqual(set(filiais_confirmadas(Filiais(), '10041')), {2, 3})
+        class VinculoAlterado(Cursor):
+            def fetchall(self): return [(2, 'CCH', 2, 80), (3, 'CCH 3', 3, 3)]
+        with self.assertRaises(ValueError):
+            filiais_confirmadas(VinculoAlterado(), '10041')
+        class Marca(Cursor):
+            def fetchall(self): return [(' M1 ', 'Nome')]
+        self.assertEqual(nomes_marcas(Marca(), '10041', ['M1', 'M2']), {'M1': 'Nome', 'M2': None})
+
+    def test_saldos_sao_paginados_por_produto_e_excluem_grupos_bloqueados(self):
+        cursor = Cursor()
+        saldos(cursor, '10041', depois=123, limite=100)
+        self.assertEqual(cursor.params, (123,))
+        self.assertIn('SELECT TOP (100) P.Codigo', cursor.sql)
+        self.assertIn('E.Codigo IN (2,3)', cursor.sql)
+        self.assertIn('I.FlagPrincipal=1', cursor.sql)
+        self.assertIn("LIKE '%%FORCA P%%'", cursor.sql)
+        with self.assertRaises(ValueError):
+            saldos(cursor, '10041', depois='1 OR 1=1')
+        with self.assertRaises(ValueError):
+            saldos(cursor, '10041', limite=1001)
+        saldos_dos_produtos(cursor, '10041', [123, 456])
+        self.assertEqual(cursor.params, (123, 456))
+        self.assertIn('P.Codigo IN (%s,%s)', cursor.sql)
+        self.assertIn("LIKE '%%FORCA P%%'", cursor.sql)
+
+    def test_view_de_custos_desconhecida_interrompe_a_leitura(self):
+        class View(Cursor):
+            def fetchone(self): return ('view diferente',)
+        with self.assertRaises(ValueError):
+            validar_view_custos(View())
 
 
 if __name__ == '__main__':

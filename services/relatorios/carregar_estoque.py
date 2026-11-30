@@ -41,6 +41,7 @@ def carregar(empresa, diretorio, credencial, porta_tunel, *, pausa=2.0, max_lote
     if not 0.5 <= pausa <= 60 or (max_lotes is not None and not 1 <= max_lotes <= 10_000):
         raise ValueError('A pausa entre lotes deve limitar a carga no SQL Server')
     concluidos = 0
+    janela = 10_000
     with closing(CapturaEstoque(diretorio, empresa)) as base:
         estado = base.estado()
         if not estado:
@@ -56,13 +57,14 @@ def carregar(empresa, diretorio, credencial, porta_tunel, *, pausa=2.0, max_lote
                 print(f'CAPTURA {empresa} CONCLUIDA: {estado["total"]} movimentos; aguardando reconciliacao.', flush=True)
                 return
             filial, inicio, ultimo = pendentes[0]
-            fim = min(inicio + 10_000, ultimo)
+            fim = min(inicio + janela, ultimo)
             with closing(conectar(credencial, empresa, timeout=30, porta_tunel=porta_tunel)) as con, closing(con.cursor()) as cur:
                 iniciar_leitura(cur, empresa, estado)
                 linhas = movimentos(cur, empresa, filial, inicio=inicio, fim=fim)
                 cur.execute('ROLLBACK TRANSACTION')
             copiados = base.gravar_lote(filial, inicio, fim, linhas)
             print(f'CAPTURA {empresa} filial {filial}: intervalo {inicio}-{fim}, {copiados} movimentos.', flush=True)
+            janela = min(50_000, janela * 2) if copiados == 0 else 10_000
             concluidos += 1
             if max_lotes is not None and concluidos >= max_lotes:
                 return
