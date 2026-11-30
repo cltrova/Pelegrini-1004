@@ -60,14 +60,14 @@ export function Evolution({ data, loading, failed }: { data?: GeoSeries; loading
                 />
                 {data.kind === 'bar' ? (
                   <Bar dataKey="previous" name="Ano anterior" fill="hsl(var(--chart-2) / 0.17)" stroke="var(--geo-previous)" strokeDasharray="3 2" radius={[2, 2, 0, 0]} isAnimationActive={false}>
-                    {data.points.length <= 6 && <LabelList dataKey="previous" position="top" formatter={(value: number) => geoValue(value, true)} fontSize={10} fill="hsl(var(--foreground))" />}
+                    {data.points.length === 1 && <LabelList dataKey="previous" position="top" formatter={(value: number) => geoValue(value, true)} fontSize={10} fill="hsl(var(--foreground))" />}
                   </Bar>
                 ) : (
                   <Line dataKey="previous" name="Ano anterior" stroke="var(--geo-previous)" strokeDasharray="4 3" strokeWidth={2} dot={false} isAnimationActive={false} />
                 )}
                 {data.kind === 'bar' ? (
                   <Bar dataKey="current" name="Período atual" fill="var(--geo-current)" radius={[2, 2, 0, 0]} isAnimationActive={false}>
-                    {data.points.length <= 6 && <LabelList dataKey="current" position="top" formatter={(value: number) => geoValue(value, true)} fontSize={10} fill="hsl(var(--foreground))" />}
+                    {data.points.length === 1 && <LabelList dataKey="current" position="top" formatter={(value: number) => geoValue(value, true)} fontSize={10} fill="hsl(var(--foreground))" />}
                   </Bar>
                 ) : (
                   <Line dataKey="current" name="Período atual" stroke="var(--geo-current)" strokeWidth={2.4} dot={false} isAnimationActive={false} />
