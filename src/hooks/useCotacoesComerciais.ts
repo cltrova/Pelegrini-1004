@@ -139,8 +139,9 @@ export async function fetchCotacoes(
   const timer = setTimeout(() => controller.abort(), 60_000);
 
   try {
+    const dias = (Date.parse(filtros.dataFim) - Date.parse(filtros.dataIni)) / 86_400_000;
     const preparada = import.meta.env.VITE_COTACOES_PREPARADAS === 'true' &&
-      origem === 'abertas' && path.startsWith('/comercial/cotacoes-abertas?');
+      origem === 'abertas' && dias >= 0 && dias < 32 && path.startsWith('/comercial/cotacoes-abertas?');
     const session = preparada ? (await supabase.auth.getSession()).data.session : null;
     const url = preparada ? '/api/comercial/preparado' + path.slice('/comercial'.length)
       : buildApiProxyUrl(empresa, path);
