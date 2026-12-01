@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, Filter, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, Filter, RefreshCw, Search, Wrench } from 'lucide-react';
 import { ComercialDataViewport } from '@/components/comercial/compact';
 import { LoadingState } from '@/components/common/LoadingState';
 import { Badge } from '@/components/ui/badge';
@@ -29,9 +29,10 @@ type Props = {
   carregar: CarregarOficinas;
   acoesContainer: HTMLDivElement | null;
   onSelecionar?: (dados: DadosOficina) => void;
+  ambiente?: boolean;
 };
 
-export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onSelecionar }: Props) {
+export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onSelecionar, ambiente = false }: Props) {
   const { viewport, pageSize: porPagina } = useViewportPageSize(Boolean(onSelecionar), 68, 52);
   const [textoBusca, setTextoBusca] = useState('');
   const [status, setStatus] = useState<(typeof statusVisiveis)[number]>('todas');
@@ -80,7 +81,9 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
 
   return (
     <Collapsible asChild>
-      <section aria-label="Busca de oficinas" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section aria-label="Busca de oficinas" data-vazio={!carregando && query.isSuccess && total === 0 || undefined}
+        data-quantidade={!carregando && query.isSuccess && total > 0 ? Math.min(query.data.oficinas.length, 6) : undefined}
+        className="flex min-h-0 min-w-0 flex-1 flex-col">
         {acoesContainer && createPortal(
           <div role="group" aria-label="Ações de oficinas" className="flex items-center gap-1.5">
             <CollapsibleTrigger asChild>
@@ -154,7 +157,14 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
           {carregando && <LoadingState message="Carregando oficinas" variant="content" className="min-h-full" />}
           {query.isError && <p role="alert" className="rounded-sm border bg-card p-3 text-sm text-destructive">{query.error.message}</p>}
           {!carregando && query.isSuccess && (total === 0 ? (
-            <p className="rounded-sm border bg-card p-3 text-sm text-muted-foreground">Nenhuma oficina encontrada com os filtros selecionados.</p>
+            ambiente ? (
+              <div className="visitas-vazio" role="status">
+                <span className="visitas-vazio__icone" aria-hidden="true"><Wrench /></span>
+                <h2>Nenhuma oficina encontrada</h2>
+                <p>Confira a busca ou os filtros para encontrar uma oficina.</p>
+                {(textoBusca || Object.values(filtros).some(Boolean)) && <Button type="button" variant="outline" onClick={limpar}>Limpar busca</Button>}
+              </div>
+            ) : <p className="rounded-sm border bg-card p-3 text-sm text-muted-foreground">Nenhuma oficina encontrada com os filtros selecionados.</p>
           ) : (
             <table className={cn('w-full text-sm', onSelecionar && 'oficinas-visitador', !onSelecionar && 'min-w-[39rem]')}>
               <caption className="sr-only">{onSelecionar ? 'Oficinas para preencher o relatório' : 'Oficinas e histórico da filial'}</caption>

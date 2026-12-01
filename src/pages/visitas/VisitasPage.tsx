@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronDown, Filter, LogOut, Moon, RefreshCw, Send, Sun, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, FileText, Filter, LogOut, Moon, RefreshCw, Send, Sun, Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -19,6 +20,7 @@ import { CidadeVisitaCampo } from './CidadeVisitaCampo';
 import { OficinasVisitas } from './OficinasVisitas';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { VisitaWizard } from './VisitaWizard';
+import { VisitasAmbiente } from './VisitasAmbiente';
 import { camposAvaliacao as campos, dataDaVisitaHoje, formatarCampoCnpj, itensVisita as itens, type EstadoRascunho } from './visitaFormulario';
 import './visitas-compact.css';
 import { useViewportPageSize } from './useViewportPageSize';
@@ -148,11 +150,12 @@ function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; ofi
   );
 }
 
-function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
+function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }: {
   usuario: string;
   filial?: FilialVisitas;
   carregar?: typeof listarVisitas;
   acoes?: ReactNode;
+  onNovo?: () => void;
 }) {
   const gerencial = !!filial;
   const { viewport, pageSize: porPagina } = useViewportPageSize(!gerencial, 80, 24, 20);
@@ -210,7 +213,9 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
 
   return (
     <Collapsible asChild>
-      <section aria-label="Histórico de visitas" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section aria-label="Histórico de visitas" data-vazio={query.isSuccess && query.data.total === 0 || undefined}
+        data-quantidade={query.isSuccess && query.data.rows.length > 0 ? Math.min(query.data.rows.length, 6) : undefined}
+        className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ComercialFilterBar
           ariaLabel="Filtros de visitas"
           className="shrink-0 !grid-cols-[minmax(0,1fr)_auto] !items-center px-3 sm:px-4"
@@ -279,7 +284,14 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
             <ErrorState title="Não foi possível carregar os relatórios." message={query.error.message} onRetry={() => void query.refetch()} />
           )}
           {query.isSuccess && query.data.total === 0 && (
-            <EmptyState title="Nenhum relatório encontrado." message={ativos ? 'Limpe os filtros para ver todos os relatórios.' : 'Os relatórios de visitas aparecem aqui após o envio.'} className="w-full" />
+            onNovo ? (
+              <div className="visitas-vazio" role="status">
+                <span className="visitas-vazio__icone" aria-hidden="true"><FileText /></span>
+                <h2>Nenhum relatório encontrado</h2>
+                <p>{ativos ? 'Limpe os filtros para ver todos os relatórios.' : 'Seus relatórios de visitas serão disponibilizados aqui após o envio.'}</p>
+                <Button type="button" onClick={onNovo}>Criar novo relatório</Button>
+              </div>
+            ) : <EmptyState title="Nenhum relatório encontrado." message={ativos ? 'Limpe os filtros para ver todos os relatórios.' : 'Os relatórios de visitas aparecem aqui após o envio.'} className="w-full" />
           )}
           {query.isSuccess && query.data.rows.map((relatorio) => (
             <details key={relatorio.id} className="pelegrini-panel pelegrini-disclosure group min-w-0 border">
@@ -399,35 +411,60 @@ export function AreaVisitas({
   enviando?: boolean;
 }) {
   const [aba, setAba] = useState('novo');
+  const [pausado, setPausado] = useState(() => document.hidden);
   const [enviado, setEnviado] = useState(false);
   const [acoesOficinas, setAcoesOficinas] = useState<HTMLDivElement | null>(null);
   const [oficina, setOficina] = useState<OficinaSelecionada | null>(null);
   const [versaoFormulario, setVersaoFormulario] = useState(0);
   const queryClient = useQueryClient();
+  const transicao = useRef<{ skipTransition: () => void } | null>(null);
   const wizard = filial.filial_id === 'chevrolet';
   const { resolvedTheme, setTheme } = useTheme();
   const escuro = resolvedTheme !== 'light';
+  useEffect(() => () => transicao.current?.skipTransition(), []);
+  useEffect(() => {
+    const atualizar = () => setPausado(document.hidden);
+    document.addEventListener('visibilitychange', atualizar);
+    return () => document.removeEventListener('visibilitychange', atualizar);
+  }, []);
 
   function atualizarRelatorios() {
     void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
     void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
   }
 
+  function transicionar(continuar: () => void) {
+      if (!wizard || typeof document.startViewTransition !== 'function' ||
+          document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        continuar();
+        return;
+      }
+      transicao.current?.skipTransition();
+      const atual = document.startViewTransition(() => flushSync(continuar));
+      transicao.current = atual;
+      void atual.ready.catch(() => {});
+      void atual.finished.catch(() => {}).finally(() => {
+        if (transicao.current === atual) transicao.current = null;
+      });
+  }
+
   function mostrarHistorico() {
-    setOficina(null);
-    setVersaoFormulario(atual => atual + 1);
-    setEnviado(true);
-    setAba('historico');
+    transicionar(() => {
+      setOficina(null);
+      setVersaoFormulario(atual => atual + 1);
+      setEnviado(true);
+      setAba('historico');
+    });
   }
 
   function trocarAba(tab: string) {
-    const continuar = () => {
+    const trocar = () => transicionar(() => {
       if (wizard && aba === 'novo') setOficina(null);
       setEnviado(false);
       setAba(tab);
-    };
-    if (wizard && aba === 'novo' && tab !== 'novo') solicitarSaida(continuar);
-    else continuar();
+    });
+    if (wizard && aba === 'novo' && tab !== 'novo') solicitarSaida(trocar);
+    else trocar();
   }
 
   if (gerencial) {
@@ -453,8 +490,10 @@ export function AreaVisitas({
   }
   return (
     <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-visitas-chevrolet={wizard || undefined}
+      data-visitas-pausado={pausado || undefined}
       data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
       activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
+      {wizard && <VisitasAmbiente aba={aba} pausado={pausado} />}
       <div className="visita-navegacao flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
           <TabsTrigger value="novo">Novo relatório</TabsTrigger>
@@ -482,11 +521,11 @@ export function AreaVisitas({
       </TabsContent>
       <TabsContent value="oficinas" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
         <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
-        <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas}
-          onSelecionar={(dados) => {
+        <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas} ambiente={wizard}
+          onSelecionar={(dados) => transicionar(() => {
             setOficina((atual) => ({ ...dados, versao: (atual?.versao ?? 0) + 1 }));
             setAba('novo');
-          }} />
+          })} />
         </div>
       </TabsContent>
       <TabsContent value="historico" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
@@ -499,7 +538,7 @@ export function AreaVisitas({
             </EnterpriseBadge>
           </div>
         )}
-        <Historico usuario={usuario} />
+        <Historico usuario={usuario} onNovo={() => trocarAba('novo')} />
         </div>
       </TabsContent>
     </Tabs>

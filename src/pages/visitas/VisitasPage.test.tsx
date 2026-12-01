@@ -348,8 +348,10 @@ describe('Relatórios de visitas', () => {
     expect(mock.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Excluir relatório de Oficina Central' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
-    expect(await screen.findByText('Nenhum relatório encontrado.')).toBeVisible();
+    expect(await screen.findByText('Nenhum relatório encontrado')).toBeVisible();
     expect(mock.fetch.mock.calls.some(([url, init]) => url === '/operacional/visitas/relatorios/1' && init?.method === 'DELETE')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Criar novo relatório' }));
+    expect(screen.getByRole('tab', { name: 'Novo relatório' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('mantém a exclusão indisponível na visualização gerencial', async () => {
