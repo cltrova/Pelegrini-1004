@@ -45,7 +45,10 @@ def conciliar(arquivo, empresa, credencial, tunel):
             raise ValueError('Janela do Change Tracking vencida')
 
         # As demais dimensões exigem rever os valores históricos antes de avançar a versão.
-        dimensoes = [tab for tab in DEPENDENCIAS if tab not in ('dbo.Pedidos', 'dbo.Entidades', 'dbo.NotasFiscais')]
+        # Junções com chave única e sem colunas expostas não mudam a lista.
+        resolvidas = {'dbo.Pedidos', 'dbo.Entidades', 'dbo.NotasFiscais',
+                      'dbo.Bancos', 'dbo.CondPagto', 'dbo.Operacoes'}
+        dimensoes = [tab for tab in DEPENDENCIAS if tab not in resolvidas]
         cur.execute(' UNION ALL '.join(
             f"SELECT '{tab}' WHERE EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES {tab}, %s) c)"
             for tab in dimensoes), (desde,) * len(dimensoes))
@@ -74,6 +77,9 @@ def conciliar(arquivo, empresa, credencial, tunel):
             if dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido')) != atuais:
                 raise ValueError('Quantidade por pedido diverge da origem')
             cur.execute('ROLLBACK')
+            local.execute('CREATE TABLE IF NOT EXISTS conciliacao(versao INTEGER NOT NULL)')
+            local.execute('DELETE FROM conciliacao')
+            local.execute('INSERT INTO conciliacao VALUES (?)', (versao,))
             local.execute('UPDATE estado SET versao=?,origem=?',
                           (versao, instante.replace(tzinfo=timezone.utc).isoformat()))
         return sum(atuais.values()), len(pedidos), versao
