@@ -18,6 +18,29 @@
 .visita-form-footer [role=alert] { margin-right: auto; }
 .visita-secao-nav { display: none; }
 .visitador-workspace { max-height: 100dvh; }
+.visitador-painel-tab {
+  align-items: center;
+  justify-content: center;
+  padding: .65rem;
+}
+.visitador-painel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: min(100%, 68rem);
+  max-height: 52rem;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgb(138 174 212 / .25);
+  border-top-color: rgb(229 188 102 / .5);
+  border-radius: 1rem;
+  background: rgb(14 25 42 / .9);
+}
+.light .visitador-painel {
+  border-color: rgb(56 96 135 / .28);
+  border-top-color: rgb(163 102 9 / .5);
+  background: rgb(249 252 255 / .94);
+}
 .oficinas-visitador { table-layout: fixed; }
 .oficinas-visitador tbody tr { height: 68px; }
 .oficinas-visitador th:first-child { width: 55%; }

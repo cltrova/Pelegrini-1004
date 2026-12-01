@@ -8,7 +8,7 @@
   background: linear-gradient(160deg, #e4eff6, #bbcfe2);
 }
 
-[data-registro-chevrolet="true"] > .visita-navegacao {
+[data-visitas-chevrolet="true"] > .visita-navegacao {
   z-index: 1;
   align-self: stretch;
   width: 100%;
@@ -16,7 +16,7 @@
   border: 0;
 }
 @media (max-width: 470px) {
-  [data-registro-chevrolet="true"] .visita-navegacao [role="tab"] { padding-inline: .45rem; font-size: .75rem; }
+  [data-visitas-chevrolet="true"] .visita-navegacao [role="tab"] { padding-inline: .45rem; font-size: .75rem; }
 }
 
 .visita-wizard {

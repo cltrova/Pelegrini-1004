@@ -402,7 +402,8 @@ export function AreaVisitas({
     );
   }
   return (
-    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
+    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-visitas-chevrolet={wizard || undefined}
+      data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
       activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
       <div className="visita-navegacao flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
@@ -429,14 +430,17 @@ export function AreaVisitas({
         ) : <Formulario key={versaoFormulario} filial={filial} oficina={oficina}
           onEnviado={() => { atualizarRelatorios(); mostrarHistorico(); }} />}
       </TabsContent>
-      <TabsContent value="oficinas" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+      <TabsContent value="oficinas" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
+        <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
         <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas}
           onSelecionar={(dados) => {
             setOficina((atual) => ({ ...dados, versao: (atual?.versao ?? 0) + 1 }));
             setAba('novo');
           }} />
+        </div>
       </TabsContent>
-      <TabsContent value="historico" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+      <TabsContent value="historico" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
+        <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
         {enviado && (
           <div role="status" className="shrink-0 px-3 pt-2 sm:px-4">
             <EnterpriseBadge tone="positive" className="whitespace-normal text-xs">
@@ -446,6 +450,7 @@ export function AreaVisitas({
           </div>
         )}
         <Historico usuario={usuario} />
+        </div>
       </TabsContent>
     </Tabs>
   );
