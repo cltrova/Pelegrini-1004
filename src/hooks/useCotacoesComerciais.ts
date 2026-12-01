@@ -1,3 +1,4 @@
+import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -138,11 +139,16 @@ export async function fetchCotacoes(
   const timer = setTimeout(() => controller.abort(), 60_000);
 
   try {
+    const preparada = import.meta.env.VITE_COTACOES_PREPARADAS === 'true' &&
+      origem === 'abertas' && path.startsWith('/comercial/cotacoes-abertas?');
+    const session = preparada ? (await supabase.auth.getSession()).data.session : null;
+    const url = preparada ? '/api/comercial/preparado' + path.slice('/comercial'.length)
+      : buildApiProxyUrl(empresa, path);
     let response: Response;
     try {
-      response = await fetch(buildApiProxyUrl(empresa, path), {
+      response = await fetch(url, {
         headers: {
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          Authorization: `Bearer ${preparada ? session?.access_token ?? '' : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
         signal: controller.signal,
       });
@@ -177,7 +183,8 @@ export async function fetchCotacoes(
       throw new CotacoesEndpointError('payload', 'Formato inesperado no endpoint de cotacoes');
     }
     try {
-      const cotacoes = extractRows(payload).map((row) => normalizarCotacao(row, origem, new Date()));
+      const hoje = new Date();
+      const cotacoes = extractRows(payload).map((row) => normalizarCotacao(row, origem, hoje));
       if (String(empresa?.cod_empresa_bi ?? '').trim() !== '10041') return cotacoes;
       return cotacoes.filter((cotacao) => !vendedorForcaP1004({
         codigo: cotacao.codVendedor,
@@ -226,7 +233,7 @@ function useCotacoes(origem: CotacaoOrigem, filtros: CotacoesConsultaFiltros | n
       );
     },
     enabled: !isLoadingEmpresa && hasCotacoes && !!filtros,
-    staleTime: 5 * 60 * 1000,
+    staleTime: origem === 'abertas' ? 0 : 5 * 60 * 1000,
     retry: false,
   });
 

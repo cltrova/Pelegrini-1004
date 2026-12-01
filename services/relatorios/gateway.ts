@@ -7,6 +7,7 @@ import { authorizePortal, type PortalModule } from '../ia/portal-auth.ts';
 import { createStockModuleLookup } from './estoque-matriz.ts';
 
 const routes = new Map<string, { module: PortalModule; upstream: string }>([
+  ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
@@ -44,6 +45,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const branch = company === '1004' || company === '10041' ? branchByCompany.get(company) : undefined;
     if (!branch || companies.length !== 1) return fail(422, 'INVALID_FILTER');
 
+    const quotes = route.upstream === '/interno/relatorios/cotacoes-abertas';
     const productivity = route.upstream === '/interno/relatorios/produtividade';
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');
@@ -57,7 +59,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
 
-    const internal = request({ hostname: '127.0.0.1', port: productivity ? productivityPort : route.module === 'modulo_operacional' ? stockPort : port, method: 'GET',
+    const internal = request({ hostname: '127.0.0.1', port: quotes ? 8336 : productivity ? productivityPort : route.module === 'modulo_operacional' ? stockPort : port, method: 'GET',
       path: `${route.upstream}${target.search}`, signal: client.signal,
       headers: {
         authorization: `Bearer ${token}`,
