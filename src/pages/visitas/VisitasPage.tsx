@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, FileText, Filter, LogOut, Moon, RefreshCw, Send, Sun, Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -23,8 +23,11 @@ import { VisitaWizard } from './VisitaWizard';
 import { VisitasAmbiente } from './VisitasAmbiente';
 import { camposAvaliacao as campos, dataDaVisitaHoje, formatarCampoCnpj, itensVisita as itens, type EstadoRascunho } from './visitaFormulario';
 import './visitas-compact.css';
-import { useViewportPageSize } from './useViewportPageSize';
-import { buscarOficinas, enviarVisita, excluirVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
+import { RolagemVisitas } from './RolagemVisitas';
+import {
+  buscarOficinas, enviarVisita, excluirVisita, listarVisitas, proximoOffset, TAMANHO_LOTE_VISITAS,
+  type CarregarOficinas, type DadosOficina, type SessaoVisitas,
+} from './visitasApi';
 
 const dadosCliente = [
   { key: 'nome_cliente', label: 'Nome do cliente', required: true },
@@ -158,22 +161,24 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
   onNovo?: () => void;
 }) {
   const gerencial = !!filial;
-  const { viewport, pageSize: porPagina } = useViewportPageSize(!gerencial, 80, 24, 20);
+  const porPagina = gerencial ? 20 : TAMANHO_LOTE_VISITAS;
   const [pagina, setPagina] = useState(0);
   const [filtros, setFiltros] = useState(filtrosVazios);
   const [selecionado, setSelecionado] = useState<{ id: string; nome: string } | null>(null);
   const queryClient = useQueryClient();
   const ativos = Object.values(filtros).filter(Boolean).length;
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
-    placeholderData: gerencial ? undefined : keepPreviousData,
+    initialPageParam: pagina * porPagina,
+    getNextPageParam: (ultima, _paginas, offset) =>
+      gerencial ? undefined : proximoOffset(offset, ultima.rows.length, ultima.total),
     gcTime: gerencial ? 0 : undefined,
     retry: false,
     refetchOnWindowFocus: gerencial,
-    queryFn: async ({ signal }) => {
+    queryFn: ({ signal, pageParam }) => {
       const params = new URLSearchParams({
         escopo: gerencial ? 'gerencia' : 'meus',
-        offset: String(pagina * porPagina),
+        offset: String(pageParam),
         limit: String(porPagina),
         ...filial,
       });
@@ -182,6 +187,10 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
       }
       return carregar(params, signal);
     },
+    select: ({ pages }) => ({
+      total: pages[pages.length - 1].total,
+      rows: Array.from(new Map(pages.flatMap((lote) => lote.rows.map((relatorio) => [relatorio.id, relatorio] as const))).values()),
+    }),
   });
 
   const exclusao = useMutation({
@@ -193,8 +202,6 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
       void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
     },
   });
-
-  useEffect(() => { setPagina(0); }, [porPagina]);
 
   function buscar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -213,8 +220,8 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
 
   return (
     <Collapsible asChild>
-      <section aria-label="Histórico de visitas" data-vazio={query.isSuccess && query.data.total === 0 || undefined}
-        data-quantidade={query.isSuccess && query.data.rows.length > 0 ? Math.min(query.data.rows.length, 6) : undefined}
+      <section aria-label="Histórico de visitas" data-vazio={query.data && query.data.total === 0 || undefined}
+        data-quantidade={query.data && query.data.rows.length > 0 ? Math.min(query.data.rows.length, 6) : undefined}
         className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ComercialFilterBar
           ariaLabel="Filtros de visitas"
@@ -234,7 +241,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
                 </CollapsibleTrigger>
                 {!gerencial && atualizar}
               </div>
-              {query.isSuccess && (
+              {query.data && (
                 <p className="text-xs text-muted-foreground" role="status">
                   {query.data.total === 1 ? '1 relatório' : `${query.data.total} relatórios`}
                 </p>
@@ -277,13 +284,14 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
             </div>
           </form>
         </CollapsibleContent>
-        <div ref={viewport} className="flex min-h-0 flex-1 flex-col">
-        <ComercialDataViewport ariaLabel="Resultados dos relatórios de visitas" className="space-y-2 px-3 py-3 sm:px-4">
+        <div className="flex min-h-0 flex-1 flex-col">
+        <ComercialDataViewport key={gerencial ? undefined : JSON.stringify(filtros)}
+          ariaLabel="Resultados dos relatórios de visitas" className="space-y-2 px-3 py-3 sm:px-4">
           {query.isPending && <LoadingState message="Carregando relatórios" variant="content" className="min-h-full" />}
-          {query.isError && (
+          {query.isError && !query.isFetchNextPageError && (
             <ErrorState title="Não foi possível carregar os relatórios." message={query.error.message} onRetry={() => void query.refetch()} />
           )}
-          {query.isSuccess && query.data.total === 0 && (
+          {query.data?.total === 0 && (
             onNovo ? (
               <div className="visitas-vazio" role="status">
                 <span className="visitas-vazio__icone" aria-hidden="true"><FileText /></span>
@@ -293,7 +301,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
               </div>
             ) : <EmptyState title="Nenhum relatório encontrado." message={ativos ? 'Limpe os filtros para ver todos os relatórios.' : 'Os relatórios de visitas aparecem aqui após o envio.'} className="w-full" />
           )}
-          {query.isSuccess && query.data.rows.map((relatorio) => (
+          {query.data?.rows.map((relatorio) => (
             <details key={relatorio.id} className="pelegrini-panel pelegrini-disclosure group min-w-0 border">
               <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[inherit] px-3 py-2.5 transition-colors duration-200 hover:bg-muted/70 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0 space-y-0.5">
@@ -356,9 +364,13 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
               </div>
             </details>
           ))}
+          {!gerencial && query.data && query.data.total > 0 && (
+            <RolagemVisitas disponivel={query.hasNextPage && !query.isFetching}
+              buscando={query.isFetchingNextPage} erro={query.isFetchNextPageError} carregar={query.fetchNextPage} />
+          )}
         </ComercialDataViewport>
         </div>
-          {query.data && query.data.total > porPagina && (
+          {gerencial && query.data && query.data.total > porPagina && (
             <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 py-2 text-xs">
               <Button variant="outline" size="sm" disabled={query.isFetching || pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
               <span>Página {pagina + 1} de {Math.ceil(query.data.total / porPagina)}</span>

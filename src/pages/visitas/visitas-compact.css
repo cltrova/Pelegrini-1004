@@ -20,15 +20,15 @@
 .visitador-workspace { max-height: 100dvh; }
 .visitador-painel-tab {
   align-items: center;
-  justify-content: center;
-  padding: .75rem;
+  justify-content: flex-start;
+  padding: .65rem;
 }
 .visitador-painel {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  width: min(100%, 56rem);
-  max-height: min(66dvh, 42rem);
+  width: 100%;
+  max-height: 100%;
   min-height: 0;
   overflow: hidden;
   border: 1px solid rgb(138 174 212 / .25);
@@ -44,25 +44,25 @@
   border-top-color: rgb(163 102 9 / .5);
   background: rgb(249 252 255 / .86);
 }
+@media (min-width: 768px) {
+  .visitador-painel-tab {
+    padding-top: clamp(1rem, 6dvh, 4rem);
+  }
+  .visitador-painel {
+    width: min(100%, clamp(40rem, 56vw, 60rem));
+    max-height: min(68dvh, 40rem);
+  }
+}
 .visitador-painel:has([role="status"]):not(:has([data-quantidade], [data-vazio])) {
   min-height: min(11rem, 36dvh);
 }
-@media (min-width: 768px) {
-  .visitador-painel-tab {
-    justify-content: flex-start;
-    padding-top: clamp(1rem, 11dvh, 7rem);
-  }
-}
-@media (max-width: 767px) and (orientation: portrait) {
-  .visitador-painel-tab {
-    justify-content: flex-start;
-    padding-top: clamp(.8rem, 9dvh, 5rem);
-  }
-}
-.visitador-painel thead.bg-card,
 .visitador-painel details.pelegrini-panel { background-color: rgb(10 23 40 / .78); }
-.light .visitador-painel thead.bg-card,
 .light .visitador-painel details.pelegrini-panel { background-color: rgb(251 253 255 / .86); }
+.visitador-painel:has(.oficinas-visitador) {
+  background-color: rgb(11 24 41 / .77);
+  backdrop-filter: blur(6px);
+}
+.light .visitador-painel:has(.oficinas-visitador) { background-color: rgb(249 252 255 / .82); }
 .visitas-vazio {
   display: flex;
   flex-direction: column;
@@ -108,6 +108,7 @@
 }
 .oficinas-visitador { table-layout: fixed; }
 .oficinas-visitador tbody tr { height: 68px; }
+.visitador-painel .oficinas-visitador tbody tr { height: 50px; }
 .oficinas-visitador th:first-child { width: 55%; }
 .oficinas-visitador td { padding-top: 5px; padding-bottom: 5px; }
 .oficinas-visitador td:first-child button, .oficinas-visitador td:first-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 100%; }

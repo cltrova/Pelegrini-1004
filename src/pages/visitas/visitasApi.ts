@@ -84,6 +84,13 @@ export async function enviarVisita(payload: Visita) {
   return result.id;
 }
 
+export const TAMANHO_LOTE_VISITAS = 40;
+
+export function proximoOffset(offset: number, quantidade: number, total: number) {
+  const lidos = offset + quantidade;
+  return quantidade > 0 && lidos < total ? lidos : undefined;
+}
+
 export async function listarVisitas(params: URLSearchParams, signal: AbortSignal, accessToken?: string) {
   const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
   const result = await request<Pagina>(`${rota}?${params}`, { signal, headers }, 200);

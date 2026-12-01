@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight, ChevronDown, Filter, RefreshCw, Search, Wrench } from 'lucide-react';
 import { ComercialDataViewport } from '@/components/comercial/compact';
 import { LoadingState } from '@/components/common/LoadingState';
@@ -10,9 +10,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useViewportPageSize } from './useViewportPageSize';
+import { RolagemVisitas } from './RolagemVisitas';
 import { cn } from '@/lib/utils';
 import { formatCnpjDisplay, formatPeriod } from '@/utils/formatters';
-import type { CarregarOficinas, DadosOficina, SessaoVisitas, StatusOficina } from './visitasApi';
+import { proximoOffset, TAMANHO_LOTE_VISITAS, type CarregarOficinas, type DadosOficina, type SessaoVisitas, type StatusOficina } from './visitasApi';
 
 const statusLabels = {
   visitada: 'Com visita registrada',
@@ -33,21 +34,30 @@ type Props = {
 };
 
 export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onSelecionar, ambiente = false }: Props) {
-  const { viewport, pageSize: porPagina } = useViewportPageSize(Boolean(onSelecionar), 68, 52);
+  const { viewport, pageSize } = useViewportPageSize(Boolean(onSelecionar) && !ambiente, 68, 52);
+  const porPagina = ambiente ? TAMANHO_LOTE_VISITAS : pageSize;
   const [textoBusca, setTextoBusca] = useState('');
   const [status, setStatus] = useState<(typeof statusVisiveis)[number]>('todas');
   const [filtros, setFiltros] = useState(filtrosVazios);
   const [pagina, setPagina] = useState(0);
-  const query = useQuery({
-    queryKey: ['oficinas-visitas', onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina, porPagina],
+  const query = useInfiniteQuery({
+    queryKey: ['oficinas-visitas', ambiente ? 'rolagem' : onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina, porPagina],
+    initialPageParam: pagina * porPagina,
+    getNextPageParam: (ultima, _paginas, offset) =>
+      ambiente ? proximoOffset(offset, ultima.oficinas.length, ultima.total) : undefined,
     retry: false,
-    placeholderData: keepPreviousData,
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ ...filial, limit: String(porPagina), offset: String(pagina * porPagina) });
+    placeholderData: ambiente ? undefined : keepPreviousData,
+    queryFn: ({ signal, pageParam }) => {
+      const params = new URLSearchParams({ ...filial, limit: String(porPagina), offset: String(pageParam) });
       if (!onSelecionar) params.set('status', status);
       for (const [key, value] of Object.entries(filtros)) if (value) params.set(key, value);
       return carregar(params, signal);
     },
+    select: ({ pages }) => ({
+      catalogo: pages[0].catalogo,
+      total: pages[pages.length - 1].total,
+      oficinas: Array.from(new Map(pages.flatMap((lote) => lote.oficinas.map((oficina) => [oficina.id, oficina] as const))).values()),
+    }),
   });
   useEffect(() => { setPagina(0); }, [porPagina]);
   const catalogo = query.data?.catalogo;
@@ -56,8 +66,8 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
   const carregando = query.isPending || query.isPlaceholderData;
 
   useEffect(() => {
-    if (query.isSuccess && !carregando) setPagina((atual) => Math.min(atual, Math.max(paginas - 1, 0)));
-  }, [carregando, paginas, query.isSuccess]);
+    if (!ambiente && query.isSuccess && !carregando) setPagina((atual) => Math.min(atual, Math.max(paginas - 1, 0)));
+  }, [ambiente, carregando, paginas, query.isSuccess]);
 
   function aplicar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,8 +91,8 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
 
   return (
     <Collapsible asChild>
-      <section aria-label="Busca de oficinas" data-vazio={!carregando && query.isSuccess && total === 0 || undefined}
-        data-quantidade={!carregando && query.isSuccess && total > 0 ? Math.min(query.data.oficinas.length, 6) : undefined}
+      <section aria-label="Busca de oficinas" data-vazio={!carregando && query.data && total === 0 || undefined}
+        data-quantidade={!carregando && query.data && total > 0 ? Math.min(query.data.oficinas.length, 6) : undefined}
         className="flex min-h-0 min-w-0 flex-1 flex-col">
         {acoesContainer && createPortal(
           <div role="group" aria-label="Ações de oficinas" className="flex items-center gap-1.5">
@@ -153,10 +163,12 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
           )}
         </div>
         <div ref={viewport} className="flex min-h-0 flex-1 flex-col">
-        <ComercialDataViewport ariaLabel="Resultados da busca de oficinas" className="flex-1 px-3 py-2 sm:px-4">
+        <ComercialDataViewport key={ambiente ? JSON.stringify(filtros) : undefined}
+          ariaLabel="Resultados da busca de oficinas"
+          className={cn('flex-1 px-3 sm:px-4', ambiente ? 'pb-2' : 'py-2')}>
           {carregando && <LoadingState message="Carregando oficinas" variant="content" className="min-h-full" />}
-          {query.isError && <p role="alert" className="rounded-sm border bg-card p-3 text-sm text-destructive">{query.error.message}</p>}
-          {!carregando && query.isSuccess && (total === 0 ? (
+          {query.isError && !query.isFetchNextPageError && <p role="alert" className="rounded-sm border bg-card p-3 text-sm text-destructive">{query.error.message}</p>}
+          {!carregando && query.data && (total === 0 ? (
             ambiente ? (
               <div className="visitas-vazio" role="status">
                 <span className="visitas-vazio__icone" aria-hidden="true"><Wrench /></span>
@@ -228,12 +240,16 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
               </tbody>
             </table>
           ))}
+          {ambiente && query.data && total > 0 && (
+            <RolagemVisitas disponivel={query.hasNextPage && !query.isFetching}
+              buscando={query.isFetchingNextPage} erro={query.isFetchNextPageError} carregar={query.fetchNextPage} />
+          )}
         </ComercialDataViewport>
         </div>
         {query.data && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground sm:px-4">
             <span role="status">{total === 1 ? '1 resultado' : `${total.toLocaleString('pt-BR')} resultados`}</span>
-            {paginas > 1 && (
+            {!ambiente && paginas > 1 && (
               <div className="flex items-center gap-2">
                 <Button type="button" variant="outline" size="sm" disabled={query.isFetching || pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
                 <span>Página {pagina + 1} de {paginas}</span>
