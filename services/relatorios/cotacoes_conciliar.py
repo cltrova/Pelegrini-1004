@@ -15,6 +15,9 @@ TABELAS = SQL.index('from  Pedidos P')
 ORDEM = SQL.index('Order by\n')
 CHAVES = (SQL[:SELECAO] + 'SELECT P.CodPedido,COUNT_BIG(*)\n' + SQL[TABELAS:ORDEM]
           + ' GROUP BY P.CodPedido OPTION(MAXDOP 1,RECOMPILE)')
+CHAVES_LOTE = CHAVES.replace(
+    'from  Pedidos P', 'FROM dbo.Pedidos P WITH (FORCESEEK, INDEX(PK_Pedidos))'
+).replace('where (P.TipoPedido = 2)', 'where (P.TipoPedido = 2) AND P.CodPedido >= %s AND P.CodPedido < %s')
 RELEITURA = SQL.replace('where (P.TipoPedido = 2)', 'where (P.TipoPedido = 2) AND P.CodPedido IN %s')
 
 
@@ -63,18 +66,33 @@ def conciliar(arquivo, empresa, credencial, tunel):
               JOIN dbo.Pedidos p ON p.CodEntidade=c.Codigo AND p.Empresa=%s AND p.TipoPedido=2''',
             (desde, filial, desde, filial))
         afetados = {int(p) for p, in cur.fetchall()}
-        confirmada = local.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conciliacao'"
-        ).fetchone() and local.execute('SELECT versao FROM conciliacao').fetchone() == (desde,)
-        antigos = dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'))
-        atuais = antigos
-        if afetados or not confirmada:
-            # Revisar a associação de todos os pedidos cobre também conversões
-            # cuja chave anterior deixou de estar disponível no Change Tracking.
-            cur.execute(CHAVES, args)
-            atuais = {int(pedido): qtd for pedido, qtd in cur.fetchall()}
+        confirmada = (local.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('conciliacao','conversoes')"
+        ).fetchone() == (2,) and local.execute('SELECT versao FROM conciliacao').fetchone() == (desde,))
+        cur.execute('''SELECT DISTINCT CodPedidoOriginou FROM dbo.Pedidos
+            WHERE Empresa=%s AND TipoPedido=0 AND CodPedidoOriginou IS NOT NULL
+            OPTION(MAXDOP 1)''', (filial,))
+        conversoes = {int(pedido) for pedido, in cur.fetchall()}
+        atuais = None
+        if confirmada:
+            anteriores = {p for p, in local.execute('SELECT pedido FROM conversoes')}
+            afetados.update(anteriores ^ conversoes)
+        else:
+            # Primeira conciliação: a lista completa também cobre vínculos removidos
+            # durante a captura inicial, antes de existir uma tabela de conversões.
+            if empresa == '10041':
+                cur.execute('SELECT MIN(CodPedido),MAX(CodPedido) FROM dbo.Pedidos WHERE Empresa=%s', (filial,))
+                minimo, maximo = cur.fetchone()
+                atuais = {}
+                for inicio in range(int(minimo or 0), int(maximo or -1) + 1, 200_000):
+                    cur.execute(CHAVES_LOTE, (*args, inicio, inicio + 200_000))
+                    atuais.update((int(pedido), qtd) for pedido, qtd in cur.fetchall())
+            else:
+                cur.execute(CHAVES, args)
+                atuais = {int(pedido): qtd for pedido, qtd in cur.fetchall()}
+            antigos = dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'))
             afetados.update(p for p in antigos.keys() | atuais.keys() if antigos.get(p) != atuais.get(p))
-        afetados.intersection_update(antigos.keys() | atuais.keys())
+            afetados.intersection_update(antigos.keys() | atuais.keys())
         pedidos = sorted(afetados)
         with local:
             for inicio in range(0, len(pedidos), 200):
@@ -83,15 +101,21 @@ def conciliar(arquivo, empresa, credencial, tunel):
                 linhas = cur.fetchall()
                 local.executemany('DELETE FROM cotacoes WHERE pedido=?', ((p,) for p in lote))
                 local.executemany('INSERT INTO cotacoes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', linhas)
-            if dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido')) != atuais:
+            if atuais is not None and dict(local.execute(
+                'SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'
+            )) != atuais:
                 raise ValueError('Quantidade por pedido diverge da origem')
             cur.execute('ROLLBACK')
+            local.execute('CREATE TABLE IF NOT EXISTS conversoes(pedido INTEGER PRIMARY KEY)')
+            local.execute('DELETE FROM conversoes')
+            local.executemany('INSERT INTO conversoes VALUES (?)', ((p,) for p in conversoes))
             local.execute('CREATE TABLE IF NOT EXISTS conciliacao(versao INTEGER NOT NULL)')
             local.execute('DELETE FROM conciliacao')
             local.execute('INSERT INTO conciliacao VALUES (?)', (versao,))
             local.execute('UPDATE estado SET versao=?,origem=?',
                           (versao, instante.replace(tzinfo=timezone.utc).isoformat()))
-        return sum(atuais.values()), len(pedidos), versao
+        total, = local.execute('SELECT COUNT(*) FROM cotacoes').fetchone()
+        return total, len(pedidos), versao
 
 
 if __name__ == '__main__':

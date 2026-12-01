@@ -95,6 +95,6 @@ if __name__ == '__main__':
     parser.add_argument('arquivo', type=Path)
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
-    parser.add_argument('--lote', type=int, choices=(250, 500, 1000, 2000), default=2000)
+    parser.add_argument('--lote', type=int, choices=(250, 500, 1000, 2000, 8000), default=2000)
     args = parser.parse_args()
     print(capturar(args.arquivo, args.empresa, args.sql, args.tunel, args.lote), flush=True)
