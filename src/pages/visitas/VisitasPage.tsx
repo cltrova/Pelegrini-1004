@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronDown, Filter, LogOut, RefreshCw, Send } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Filter, LogOut, Moon, RefreshCw, Send, Sun } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
@@ -354,6 +355,8 @@ export function AreaVisitas({
   const [versaoFormulario, setVersaoFormulario] = useState(0);
   const queryClient = useQueryClient();
   const wizard = filial.filial_id === 'chevrolet';
+  const { resolvedTheme, setTheme } = useTheme();
+  const escuro = resolvedTheme !== 'light';
 
   function atualizarRelatorios() {
     void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
@@ -407,8 +410,14 @@ export function AreaVisitas({
           <TabsTrigger value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>
           <TabsTrigger value="historico" disabled={enviando}>Meus relatórios</TabsTrigger>
         </TabsList>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className={`flex flex-wrap items-center gap-2 ${wizard ? '' : 'ml-auto justify-end'}`}>
           <div ref={setAcoesOficinas} className="shrink-0 empty:hidden" />
+          {wizard && <Button type="button" variant="outline" size="icon"
+            aria-label={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            title={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            onClick={() => setTheme(escuro ? 'light' : 'dark')}>
+            {escuro ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+          </Button>}
           {acoes}
         </div>
       </div>

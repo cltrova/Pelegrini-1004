@@ -10,9 +10,10 @@
 
 [data-registro-chevrolet="true"] > .visita-navegacao {
   z-index: 1;
-  align-self: center;
-  width: min(calc(100% - 1.25rem), 52rem);
-  padding: max(.5rem, env(safe-area-inset-top)) 0 .3rem;
+  align-self: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  padding: max(.5rem, env(safe-area-inset-top)) .625rem .3rem;
   border: 0;
 }
 @media (max-width: 470px) {
@@ -74,11 +75,10 @@
 
 .visita-wizard__progresso {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: clamp(.35rem, 1.4vw, 1rem);
 }
-.visita-wizard__tema { color: var(--visita-texto-secundario); }
 
 .visita-wizard__passos ol {
   display: grid;
@@ -362,7 +362,6 @@
     padding-inline: 0;
     font-size: .67rem;
   }
-  .visita-wizard__tema { align-self: center; }
   .visita-wizard__numero { width: 1.28rem; height: 1.28rem; }
   .visita-wizard__numero svg { width: .75rem; height: .75rem; }
   .visita-wizard__etapa-cabecalho { flex-wrap: wrap; }

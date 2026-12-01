@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardCheck, LoaderCircle, Moon, Search, Sun } from 'lucide-react';
-import { useTheme } from 'next-themes';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardCheck, LoaderCircle, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -131,8 +130,6 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
   const foco = useRef<CampoObrigatorio | 'titulo' | null>(null);
   const bloqueioEnvio = useRef(false);
   const transicao = useRef<{ skipTransition: () => void } | null>(null);
-  const { resolvedTheme, setTheme } = useTheme();
-  const escuro = resolvedTheme !== 'light';
   const topoEtapa = etapas[etapa - 1];
   const bairro = dados.cidade === referenciaCliente?.cidade && dados.cnpj === formatCnpjDisplay(referenciaCliente.cnpj)
     ? referenciaCliente.bairro : null;
@@ -269,12 +266,6 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
                 );
               })}</ol>
             </nav>
-            <Button className="visita-wizard__tema" type="button" variant="ghost" size="icon"
-              aria-label={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
-              title={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
-              onClick={() => setTheme(escuro ? 'light' : 'dark')}>
-              {escuro ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-            </Button>
           </div>
 
           {confirmado ? (
