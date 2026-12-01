@@ -329,6 +329,26 @@ class ApiTest(unittest.TestCase):
         invalid = {**BODY, "avaliacoes": {**BODY["avaliacoes"], "Prazo": ["incompleto"]}}
         self.assertEqual(self.client.post(PATH, json=invalid).status_code, 422)
 
+    def test_delete_checks_report_author_and_reports_missing(self):
+        with patch("app.connect") as connect:
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchone.return_value = (123,)
+            response = self.client.delete(PATH + "/123")
+            self.assertEqual(response.status_code, 204, response.text)
+            sql, params = cursor.execute.call_args.args
+            self.assertIn("visitador_id", sql)
+            self.assertEqual(params, (123, self.user.id))
+            connect.return_value.commit.assert_called_once()
+            cursor.fetchone.return_value = None
+            self.assertEqual(self.client.delete(PATH + "/124").status_code, 404)
+
+    def test_manager_cannot_delete_a_visit_report(self):
+        from app import Identity
+        self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
+        with patch("app.connect") as connect:
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 403)
+            connect.assert_not_called()
+
     def test_address_is_saved_and_returned_for_visitor_and_manager(self):
         import json
         from app import COLUNAS, Identity

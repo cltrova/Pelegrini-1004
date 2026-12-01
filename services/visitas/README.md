@@ -106,7 +106,7 @@ O ambiente local usa SQL Server com banco isolado e três perfis fictícios. Use
 
 ## Implantação após o aceite
 
-1. Execute `schema.sql` e `auth_schema.sql` no banco interno de Visitas. A conta da API precisa de `SELECT, INSERT` em `RelatoriosVisitas`, `VisitasUsuarios` e `VisitasFiliais`, `UPDATE` nas colunas `VisitasUsuarios.falhas`, `bloqueado_ate`, `senha_hash` e `troca_senha_pendente`, `SELECT, INSERT, DELETE` em `VisitasSessoes` e `SELECT, INSERT, UPDATE` em `VisitasGerenciaPortal`.
+1. Execute `schema.sql` e `auth_schema.sql` no banco interno de Visitas. A conta da API precisa de `SELECT, INSERT, DELETE` em `RelatoriosVisitas`, `SELECT, INSERT` em `VisitasUsuarios` e `VisitasFiliais`, `UPDATE` nas colunas `VisitasUsuarios.falhas`, `bloqueado_ate`, `senha_hash` e `troca_senha_pendente`, `SELECT, INSERT, DELETE` em `VisitasSessoes` e `SELECT, INSERT, UPDATE` em `VisitasGerenciaPortal`.
 2. Configure `VISITAS_SQL_SERVER`, `VISITAS_SQL_PORT` (opcional), `VISITAS_SQL_DATABASE`, `VISITAS_SQL_USER` e `VISITAS_SQL_PASSWORD` para o serviço. Para a gerência, configure `VISITAS_PORTAL_AUTH_HOST` e `VISITAS_PORTAL_ANON_KEY` com o domínio de autenticação e a chave pública que o portal já usa.
 3. Cadastre os visitadores pelo formulário do Master. A gerência usa a conta do Comercial com as permissões configuradas no portal.
 4. Instale `requirements.txt` e inicie com `python -m uvicorn app:app --host 127.0.0.1 --port 4318` a partir de `services/visitas`. Use os proxies do repositório para as rotas HTTPS de Visitas. No Vite, o proxy usa `VISITAS_API_TARGET`.

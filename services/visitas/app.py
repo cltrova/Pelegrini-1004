@@ -5,9 +5,9 @@ from contextlib import closing
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from auth import Empresa, Filial, Identity, chave_filial, identity, router
@@ -202,6 +202,27 @@ def listar(
                       avaliacoes=json.loads(report["avaliacoes"]))
         reports.append(report)
     return {"relatorios": reports, "total": total}
+
+
+@app.delete("/operacional/visitas/relatorios/{relatorio_id}", status_code=204)
+def excluir(relatorio_id: Annotated[int, Path(ge=1, le=9223372036854775807)], user: CurrentUser):
+    if "visitador" not in user.roles:
+        raise HTTPException(403, "Perfil de visitador obrigatório.")
+    try:
+        with closing(connect()) as db:
+            cursor = db.cursor()
+            cursor.execute(
+                "DELETE FROM dbo.RelatoriosVisitas OUTPUT DELETED.id WHERE id = %s AND visitador_id = %s",
+                (relatorio_id, user.id),
+            )
+            removido = cursor.fetchone()
+            db.commit()
+    except DatabaseError:
+        logging.getLogger(__name__).error("Falha ao excluir relatório de visita no SQL Server.")
+        raise HTTPException(503, "Não foi possível excluir o relatório.") from None
+    if not removido:
+        raise HTTPException(404, "Relatório não encontrado.")
+    return Response(status_code=204)
 
 
 @app.get("/operacional/visitas/oficinas", response_model=PaginaOficinas)

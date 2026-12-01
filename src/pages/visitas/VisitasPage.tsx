@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronDown, Filter, LogOut, Moon, RefreshCw, Send, Sun } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Filter, LogOut, Moon, RefreshCw, Send, Sun, Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
@@ -22,7 +22,7 @@ import { VisitaWizard } from './VisitaWizard';
 import { camposAvaliacao as campos, dataDaVisitaHoje, formatarCampoCnpj, itensVisita as itens, type EstadoRascunho } from './visitaFormulario';
 import './visitas-compact.css';
 import { useViewportPageSize } from './useViewportPageSize';
-import { buscarOficinas, enviarVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
+import { buscarOficinas, enviarVisita, excluirVisita, listarVisitas, type CarregarOficinas, type DadosOficina, type SessaoVisitas } from './visitasApi';
 
 const dadosCliente = [
   { key: 'nome_cliente', label: 'Nome do cliente', required: true },
@@ -158,6 +158,8 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
   const { viewport, pageSize: porPagina } = useViewportPageSize(!gerencial, 80, 24, 20);
   const [pagina, setPagina] = useState(0);
   const [filtros, setFiltros] = useState(filtrosVazios);
+  const [selecionado, setSelecionado] = useState<{ id: string; nome: string } | null>(null);
+  const queryClient = useQueryClient();
   const ativos = Object.values(filtros).filter(Boolean).length;
   const query = useQuery({
     queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
@@ -176,6 +178,16 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
         if (value) params.set(key, value);
       }
       return carregar(params, signal);
+    },
+  });
+
+  const exclusao = useMutation({
+    mutationFn: excluirVisita,
+    onSuccess: () => {
+      setSelecionado(null);
+      if (pagina > 0 && query.data && query.data.total - 1 <= pagina * porPagina) setPagina(pagina - 1);
+      void queryClient.invalidateQueries({ queryKey: ['relatorios-visitas'] });
+      void queryClient.invalidateQueries({ queryKey: ['oficinas-visitas'] });
     },
   });
 
@@ -282,6 +294,15 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
                 <ChevronDown aria-hidden="true" className="h-4 w-4 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
               </summary>
               <div className="pelegrini-disclosure-content space-y-3 border-t px-4 py-3">
+                {!gerencial && (
+                  <div className="flex justify-end">
+                    <Button type="button" variant="outline" size="sm"
+                      aria-label={`Excluir relatório de ${relatorio.nome_cliente}`}
+                      onClick={() => { exclusao.reset(); setSelecionado({ id: relatorio.id, nome: relatorio.nome_cliente }); }}>
+                      <Trash2 aria-hidden="true" className="mr-2 h-4 w-4" />Excluir relatório
+                    </Button>
+                  </div>
+                )}
                 <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                   {dadosCliente.filter(({ key }) => key !== 'nome_cliente' && key !== 'data_visita').map(({ key, label }) => (
                     <div key={key} className="min-w-0">
@@ -334,6 +355,26 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
             </div>
           )}
 
+        <AlertDialog open={!!selecionado} onOpenChange={aberto => {
+          if (!aberto && !exclusao.isPending) setSelecionado(null);
+        }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Excluir relatório?</AlertDialogTitle>
+              <AlertDialogDescription>
+                O relatório de {selecionado?.nome} será excluído permanentemente.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {exclusao.isError && <p role="alert" className="text-sm text-destructive">{exclusao.error.message}</p>}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={exclusao.isPending}>Cancelar</AlertDialogCancel>
+              <Button type="button" variant="destructive" disabled={exclusao.isPending}
+                onClick={() => { if (selecionado) exclusao.mutate(selecionado.id); }}>
+                {exclusao.isPending ? 'Excluindo…' : 'Confirmar exclusão'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </section>
     </Collapsible>
   );
@@ -411,7 +452,8 @@ export function AreaVisitas({
     );
   }
   return (
-    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
+    <Tabs className="flex min-h-0 flex-1 flex-col overflow-hidden" data-visitas-chevrolet={wizard || undefined}
+      data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
       activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
       <div className="visita-navegacao flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
         <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
@@ -438,14 +480,17 @@ export function AreaVisitas({
         ) : <Formulario key={versaoFormulario} filial={filial} oficina={oficina}
           onEnviado={() => { atualizarRelatorios(); mostrarHistorico(); }} />}
       </TabsContent>
-      <TabsContent value="oficinas" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+      <TabsContent value="oficinas" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
+        <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
         <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas}
           onSelecionar={(dados) => {
             setOficina((atual) => ({ ...dados, versao: (atual?.versao ?? 0) + 1 }));
             setAba('novo');
           }} />
+        </div>
       </TabsContent>
-      <TabsContent value="historico" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+      <TabsContent value="historico" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
+        <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
         {enviado && (
           <div role="status" className="shrink-0 px-3 pt-2 sm:px-4">
             <EnterpriseBadge tone="positive" className="whitespace-normal text-xs">
@@ -455,6 +500,7 @@ export function AreaVisitas({
           </div>
         )}
         <Historico usuario={usuario} />
+        </div>
       </TabsContent>
     </Tabs>
   );

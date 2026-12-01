@@ -93,6 +93,11 @@ export async function listarVisitas(params: URLSearchParams, signal: AbortSignal
   return { rows: result.relatorios, total: result.total };
 }
 
+export function excluirVisita(id: string) {
+  return request<void>(`${rota}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 204,
+    'Não foi possível excluir o relatório. Tente novamente.');
+}
+
 export type StatusOficina = 'visitada' | 'sem_visita' | 'a_conferir';
 export type DadosOficina = Pick<Visita, 'nome_cliente' | 'cnpj' | 'cidade'> & { bairro?: string | null };
 

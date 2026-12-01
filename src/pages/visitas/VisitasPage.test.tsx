@@ -328,6 +328,51 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
   });
 
+  it('pede confirmação antes de excluir um relatório e atualiza o histórico', async () => {
+    let excluido = false;
+    mock.fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'DELETE') {
+        excluido = true;
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ total: excluido ? 0 : 1, relatorios: excluido ? [] : [{
+        id: '1', nome_cliente: 'Oficina Central', data_visita: '2026-11-23', cidade: 'Uberlândia', avaliacoes: {},
+      }] });
+    });
+    renderPage();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Meus relatórios' }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByText('Oficina Central'));
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir relatório de Oficina Central' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Oficina Central');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(mock.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir relatório de Oficina Central' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    expect(await screen.findByText('Nenhum relatório encontrado.')).toBeVisible();
+    expect(mock.fetch.mock.calls.some(([url, init]) => url === '/operacional/visitas/relatorios/1' && init?.method === 'DELETE')).toBe(true);
+  });
+
+  it('mantém a exclusão indisponível na visualização gerencial', async () => {
+    renderPage(true);
+    fireEvent.click(await screen.findByText('Oficina Central'));
+    expect(screen.queryByRole('button', { name: /Excluir relatório/ })).not.toBeInTheDocument();
+  });
+
+  it('mantém o relatório e informa erro quando a exclusão falha', async () => {
+    const responderRelatorios = mock.fetch.getMockImplementation()!;
+    mock.fetch.mockImplementation(async (url, init) => init?.method === 'DELETE'
+      ? Response.json({ detail: 'Não foi possível excluir o relatório.' }, { status: 503 })
+      : responderRelatorios(url, init));
+    renderPage();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Meus relatórios' }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByText('Oficina Central'));
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir relatório de Oficina Central' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível excluir o relatório.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByText('Oficina Central')).toBeVisible();
+  });
+
   it('atualiza Meus relatórios pelo botão ao lado dos filtros e mantém o filtro aplicado', async () => {
     renderPage();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Meus relatórios' }), { button: 0, ctrlKey: false });
