@@ -355,25 +355,27 @@ class ApiTest(unittest.TestCase):
 
         payload = {**BODY, "cep": "01001-000", "logradouro": "Praça da Sé",
                    "numero": "10", "complemento": "Sala 2", "bairro": "Sé", "cidade": "São Paulo - SP"}
-        row_data = {**payload, "data_visita": date(2026, 11, 24),
-                    "avaliacoes": json.dumps(payload["avaliacoes"], ensure_ascii=False)}
-        row = (123, self.user.name, *(row_data[column] for column in COLUNAS))
+        address = {key: payload[key] for key in ("cep", "logradouro", "numero", "complemento", "bairro")}
         with patch("app.connect") as connect:
             cursor = connect.return_value.cursor.return_value
             cursor.fetchone.return_value = (123,)
             response = self.client.post(PATH, json=payload)
             self.assertEqual(response.status_code, 201, response.text)
-            inserted = cursor.execute.call_args.args[1]
-            self.assertEqual(inserted[2 + COLUNAS.index("bairro")], "Sé")
+            sql, inserted = cursor.execute.call_args.args
+            self.assertNotIn("bairro", sql)
+            self.assertEqual(json.loads(inserted[-1]), {**payload["avaliacoes"], "_endereco": address})
+            row_data = dict(zip(COLUNAS, inserted[2:]))
+            row_data["data_visita"] = date(2026, 11, 24)
+            row = (123, self.user.name, *(row_data[column] for column in COLUNAS))
             cursor.fetchone.return_value = (1,)
             cursor.fetchall.return_value = [row]
             visitor = self.client.get(PATH, params={"escopo": "meus"})
             self.assertEqual(visitor.status_code, 200, visitor.text)
-            self.assertEqual(visitor.json()["relatorios"][0]["logradouro"], "Praça da Sé")
+            self.assertEqual(visitor.json()["relatorios"][0], {**payload, "id": "123", "visitador_nome": self.user.name})
             self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
             manager = self.client.get(PATH, params={**CHEVROLET, "escopo": "gerencia"})
             self.assertEqual(manager.status_code, 200, manager.text)
-            self.assertEqual(manager.json()["relatorios"][0]["cep"], "01001-000")
+            self.assertEqual(manager.json(), visitor.json())
 
     def test_previous_reports_return_empty_address_fields(self):
         import json
@@ -381,8 +383,6 @@ class ApiTest(unittest.TestCase):
 
         row_data = {**BODY, "data_visita": date(2026, 11, 24),
                     "avaliacoes": json.dumps(BODY["avaliacoes"])}
-        for field in ("cep", "logradouro", "numero", "complemento", "bairro"):
-            row_data[field] = None
         with patch("app.connect") as connect:
             cursor = connect.return_value.cursor.return_value
             cursor.fetchone.return_value = (1,)

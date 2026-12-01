@@ -112,9 +112,11 @@ def filtro_gerencia(user: Identity, company: Empresa | None, branch: Filial | No
         return ["filial_id = %s", "cod_empresa_bi IN ('1004', '10041')"], [branch]
     return ["filial_id = %s", "cod_empresa_bi = %s"], [branch, company]
 
+CAMPOS_ENDERECO = ("cep", "logradouro", "numero", "complemento", "bairro")
+CHAVE_ENDERECO = "_endereco"
+
 COLUNAS = (
     "cod_empresa_bi", "filial_id", "nome_cliente", "data_visita", "cnpj", "cidade",
-    "cep", "logradouro", "numero", "complemento", "bairro",
     "segmento", "diesel", "responsaveis_compras", "funcao", "avaliacoes",
 )
 
@@ -125,6 +127,9 @@ def criar(relatorio: Visita, user: CurrentUser):
         raise HTTPException(403, "Perfil de visitador obrigatório.")
     check_branch(user, relatorio.cod_empresa_bi, relatorio.filial_id)
     dados = relatorio.model_dump(mode="json")
+    endereco = {campo: dados[campo] for campo in CAMPOS_ENDERECO}
+    if any(endereco.values()):
+        dados["avaliacoes"][CHAVE_ENDERECO] = endereco
     dados["avaliacoes"] = json.dumps(dados["avaliacoes"], ensure_ascii=False)
     try:
         with closing(connect()) as db:
@@ -196,10 +201,11 @@ def listar(
     reports = []
     for row in rows:
         report = dict(zip(columns, row))
-        for campo in ("cep", "logradouro", "numero", "complemento", "bairro"):
-            report[campo] = report[campo] or ""
+        avaliacoes = json.loads(report["avaliacoes"])
+        endereco = avaliacoes.pop(CHAVE_ENDERECO, {})
+        report.update({campo: endereco.get(campo, "") for campo in CAMPOS_ENDERECO})
         report.update(id=str(report["id"]), data_visita=report["data_visita"].isoformat(),
-                      avaliacoes=json.loads(report["avaliacoes"]))
+                      avaliacoes=avaliacoes)
         reports.append(report)
     return {"relatorios": reports, "total": total}
 
