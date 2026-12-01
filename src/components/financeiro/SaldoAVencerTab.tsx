@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -124,7 +126,12 @@ export interface SaldoAVencerFiltros {
   mes?: string;
 }
 
-export function SaldoAVencerTab({ filtros }: { filtros?: SaldoAVencerFiltros }) {
+export function SaldoAVencerTab({
+  filtros, exportTarget,
+}: {
+  filtros?: SaldoAVencerFiltros;
+  exportTarget?: HTMLElement | null;
+}) {
   // Rascunho (não aplica nada) x aplicado (usado por cards/tabela/exportação)
   const [draftBusca, setDraftBusca] = useState('');
   const [draftAteData, setDraftAteData] = useState('');
@@ -725,7 +732,17 @@ export function SaldoAVencerTab({ filtros }: { filtros?: SaldoAVencerFiltros }) 
                   Parcelas abertas agrupadas por mês de vencimento, com NF/pedido, parcela, original, recebido e saldo líquido.
                 </p>
               </div>
-              {detalhe.linhas.length > 0 && <Button variant="outline" size="sm" onClick={exportDetalhe}><Download className="mr-2 h-4 w-4" />Baixar lista</Button>}
+              {detalhe.linhas.length > 0 && (exportTarget ? createPortal(
+                <WorkspaceIconButton label="Exportar parcelas da carteira em Excel" onClick={exportDetalhe} className="financial-filter-control">
+                  <Download aria-hidden="true" className="size-4" />
+                </WorkspaceIconButton>,
+                exportTarget,
+              ) : (
+                <Button variant="outline" size="sm" onClick={exportDetalhe}>
+                  <Download aria-hidden="true" className="mr-2 size-4" />
+                  Baixar lista
+                </Button>
+              ))}
               <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
                 {detalhe.linhas.length} vencimento(s)
               </Badge>
@@ -973,7 +990,17 @@ export function SaldoAVencerTab({ filtros }: { filtros?: SaldoAVencerFiltros }) 
               Participacao <ArrowUpDown className="ml-1 h-3 w-3" />
             </Button>
           </div>
-          {filtrados.length > 0 && <div className="flex justify-end"><Button variant="outline" size="sm" onClick={exportRanking}><Download className="mr-2 h-4 w-4" />Baixar lista</Button></div>}
+          {filtrados.length > 0 && (exportTarget ? createPortal(
+            <WorkspaceIconButton label="Exportar ranking de clientes em Excel" onClick={exportRanking} className="financial-filter-control">
+              <Download aria-hidden="true" className="size-4" />
+            </WorkspaceIconButton>,
+            exportTarget,
+          ) : (
+            <Button variant="outline" size="sm" onClick={exportRanking}>
+              <Download aria-hidden="true" className="mr-2 size-4" />
+              Baixar lista
+            </Button>
+          ))}
           <div className="financial-data-viewport overflow-x-auto rounded-xl border border-border/60 bg-background/35">
           <table className="w-full text-sm">
             <thead>

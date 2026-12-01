@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Download, Info, ArrowRight, FileBarChart2, BookOpen, ChevronDown } from 'lucide-react';
+import { Info, ArrowRight, FileBarChart2, BookOpen, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DFCLinha } from '@/types/variacao';
 import { formatCurrency } from '@/utils/formatters';
 import { Button } from '@/components/ui/button';
 import { DFCExpandableRow } from './DFCExpandableRow';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { exportDFCToExcel } from '@/utils/dfcExport';
 
 const TOTALIZADOR_INFO: Record<string, string> = {
   resultado_ajustado: 'Lucro Líquido + Depreciação + Amortização + Provisão p/ Créd. Liq. Duvidosa + Ajuste Credor + Equivalência Patrimonial',
@@ -33,9 +32,6 @@ const MESES_LABEL: Record<string, string> = {
 
 export function DFCTable({ linhas, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2 }: DFCTableProps) {
   const [showMetodologia, setShowMetodologia] = useState(false);
-  const handleExport = () => {
-    exportDFCToExcel({ linhas, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2 });
-  };
   const formatVariacao = (value: number | null) => {
     if (value === null) return '';
     return `${value.toFixed(0)}%`;
@@ -238,15 +234,6 @@ export function DFCTable({ linhas, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPer
             <BookOpen className="h-3.5 w-3.5" />
             Como calculamos
             <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', showMetodologia && 'rotate-180')} />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExport}
-            className="financial-filter-control h-8 gap-2 border-border/60 bg-background hover:border-primary/40 hover:text-primary transition-colors"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Exportar Excel
           </Button>
         </div>
       </div>

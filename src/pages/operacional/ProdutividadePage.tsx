@@ -4,6 +4,7 @@ import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { ProdutividadeAtividades } from '@/components/operacional/ProdutividadeAtividades';
 import { ProdutividadeDashboard, type ProdutividadeLinha, type ProdutividadeResumo } from '@/components/operacional/ProdutividadeDashboard';
 import type { ProdutividadeColaborador } from '@/components/operacional/produtividadeColaborador';
@@ -108,10 +109,9 @@ function FiltrosProdutividade({ value, onApply }: { value: Filtros; onApply: (fi
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-2">
+        <WorkspaceIconButton active={activeCount > 0} label={activeCount ? `Filtros (${activeCount})` : 'Filtros'} title="Filtros">
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-          Filtros{activeCount > 0 && ' (' + activeCount + ')'}
-        </Button>
+        </WorkspaceIconButton>
       </PopoverTrigger>
       <PopoverContent aria-label="Filtros de produtividade" align="end" className="operational-overlay w-[min(92vw,24rem)] p-3">
         <form className="space-y-3" onSubmit={event => {
@@ -159,6 +159,7 @@ export default function ProdutividadePage() {
   const [filters, setFilters] = useState(filtrosIniciais);
   const [activeTab, setActiveTab] = useState(overviewTab);
   const [collaborator, setCollaborator] = useState<ProdutividadeColaborador | null>(null);
+  const [activityActions, setActivityActions] = useState<HTMLDivElement | null>(null);
   const activityPanel = useRef<HTMLElement>(null);
   const focusActivity = useRef(false);
   const { inicio, fim, filial } = filters;
@@ -192,24 +193,27 @@ export default function ProdutividadePage() {
   const periodo = inicio === fim ? formatDate(inicio) : formatDate(inicio) + ' a ' + formatDate(fim);
   return (
     <main className="operational-dashboard flex h-full min-h-0 min-w-0 flex-col overflow-auto" aria-label="Produtividade diária">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-2 sm:px-3">
-        <PelegriniTabs ariaLabel="Visões de produtividade" className="estoque-tabs min-w-0 basis-full sm:basis-auto"
+      <WorkspaceToolbar
+        className="px-2 pt-2 sm:px-3 max-md:pl-14 [&>div:first-child]:basis-28"
+        actions={(
+          <>
+            <WorkspaceIconButton label="Atualizar dados" aria-busy={query.isFetching || undefined}
+              disabled={query.isFetching} onClick={() => void query.refetch()}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </WorkspaceIconButton>
+            <div className="contents" ref={setActivityActions} />
+            <FiltrosProdutividade value={filters} onApply={setFilters} />
+          </>
+        )}
+      >
+        <PelegriniTabs ariaLabel="Visões de produtividade" className="estoque-tabs"
           value={activeTab} onValueChange={setActiveTab}
           items={[
             { value: overviewTab, label: 'Visão geral' },
             { value: activityTab, label: 'Atividades por dia e responsável' },
           ]} />
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          <span className="text-xs font-medium tabular-nums text-foreground" aria-live="polite">{periodo}</span>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <FiltrosProdutividade value={filters} onApply={setFilters} />
-            <Button type="button" variant="outline" size="icon" className="h-8 w-8" title="Atualizar dados"
-              aria-label="Atualizar dados" disabled={query.isFetching} onClick={() => void query.refetch()}>
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      </div>
+      </WorkspaceToolbar>
+      <p className="shrink-0 px-2 pt-1 text-xs font-medium tabular-nums text-foreground sm:px-3" aria-live="polite">{periodo}</p>
       {query.isLoading && <LoadingState message="Carregando produtividade" variant="content" />}
       {query.isError && <ErrorState message={query.error instanceof Error ? query.error.message : 'Não foi possível consultar os dados.'} onRetry={() => query.refetch()} />}
       <section id={'pelegrini-tabpanel-' + overviewTab} aria-labelledby={'pelegrini-tab-' + overviewTab}
@@ -224,7 +228,7 @@ export default function ProdutividadePage() {
         ref={activityPanel} role="tabpanel" tabIndex={0} hidden={activeTab !== activityTab} className="p-2 outline-none sm:p-3">
         {activeTab === activityTab && query.data && (
           <ProdutividadeAtividades rows={query.data.por_dia_responsavel} periodo={filters}
-            collaborator={collaborator} onCollaboratorChange={setCollaborator} />
+            collaborator={collaborator} onCollaboratorChange={setCollaborator} actionsContainer={activityActions} />
         )}
       </section>
     </main>

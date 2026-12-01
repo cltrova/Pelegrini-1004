@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronRight, ChevronDown, Minus, FileSpreadsheet } from 'lucide-react';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 
 import { cn } from '@/lib/utils';
@@ -13,6 +15,7 @@ import { Label } from '@/components/ui/label';
 interface DreGroupedTableProps {
   data: DreRecord[];
   className?: string;
+  exportTarget?: HTMLElement | null;
 }
 
 type ViewMode = 'total' | 'ano' | 'mes' | 'mesAno';
@@ -90,7 +93,7 @@ function formatMesOnly(mes: string): string {
   return meses[parseInt(mes) - 1] || mes;
 }
 
-export function DreGroupedTableLegacy({ data, className }: DreGroupedTableProps) {
+export function DreGroupedTableLegacy({ data, className, exportTarget }: DreGroupedTableProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('total');
   const [showAV, setShowAV] = useState<boolean>(true); // Análise Vertical ativa por padrão
   const [showAH, setShowAH] = useState<boolean>(true); // Análise Horizontal ativa por padrão
@@ -558,10 +561,17 @@ export function DreGroupedTableLegacy({ data, className }: DreGroupedTableProps)
             </button>
           </div>
 
-          <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={handleExportExcel}>
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Exportar Excel
-          </Button>
+          {exportTarget ? createPortal(
+            <WorkspaceIconButton label="Exportar DRE em Excel" onClick={handleExportExcel} className="financial-filter-control">
+              <FileSpreadsheet aria-hidden="true" className="size-4" />
+            </WorkspaceIconButton>,
+            exportTarget,
+          ) : (
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={handleExportExcel}>
+              <FileSpreadsheet aria-hidden="true" className="h-3.5 w-3.5" />
+              Exportar Excel
+            </Button>
+          )}
 
         </div>
       </div>

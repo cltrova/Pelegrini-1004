@@ -3,7 +3,6 @@ import { MobileHeader } from '@/components/layout/MobileHeader';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { EnterpriseDreFilters } from '@/components/dre/EnterpriseDreFilters';
 import { DreIndicators } from '@/components/dre/DreIndicators';
-import { DreGroupedTable } from '@/components/dre/DreGroupedTable';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -15,10 +14,12 @@ import {
   calculateGroupSummary,
 } from '@/hooks/useDreData';
 import { DreFilters as DreFiltersType } from '@/types/dre';
-import { RefreshCw, LayoutDashboard, Table, Filter, GitCompare, Bot } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { RefreshCw, LayoutDashboard, Table, GitCompare, Bot, Filter } from 'lucide-react';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
+import { Tabs, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { FinanceiroFilterPanel } from '@/components/financeiro/FinanceiroFilterPanel';
+import { FinanceiroTabsList } from '@/components/financeiro/FinanceiroTabsList';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useDreExpenseAccountConfig } from '@/hooks/useDreExpenseAccountConfig';
 import { FinanceiroSearchPrompt } from '@/components/financeiro/FinanceiroSearchPrompt';
@@ -46,8 +47,9 @@ export default function DrePage() {
   const [pendingFilters, setPendingFilters] = useState<DreFiltersType>({});
   const [appliedFilters, setAppliedFilters] = useState<DreFiltersType>({});
   const [activeTab, setActiveTab] = useState<'dashboard' | 'comparativo' | 'detalhe' | 'assistente'>('dashboard');
-  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'resumo' | 'detalhe'>('resumo');
   const [isFilterBarOpen, setIsFilterBarOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
 
   // Lifted state for expense account sets (shared between Dashboard and Assistant)
@@ -102,46 +104,6 @@ export default function DrePage() {
     appliedFilters.empresasVendedorExterno?.length,
   ].filter(Boolean).length;
 
-  // Resumo dos filtros para exibir na barra fechada
-  const filterSummary = useMemo(() => {
-    const summary = [];
-    if (appliedFilters.anos?.length) {
-      summary.push({ label: 'Anos', value: appliedFilters.anos.join(', ') });
-    }
-    if (appliedFilters.meses?.length) {
-      summary.push({ label: 'Meses', value: `${appliedFilters.meses.length} mês(es)` });
-    }
-    if (appliedFilters.dataInicio || appliedFilters.dataFim) {
-      summary.push({ label: 'Período', value: `${appliedFilters.dataInicio || '...'} até ${appliedFilters.dataFim || '...'}` });
-    }
-    if (appliedFilters.empresa) {
-      summary.push({ label: 'Empresa', value: appliedFilters.empresa });
-    }
-    if (appliedFilters.grupos?.length) {
-      summary.push({ label: 'Grupos', value: `${appliedFilters.grupos.length} grupo(s)` });
-    }
-    if (appliedFilters.vendedoresInternos?.length) {
-      summary.push({ label: 'Vend. Interno', value: `${appliedFilters.vendedoresInternos.length} selec.` });
-    }
-    if (appliedFilters.vendedoresExternos?.length) {
-      summary.push({ label: 'Vend. Externo', value: `${appliedFilters.vendedoresExternos.length} selec.` });
-    }
-    if (appliedFilters.empresasVendedorInterno?.length) {
-      summary.push({ label: 'Emp. V. Interno', value: `${appliedFilters.empresasVendedorInterno.length} selec.` });
-    }
-    if (appliedFilters.empresasVendedorExterno?.length) {
-      summary.push({ label: 'Emp. V. Externo', value: `${appliedFilters.empresasVendedorExterno.length} selec.` });
-    }
-    return summary;
-  }, [appliedFilters]);
-
-  const hasActiveFilters =
-    appliedFilters.empresa ||
-    (appliedFilters.anos && appliedFilters.anos.length > 0) ||
-    (appliedFilters.meses && appliedFilters.meses.length > 0) ||
-    !!(appliedFilters.dataInicio || appliedFilters.dataFim) ||
-    (appliedFilters.grupos && appliedFilters.grupos.length > 0);
-
   // Handler de busca - aplica filtros pendentes e colapsa a barra
   const handleSearch = useCallback(() => {
     setAppliedFilters(pendingFilters);
@@ -153,85 +115,82 @@ export default function DrePage() {
   const handleClearFilters = useCallback(() => {
     setPendingFilters({});
     setAppliedFilters({});
+    setMobileTab('resumo');
     resetSearch();
   }, [resetSearch]);
 
-  const filtersBar = (
-      <EnterpriseDreFilters
-        activeFiltersCount={activeFiltersCount}
-        anos={filterOptions.anos}
-        codigos={filterOptions.codigos}
-        codigoDescricaoMap={filterOptions.codigoDescricaoMap}
-        empresas={filterOptions.empresas}
-        empresasVendedorExterno={filterOptions.empresasVendedorExterno}
-        empresasVendedorInterno={filterOptions.empresasVendedorInterno}
-        filters={pendingFilters}
-        grupos={filterOptions.grupos}
-        isOpen={isFilterBarOpen}
-        onClear={handleClearFilters}
-        onFiltersChange={setPendingFilters}
-        onOpenChange={setIsFilterBarOpen}
-        onSearch={handleSearch}
-        periodos={filterOptions.periodos}
-        summary={filterSummary.map((item) => `${item.label}: ${item.value}`).join(' | ')}
-        vendedoresExternos={filterOptions.vendedoresExternos}
-        vendedoresInternos={filterOptions.vendedoresInternos}
-      />
+  const showTabs = hasSearched && !isLoading && !isError && filteredData.length > 0;
+  const hasActiveFilters = activeFiltersCount > 0;
+  const filterForm = (
+    <EnterpriseDreFilters
+      anos={filterOptions.anos}
+      codigos={filterOptions.codigos}
+      codigoDescricaoMap={filterOptions.codigoDescricaoMap}
+      empresas={filterOptions.empresas}
+      empresasVendedorExterno={filterOptions.empresasVendedorExterno}
+      empresasVendedorInterno={filterOptions.empresasVendedorInterno}
+      filters={pendingFilters}
+      grupos={filterOptions.grupos}
+      onClear={hasActiveFilters ? handleClearFilters : undefined}
+      onFiltersChange={setPendingFilters}
+      onSearch={handleSearch}
+      periodos={filterOptions.periodos}
+      vendedoresExternos={filterOptions.vendedoresExternos}
+      vendedoresInternos={filterOptions.vendedoresInternos}
+    />
+  );
+  const refresh = (
+    <WorkspaceIconButton label="Atualizar dados" onClick={() => refetch()} className="financial-filter-control">
+      <RefreshCw aria-hidden="true" className="size-4" />
+    </WorkspaceIconButton>
   );
 
   // Versão Mobile
   if (isMobile) {
     return (
-      <div className="financial-workspace financial-mobile-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        {/* Header Mobile */}
+      <Tabs
+        value={mobileTab}
+        onValueChange={(value) => setMobileTab(value as typeof mobileTab)}
+        className="financial-workspace financial-mobile-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+      >
         <MobileHeader
           title="DRE"
-          className="financial-mobile-header"
+          className="financial-mobile-header [&>div]:w-full"
           actions={
-            <div className="flex items-center gap-2">
-              <Sheet open={showMobileFilters} onOpenChange={setShowMobileFilters}>
-                <SheetTrigger asChild>
-                  <Button aria-label="Abrir filtros" variant="ghost" size="icon" className="financial-filter-control relative h-9 w-9">
-                    <Filter aria-hidden="true" className="h-4 w-4" />
-                    {hasActiveFilters && (
-                      <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary" />
-                    )}
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="bottom" aria-describedby={undefined} className="financial-overlay flex h-[70dvh] max-w-full flex-col overflow-hidden">
-                  <SheetHeader>
-                    <SheetTitle>Filtros</SheetTitle>
-                  </SheetHeader>
-                  <div className="financial-filter-control mt-4 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto">
-                    <EnterpriseDreFilters
-                      activeFiltersCount={activeFiltersCount}
-                      anos={filterOptions.anos}
-                      codigos={filterOptions.codigos}
-                      codigoDescricaoMap={filterOptions.codigoDescricaoMap}
-                      empresas={filterOptions.empresas}
-                      empresasVendedorExterno={filterOptions.empresasVendedorExterno}
-                      empresasVendedorInterno={filterOptions.empresasVendedorInterno}
-                      filters={pendingFilters}
-                      grupos={filterOptions.grupos}
-                      isOpen
-                      onClear={handleClearFilters}
-                      onFiltersChange={setPendingFilters}
-                      onSearch={() => {
-                        setAppliedFilters(pendingFilters);
-                        markSearched();
-                        setShowMobileFilters(false);
-                      }}
-                      periodos={filterOptions.periodos}
-                      vendedoresExternos={filterOptions.vendedoresExternos}
-                      vendedoresInternos={filterOptions.vendedoresInternos}
-                    />
-                  </div>
-                </SheetContent>
-              </Sheet>
-              <Button aria-label="Atualizar dados" variant="ghost" size="icon" onClick={() => refetch()} className="financial-filter-control h-9 w-9">
-                <RefreshCw aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            </div>
+            <WorkspaceToolbar
+              className="financial-toolbar w-full flex-nowrap"
+              actions={
+                <>
+                  {refresh}
+                  <Sheet open={isFilterBarOpen} onOpenChange={setIsFilterBarOpen}>
+                    <SheetTrigger asChild>
+                      <WorkspaceIconButton label="Abrir filtros" active={hasActiveFilters} className="financial-filter-control">
+                        <Filter aria-hidden="true" className="size-4" />
+                      </WorkspaceIconButton>
+                    </SheetTrigger>
+                    <SheetContent side="bottom" aria-describedby={undefined} className="financial-overlay flex h-[70dvh] max-w-full flex-col overflow-hidden">
+                      <SheetHeader>
+                        <SheetTitle>Filtros</SheetTitle>
+                      </SheetHeader>
+                      <div className="financial-filter-control mt-4 min-h-0 min-w-0 flex-1 overflow-y-auto">{filterForm}</div>
+                    </SheetContent>
+                  </Sheet>
+                </>
+              }
+            >
+              {showTabs && (
+                <FinanceiroTabsList label="Visões do DRE">
+                  <TabsTrigger value="resumo" className="gap-1.5">
+                    <LayoutDashboard aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+                    Resumo
+                  </TabsTrigger>
+                  <TabsTrigger value="detalhe" className="gap-1.5">
+                    <Table aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+                    Detalhe
+                  </TabsTrigger>
+                </FinanceiroTabsList>
+              )}
+            </WorkspaceToolbar>
           }
         />
 
@@ -281,7 +240,7 @@ export default function DrePage() {
         </div>
 
         <MobileBottomNav />
-      </div>
+      </Tabs>
     );
   }
 
@@ -289,123 +248,121 @@ export default function DrePage() {
   return (
     <div className="financial-workspace flex h-full min-h-0 min-w-0 max-w-full flex-1 overflow-hidden bg-background">
       <div className="enterprise-page-shell min-w-0 max-w-[1600px] overflow-hidden">
-        <EnterprisePageHeader
-          title="DRE"
-          actions={
-            <Button variant="outline" size="sm" onClick={() => refetch()} className="financial-toolbar financial-filter-control">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Atualizar
-            </Button>
-          }
-        />
-        <div className="financial-toolbar financial-filter-control min-w-0 max-w-full">
-          {filtersBar}
-        </div>
-
-        {!hasSearched ? (
-          <FinanceiroSearchPrompt />
-        ) : isLoading ? (
-          <LoadingState message="Carregando dados da DRE..." />
-        ) : isError ? (
-          <ErrorState
-            title="Erro ao carregar DRE"
-            message="Não foi possível carregar os dados da DRE. Verifique sua conexão e tente novamente."
-            onRetry={() => refetch()}
-          />
-        ) : !data || data.length === 0 ? (
-          <EmptyState
-            title="Nenhum dado disponível"
-            message="Não há dados de DRE disponíveis no momento."
-          />
-        ) : (
-          <>
-
-            {filteredData.length === 0 ? (
-              <EmptyState
-                title="Nenhum resultado"
-                message="Nenhum dado encontrado com os filtros selecionados."
-              />
-            ) : (
+        <EnterprisePageHeader title="DRE" />
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as typeof activeTab)}
+          className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden"
+        >
+          <WorkspaceToolbar
+            className="financial-toolbar flex-nowrap"
+            actions={
               <>
-                <div className="financial-metric-strip min-w-0 max-w-full overflow-x-auto">
-                  <DreIndicators indicators={indicators} />
-                </div>
-
-                {/* Tabs de visualização */}
-                <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'dashboard' | 'comparativo' | 'detalhe' | 'assistente')} className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-hidden">
-                  <TabsList aria-label="Visões do DRE" className="financial-toolbar mb-3 h-9 max-w-full shrink-0 justify-start gap-1 overflow-x-auto border border-border/60 bg-muted/30 p-0.5">
-                    <TabsTrigger
-                      value="dashboard"
-                      className="h-8 gap-2 px-3"
-                    >
-                      <LayoutDashboard className="h-4 w-4" />
-                      Visão Geral
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="comparativo"
-                      className="h-8 gap-2 px-3"
-                    >
-                      <GitCompare className="h-4 w-4" />
-                      Comparativo
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="detalhe"
-                      className="h-8 gap-2 px-3"
-                    >
-                      <Table className="h-4 w-4" />
-                      Detalhe
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="assistente"
-                      className="h-8 gap-2 px-3"
-                    >
-                      <Bot className="h-4 w-4" />
-                      Assistente
-                    </TabsTrigger>
-                  </TabsList>
-
-
-                  <TabsContent value="dashboard" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                    <Suspense fallback={<DreTabFallback />}>
-                    <LazyDreDashboard
-                      data={filteredData}
-                      groupSummary={groupSummary}
-                      contasDespVar={contasDespVar}
-                      contasDespFixas={contasDespFixas}
-                      excludedContasDespFixas={excludedContasDespFixas}
-                      excludedContasDespVar={excludedContasDespVar}
-                      onContasDespVarChange={setContasDespVar}
-                      onContasDespFixasChange={setContasDespFixas}
-                      onExcludedContasDespFixasChange={setExcludedContasDespFixas}
-                      onExcludedContasDespVarChange={setExcludedContasDespVar}
-                    />
-                    </Suspense>
-                  </TabsContent>
-
-
-
-                  <TabsContent value="comparativo" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                    <Suspense fallback={<DreTabFallback />}>
-                      <LazyDreComparativo data={filteredData} groupSummary={groupSummary} />
-                    </Suspense>
-                  </TabsContent>
-
-                  <TabsContent value="detalhe" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-auto">
-                    <Suspense fallback={<DreTabFallback />}>
-                      <LazyDreGroupedTable data={filteredData} />
-                    </Suspense>
-                  </TabsContent>
-
-                  <TabsContent value="assistente" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-                    <Suspense fallback={<DreTabFallback />}>
-                      <LazyDreAssistant dreData={filteredData} indicators={indicators} contasDespVar={contasDespVar} contasDespFixas={contasDespFixas} onUpdateDespVar={setContasDespVar} onUpdateDespFixas={setContasDespFixas} />
-                    </Suspense>
-                  </TabsContent>
-                </Tabs>
+                {refresh}
+                <div ref={setExportTarget} className="empty:hidden" />
+                <FinanceiroFilterPanel active={hasActiveFilters} open={isFilterBarOpen} onOpenChange={setIsFilterBarOpen}>
+                  {filterForm}
+                </FinanceiroFilterPanel>
               </>
+            }
+          >
+            {showTabs && (
+              <FinanceiroTabsList label="Visões do DRE">
+                <TabsTrigger
+                  value="dashboard"
+                  className="h-8 gap-2 px-3"
+                >
+                  <LayoutDashboard aria-hidden="true" className="size-4 shrink-0" />
+                  Visão Geral
+                </TabsTrigger>
+                <TabsTrigger
+                  value="comparativo"
+                  className="h-8 gap-2 px-3"
+                >
+                  <GitCompare aria-hidden="true" className="size-4 shrink-0" />
+                  Comparativo
+                </TabsTrigger>
+                <TabsTrigger
+                  value="detalhe"
+                  className="h-8 gap-2 px-3"
+                >
+                  <Table aria-hidden="true" className="size-4 shrink-0" />
+                  Detalhe
+                </TabsTrigger>
+                <TabsTrigger
+                  value="assistente"
+                  className="h-8 gap-2 px-3"
+                >
+                  <Bot aria-hidden="true" className="size-4 shrink-0" />
+                  Assistente
+                </TabsTrigger>
+              </FinanceiroTabsList>
             )}
-          </>
-        )}
+          </WorkspaceToolbar>
+
+          {!hasSearched ? (
+            <FinanceiroSearchPrompt />
+          ) : isLoading ? (
+            <LoadingState message="Carregando dados da DRE..." />
+          ) : isError ? (
+            <ErrorState
+              title="Erro ao carregar DRE"
+              message="Não foi possível carregar os dados da DRE. Verifique sua conexão e tente novamente."
+              onRetry={() => refetch()}
+            />
+          ) : !data || data.length === 0 ? (
+            <EmptyState
+              title="Nenhum dado disponível"
+              message="Não há dados de DRE disponíveis no momento."
+            />
+          ) : filteredData.length === 0 ? (
+            <EmptyState
+              title="Nenhum resultado"
+              message="Nenhum dado encontrado com os filtros selecionados."
+            />
+          ) : (
+            <>
+              <div className="financial-metric-strip min-w-0 max-w-full overflow-x-auto">
+                <DreIndicators indicators={indicators} />
+              </div>
+
+              <TabsContent value="dashboard" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+                <Suspense fallback={<DreTabFallback />}>
+                  <LazyDreDashboard
+                    data={filteredData}
+                    groupSummary={groupSummary}
+                    contasDespVar={contasDespVar}
+                    contasDespFixas={contasDespFixas}
+                    excludedContasDespFixas={excludedContasDespFixas}
+                    excludedContasDespVar={excludedContasDespVar}
+                    onContasDespVarChange={setContasDespVar}
+                    onContasDespFixasChange={setContasDespFixas}
+                    onExcludedContasDespFixasChange={setExcludedContasDespFixas}
+                    onExcludedContasDespVarChange={setExcludedContasDespVar}
+                  />
+                </Suspense>
+              </TabsContent>
+
+              <TabsContent value="comparativo" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+                <Suspense fallback={<DreTabFallback />}>
+                  <LazyDreComparativo data={filteredData} groupSummary={groupSummary} />
+                </Suspense>
+              </TabsContent>
+
+              <TabsContent value="detalhe" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-auto">
+                <Suspense fallback={<DreTabFallback />}>
+                  <LazyDreGroupedTable data={filteredData} exportTarget={exportTarget} />
+                </Suspense>
+              </TabsContent>
+
+              <TabsContent value="assistente" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+                <Suspense fallback={<DreTabFallback />}>
+                  <LazyDreAssistant dreData={filteredData} indicators={indicators} contasDespVar={contasDespVar} contasDespFixas={contasDespFixas} onUpdateDespVar={setContasDespVar} onUpdateDespFixas={setContasDespFixas} />
+                </Suspense>
+              </TabsContent>
+            </>
+          )}
+        </Tabs>
       </div>
     </div>
   );

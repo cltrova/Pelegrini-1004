@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useCallback, useMemo } from 'react';
-import { Header } from '@/components/layout/Header';
+import { FilialBadge } from '@/components/common/FilialBadge';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { DFCFilters } from '@/components/variacao/DFCFilters';
@@ -7,12 +7,14 @@ import { VariacaoFilters } from '@/components/variacao/VariacaoFilters';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { EmptyState } from '@/components/common/EmptyState';
-import { CollapsibleFilterBar } from '@/components/common/CollapsibleFilterBar';
+import { FinanceiroFilterPanel } from '@/components/financeiro/FinanceiroFilterPanel';
+import { FinanceiroTabsList } from '@/components/financeiro/FinanceiroTabsList';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { useDFCCrossYear, useFluxoCaixaDashboard, useVariacaoData, DEFAULT_GRUPOS_ATIVOS_OPERACIONAIS, type DFCConfig, type DfcLinhaConfigRuntime } from '@/hooks/useVariacaoData';
 import { useDfcLineConfig } from '@/hooks/useDfcLineConfig';
-import { RefreshCw, FileText, BarChart3, Filter, Bot, Settings2 } from 'lucide-react';
+import { RefreshCw, FileText, BarChart3, Download, Bot, Settings2, Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { FinanceiroSearchPrompt } from '@/components/financeiro/FinanceiroSearchPrompt';
@@ -79,7 +81,7 @@ export default function VariacaoPage() {
   const [mesesSelecionados, setMesesSelecionados] = useState<string[]>(TODOS_MESES);
 
   const [activeTab, setActiveTab] = useState<'demonstracao' | 'dashboard' | 'assistente' | 'configuracao'>('demonstracao');
-  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const { hasSearched, markSearched, resetSearch } = useFinanceiroSearch();
 
   const isMobile = useIsMobile();
@@ -122,27 +124,6 @@ export default function VariacaoPage() {
     mesesSelecionados.length !== 12,
   ].filter(Boolean).length;
 
-  const filterSummaryDFC = useMemo(() => {
-    const ML: Record<string, string> = {
-      '01': 'Jan', '02': 'Fev', '03': 'Mar', '04': 'Abr',
-      '05': 'Mai', '06': 'Jun', '07': 'Jul', '08': 'Ago',
-      '09': 'Set', '10': 'Out', '11': 'Nov', '12': 'Dez',
-    };
-    const summary = [];
-    if (anoPeriodo1) summary.push({ label: 'P1', value: `Jan-${ML[mesPeriodo1]}/${anoPeriodo1}` });
-    if (anoPeriodo2) summary.push({ label: 'P2', value: `Jan-${ML[mesPeriodo2]}/${anoPeriodo2}` });
-    if (empresa) summary.push({ label: 'Empresa', value: empresa });
-    return summary;
-  }, [anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2, empresa]);
-
-  const filterSummaryDashboard = useMemo(() => {
-    const summary = [];
-    if (anoDashboard) summary.push({ label: 'Ano', value: anoDashboard });
-    summary.push({ label: 'Meses', value: `${mesesSelecionados.length} selecionado(s)` });
-    if (empresa) summary.push({ label: 'Empresa', value: empresa });
-    return summary;
-  }, [anoDashboard, mesesSelecionados, empresa]);
-
   const handleBuscar = useCallback(() => {
     setEmpresa(pendingEmpresa);
     if (activeTab === 'demonstracao') {
@@ -155,7 +136,7 @@ export default function VariacaoPage() {
       setMesesSelecionados([...pendingMesesSelecionados]);
     }
     markSearched();
-    setShowMobileFilters(false);
+    setFiltersOpen(false);
   }, [activeTab, markSearched, pendingEmpresa, pendingAnoPeriodo1, pendingMesPeriodo1, pendingAnoPeriodo2, pendingMesPeriodo2, pendingAnoDashboard, pendingMesesSelecionados]);
 
   const handleClearFilters = useCallback(() => {
@@ -183,291 +164,213 @@ export default function VariacaoPage() {
 
   const temDadosDFC = dfc.linhas.length > 0;
 
-  // Mobile
-  if (isMobile) {
-    const mobileTab = activeTab === 'demonstracao' ? 'demonstracao' : 'dashboard';
-    const mobileFeedback = !hasSearched ? (
-      <FinanceiroSearchPrompt />
-    ) : isLoading ? (
-      <div className="flex items-center justify-center p-4">
-        <LoadingState message="Carregando..." />
-      </div>
-    ) : isError ? (
-      <ErrorState title="Erro ao carregar" message="Não foi possível carregar os dados." onRetry={() => refetch()} />
-    ) : filterOptions.anos.length < 1 ? (
-      <EmptyState title="Dados insuficientes" message="É necessário ter pelo menos 1 ano de dados." />
-    ) : null;
+  const visibleTab = isMobile && activeTab !== 'demonstracao' ? 'dashboard' : activeTab;
+  const isDemonstracao = visibleTab === 'demonstracao';
+  const activeFiltersCount = isDemonstracao ? activeFiltersCountDFC : activeFiltersCountDashboard;
+  const desktopUnavailable = !isMobile && ((isLoading && hasSearched) || isError);
+  const canFilter = !desktopUnavailable && (isDemonstracao || visibleTab === 'dashboard');
+  const canExport = isDemonstracao && hasSearched && !isLoading && !isError && filterOptions.anos.length > 0 && temDadosDFC;
 
-    return (
-      <div className="financial-workspace financial-mobile-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <MobileHeader
-          title="Variação"
-          className="financial-mobile-header"
-          actions={
-            <div className="flex items-center gap-2">
-              <Sheet open={showMobileFilters} onOpenChange={setShowMobileFilters}>
-                <SheetTrigger asChild>
-                  <Button aria-label="Abrir filtros" variant="ghost" size="icon" className="financial-filter-control h-9 w-9">
-                    <Filter aria-hidden="true" className="h-4 w-4" />
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="bottom" aria-describedby={undefined} className="financial-overlay flex h-[70dvh] max-w-full flex-col overflow-hidden">
-                  <SheetHeader>
-                    <SheetTitle>Filtros</SheetTitle>
-                  </SheetHeader>
-                  <div className="financial-filter-control mt-4 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto">
-                    {mobileTab === 'demonstracao' ? (
-                      <DFCFilters
-                        anos={anosOptions}
-                        anoPeriodo1={pendingAnoPeriodo1}
-                        mesPeriodo1={pendingMesPeriodo1}
-                        anoPeriodo2={pendingAnoPeriodo2}
-                        mesPeriodo2={pendingMesPeriodo2}
-                        onAnoPeriodo1Change={setPendingAnoPeriodo1}
-                        onMesPeriodo1Change={setPendingMesPeriodo1}
-                        onAnoPeriodo2Change={setPendingAnoPeriodo2}
-                        onMesPeriodo2Change={setPendingMesPeriodo2}
-                        empresa={pendingEmpresa}
-                        empresas={filterOptions.empresas}
-                        onEmpresaChange={setPendingEmpresa}
-                        onBuscar={handleBuscar}
-                        hasChanges={hasChanges}
-                      />
-                    ) : (
-                      <VariacaoFilters
-                        anos={anosOptions}
-                        anoSelecionado={pendingAnoDashboard}
-                        onAnoChange={setPendingAnoDashboard}
-                        mesesSelecionados={pendingMesesSelecionados}
-                        onMesesChange={setPendingMesesSelecionados}
-                        empresa={pendingEmpresa}
-                        empresas={filterOptions.empresas}
-                        onEmpresaChange={setPendingEmpresa}
-                        onBuscar={handleBuscar}
-                        hasChanges={hasChanges}
-                      />
-                    )}
-                  </div>
-                </SheetContent>
-              </Sheet>
-              <Button aria-label="Atualizar dados" variant="ghost" size="icon" onClick={() => refetch()} className="financial-filter-control h-9 w-9">
-                <RefreshCw aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            </div>
-          }
-        />
+  const exportDemonstracao = async () => {
+    const { exportDFCToExcel } = await import('@/utils/dfcExport');
+    exportDFCToExcel({ linhas: dfc.linhas, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2 });
+  };
 
-        <Tabs
-          value={mobileTab}
-          onValueChange={(value) => setActiveTab(value as 'demonstracao' | 'dashboard')}
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-        >
-          <TabsList aria-label="Visões da variação" className="mx-2 mt-2 grid h-auto shrink-0 grid-cols-2 gap-1 p-1">
-            <TabsTrigger value="demonstracao" className="h-8 min-w-0 gap-1.5 px-1.5">
-              <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />
-              Demonstração
-            </TabsTrigger>
-            <TabsTrigger value="dashboard" className="h-8 min-w-0 gap-1.5 px-1.5">
-              <BarChart3 aria-hidden="true" className="h-4 w-4 shrink-0" />
-              Dashboard
-            </TabsTrigger>
-          </TabsList>
+  const filterForm = isDemonstracao ? (
+    <DFCFilters
+      anos={anosOptions}
+      anoPeriodo1={pendingAnoPeriodo1}
+      mesPeriodo1={pendingMesPeriodo1}
+      anoPeriodo2={pendingAnoPeriodo2}
+      mesPeriodo2={pendingMesPeriodo2}
+      onAnoPeriodo1Change={setPendingAnoPeriodo1}
+      onMesPeriodo1Change={setPendingMesPeriodo1}
+      onAnoPeriodo2Change={setPendingAnoPeriodo2}
+      onMesPeriodo2Change={setPendingMesPeriodo2}
+      empresa={pendingEmpresa}
+      empresas={filterOptions.empresas}
+      onEmpresaChange={setPendingEmpresa}
+      onBuscar={handleBuscar}
+      hasChanges={hasChanges}
+    />
+  ) : (
+    <VariacaoFilters
+      anos={anosOptions}
+      anoSelecionado={pendingAnoDashboard}
+      onAnoChange={setPendingAnoDashboard}
+      mesesSelecionados={pendingMesesSelecionados}
+      onMesesChange={setPendingMesesSelecionados}
+      empresa={pendingEmpresa}
+      empresas={filterOptions.empresas}
+      onEmpresaChange={setPendingEmpresa}
+      onBuscar={handleBuscar}
+      hasChanges={hasChanges}
+    />
+  );
 
-          <TabsContent value="demonstracao" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 p-2">
-            {mobileFeedback ?? (!temDadosDFC ? (
-              <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para os períodos." />
-            ) : (
-              <Suspense fallback={<VariacaoTabFallback />}>
-                <LazyDFCTable
-                  linhas={dfc.linhas}
-                  anoPeriodo1={anoPeriodo1}
-                  mesPeriodo1={mesPeriodo1}
-                  anoPeriodo2={anoPeriodo2}
-                  mesPeriodo2={mesPeriodo2}
-                />
-              </Suspense>
-            ))}
-          </TabsContent>
-
-          <TabsContent value="dashboard" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 p-2">
-            {mobileFeedback ?? (dashboardData.grupos.length === 0 ? (
-              <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para o ano." />
-            ) : (
-              <Suspense fallback={<VariacaoTabFallback />}>
-                <LazyDFCDashboard grupos={dashboardData.grupos} totais={dashboardData.totais} ano={anoDashboard} />
-              </Suspense>
-            ))}
-          </TabsContent>
-        </Tabs>
-
-        <MobileBottomNav />
-      </div>
-    );
-  }
-
-  // Desktop
-  return (
-    <div className="financial-workspace flex h-full min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-hidden">
-      <Header
-        title="Variação"
-        actions={
-          <div className="financial-toolbar flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => refetch()} className="financial-filter-control">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Atualizar
-            </Button>
-          </div>
-        }
-      />
-
-      <div className="enterprise-page-shell min-w-0 max-w-[1600px] overflow-hidden">
-        {isLoading && hasSearched ? (
-          <LoadingState message="Carregando dados de fluxo de caixa..." />
-        ) : isError ? (
-          <ErrorState
-            title="Erro ao carregar dados"
-            message="Não foi possível carregar os dados. Verifique sua conexão e tente novamente."
-            onRetry={() => refetch()}
-          />
-        ) : (
-          <Tabs
-            value={activeTab}
-            onValueChange={(v) => setActiveTab(v as 'demonstracao' | 'dashboard' | 'assistente' | 'configuracao')}
-            className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden"
-          >
-            {activeTab === 'demonstracao' ? (
-              <CollapsibleFilterBar
-                className="financial-toolbar financial-filter-control min-w-0 max-w-full"
-                title="Filtros - Demonstração"
-                activeFiltersCount={activeFiltersCountDFC}
-                summary={filterSummaryDFC}
-                onClear={handleClearFilters}
-              >
-                <DFCFilters
-                  anos={anosOptions}
-                  anoPeriodo1={pendingAnoPeriodo1}
-                  mesPeriodo1={pendingMesPeriodo1}
-                  anoPeriodo2={pendingAnoPeriodo2}
-                  mesPeriodo2={pendingMesPeriodo2}
-                  onAnoPeriodo1Change={setPendingAnoPeriodo1}
-                  onMesPeriodo1Change={setPendingMesPeriodo1}
-                  onAnoPeriodo2Change={setPendingAnoPeriodo2}
-                  onMesPeriodo2Change={setPendingMesPeriodo2}
-                  empresa={pendingEmpresa}
-                  empresas={filterOptions.empresas}
-                  onEmpresaChange={setPendingEmpresa}
-                  onBuscar={handleBuscar}
-                  hasChanges={hasChanges}
-                />
-              </CollapsibleFilterBar>
-            ) : activeTab === 'dashboard' ? (
-              <CollapsibleFilterBar
-                className="financial-toolbar financial-filter-control min-w-0 max-w-full"
-                title="Filtros - Dashboard"
-                activeFiltersCount={activeFiltersCountDashboard}
-                summary={filterSummaryDashboard}
-                onClear={handleClearFilters}
-              >
-                <VariacaoFilters
-                  anos={anosOptions}
-                  anoSelecionado={pendingAnoDashboard}
-                  onAnoChange={setPendingAnoDashboard}
-                  mesesSelecionados={pendingMesesSelecionados}
-                  onMesesChange={setPendingMesesSelecionados}
-                  empresa={pendingEmpresa}
-                  empresas={filterOptions.empresas}
-                  onEmpresaChange={setPendingEmpresa}
-                  onBuscar={handleBuscar}
-                  hasChanges={hasChanges}
-                />
-              </CollapsibleFilterBar>
-            ) : null}
-
-            <TabsList aria-label="Visões da variação" className="financial-toolbar h-9 max-w-full shrink-0 justify-start gap-1 overflow-x-auto border border-border/60 bg-muted/30 p-0.5">
-              <TabsTrigger
-                value="demonstracao"
-                className="h-8 gap-2 px-3"
-              >
-                <FileText className="h-4 w-4" />
-                Demonstração
-              </TabsTrigger>
-              <TabsTrigger
-                value="dashboard"
-                className="h-8 gap-2 px-3"
-              >
-                <BarChart3 className="h-4 w-4" />
-                Dashboard
-              </TabsTrigger>
-              <TabsTrigger
-                value="assistente"
-                className="h-8 gap-2 px-3"
-              >
-                <Bot className="h-4 w-4" />
+  const toolbar = (
+    <WorkspaceToolbar
+      className="financial-toolbar w-full flex-nowrap"
+      actions={
+        <>
+          {!isMobile && <FilialBadge />}
+          <WorkspaceIconButton label="Atualizar dados" onClick={() => refetch()} className="financial-filter-control">
+            <RefreshCw aria-hidden="true" className="size-4" />
+          </WorkspaceIconButton>
+          {canExport && (
+            <WorkspaceIconButton label="Exportar demonstração em Excel" onClick={exportDemonstracao} className="financial-filter-control">
+              <Download aria-hidden="true" className="size-4" />
+            </WorkspaceIconButton>
+          )}
+          {canFilter && (isMobile ? (
+            <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+              <SheetTrigger asChild>
+                <WorkspaceIconButton label="Abrir filtros" active={activeFiltersCount > 0} className="financial-filter-control">
+                  <Filter aria-hidden="true" className="size-4" />
+                </WorkspaceIconButton>
+              </SheetTrigger>
+              <SheetContent side="bottom" aria-describedby={undefined} className="financial-overlay flex h-[70dvh] max-w-full flex-col overflow-hidden">
+                <SheetHeader>
+                  <SheetTitle>Filtros</SheetTitle>
+                </SheetHeader>
+                <div className="financial-filter-control mt-4 min-h-0 min-w-0 flex-1 overflow-y-auto">{filterForm}</div>
+              </SheetContent>
+            </Sheet>
+          ) : (
+            <FinanceiroFilterPanel
+              active={activeFiltersCount > 0}
+              open={filtersOpen}
+              onOpenChange={setFiltersOpen}
+              title={isDemonstracao ? 'Filtros - Demonstração' : 'Filtros - Dashboard'}
+            >
+              {filterForm}
+              {activeFiltersCount > 0 && (
+                <div className="mt-2 flex justify-end">
+                  <Button type="button" size="sm" variant="outline" onClick={handleClearFilters}>Limpar</Button>
+                </div>
+              )}
+            </FinanceiroFilterPanel>
+          ))}
+        </>
+      }
+    >
+      {!desktopUnavailable && (
+        <FinanceiroTabsList label="Visões da variação">
+          <TabsTrigger value="demonstracao" className="gap-1.5">
+            <FileText aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+            Demonstração
+          </TabsTrigger>
+          <TabsTrigger value="dashboard" className="gap-1.5">
+            <BarChart3 aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+            Dashboard
+          </TabsTrigger>
+          {!isMobile && (
+            <>
+              <TabsTrigger value="assistente" className="gap-1.5">
+                <Bot aria-hidden="true" className="size-4 shrink-0" />
                 Assistente
               </TabsTrigger>
-              <TabsTrigger
-                value="configuracao"
-                className="h-8 gap-2 px-3"
-              >
-                <Settings2 className="h-4 w-4" />
+              <TabsTrigger value="configuracao" className="gap-1.5">
+                <Settings2 aria-hidden="true" className="size-4 shrink-0" />
                 Configuração
               </TabsTrigger>
-            </TabsList>
+            </>
+          )}
+        </FinanceiroTabsList>
+      )}
+    </WorkspaceToolbar>
+  );
 
+  const feedback = !hasSearched ? (
+    <FinanceiroSearchPrompt />
+  ) : isLoading ? (
+    <LoadingState message="Carregando..." />
+  ) : isError ? (
+    <ErrorState title="Erro ao carregar" message="Não foi possível carregar os dados." onRetry={() => refetch()} />
+  ) : filterOptions.anos.length < 1 ? (
+    <EmptyState title="Dados insuficientes" message={isMobile ? 'É necessário ter pelo menos 1 ano de dados.' : 'É necessário ter pelo menos 1 ano de dados para visualização.'} />
+  ) : null;
+
+  // Desktop e mobile compartilham as abas, com cabeçalhos próprios.
+  return (
+    <Tabs
+      value={visibleTab}
+      onValueChange={(value) => {
+        setActiveTab(value as typeof activeTab);
+        setFiltersOpen(false);
+      }}
+      className={`financial-workspace flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${isMobile ? 'financial-mobile-workspace bg-background' : ''}`}
+    >
+      {isMobile ? (
+        <MobileHeader title="Variação" className="financial-mobile-header [&>div]:w-full" actions={toolbar} />
+      ) : (
+        <h1 className="sr-only">Variação</h1>
+      )}
+      <div className={isMobile ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2' : 'enterprise-page-shell min-w-0 max-w-[1600px] overflow-hidden'}>
+        {!isMobile && toolbar}
+        {desktopUnavailable ? (
+          isLoading && hasSearched ? (
+            <LoadingState message="Carregando dados de fluxo de caixa..." />
+          ) : (
+            <ErrorState
+              title="Erro ao carregar dados"
+              message="Não foi possível carregar os dados. Verifique sua conexão e tente novamente."
+              onRetry={() => refetch()}
+            />
+          )
+        ) : (
+          <>
             <TabsContent value="demonstracao" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-auto">
               <Suspense fallback={<VariacaoTabFallback />}>
-              {!hasSearched ? (
-                <FinanceiroSearchPrompt />
-              ) : filterOptions.anos.length < 1 ? (
-                <EmptyState title="Dados insuficientes" message="É necessário ter pelo menos 1 ano de dados para visualização." />
-              ) : !temDadosDFC ? (
-                <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para os períodos selecionados." />
-              ) : (
-                <LazyDFCTable
-                  linhas={dfc.linhas}
-                  anoPeriodo1={anoPeriodo1}
-                  mesPeriodo1={mesPeriodo1}
-                  anoPeriodo2={anoPeriodo2}
-                  mesPeriodo2={mesPeriodo2}
-                />
-              )}
+                {feedback ?? (!temDadosDFC ? (
+                  <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para os períodos selecionados." />
+                ) : (
+                  <LazyDFCTable
+                    linhas={dfc.linhas}
+                    anoPeriodo1={anoPeriodo1}
+                    mesPeriodo1={mesPeriodo1}
+                    anoPeriodo2={anoPeriodo2}
+                    mesPeriodo2={mesPeriodo2}
+                  />
+                ))}
               </Suspense>
             </TabsContent>
 
-            <TabsContent value="dashboard" className="financial-data-viewport financial-metric-strip mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
+            <TabsContent value="dashboard" className="financial-data-viewport financial-metric-strip mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-auto">
               <Suspense fallback={<VariacaoTabFallback />}>
-              {!hasSearched ? (
-                <FinanceiroSearchPrompt />
-              ) : filterOptions.anos.length < 1 ? (
-                <EmptyState title="Dados insuficientes" message="É necessário ter pelo menos 1 ano de dados para visualização." />
-              ) : dashboardData.grupos.length === 0 ? (
-                <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para o ano selecionado." />
-              ) : (
-                <LazyDFCDashboard grupos={dashboardData.grupos} totais={dashboardData.totais} ano={anoDashboard} />
-              )}
+                {feedback ?? (dashboardData.grupos.length === 0 ? (
+                  <EmptyState title="Nenhum resultado" message="Nenhum dado encontrado para o ano selecionado." />
+                ) : (
+                  <LazyDFCDashboard grupos={dashboardData.grupos} totais={dashboardData.totais} ano={anoDashboard} />
+                ))}
               </Suspense>
             </TabsContent>
 
-            <TabsContent value="assistente" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
-              <Suspense fallback={<VariacaoTabFallback />}>
-              <LazyVariacaoAssistant
-                variacaoData={variacaoData || []} 
-                gruposInverterSinal={new Set<string>()}
-                gruposAtivosOperacionais={gruposAtivosOperacionais}
-                onUpdateInverterSinal={() => {}}
-                onUpdateAtivosOperacionais={setGruposAtivosOperacionais}
-              />
-              </Suspense>
-            </TabsContent>
+            {!isMobile && (
+              <>
+                <TabsContent value="assistente" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
+                  <Suspense fallback={<VariacaoTabFallback />}>
+                  <LazyVariacaoAssistant
+                    variacaoData={variacaoData || []}
+                    gruposInverterSinal={new Set<string>()}
+                    gruposAtivosOperacionais={gruposAtivosOperacionais}
+                    onUpdateInverterSinal={() => {}}
+                    onUpdateAtivosOperacionais={setGruposAtivosOperacionais}
+                  />
+                  </Suspense>
+                </TabsContent>
 
-            <TabsContent value="configuracao" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
-              <Suspense fallback={<VariacaoTabFallback />}>
-                <LazyDfcConfigTab />
-              </Suspense>
-            </TabsContent>
-          </Tabs>
+                <TabsContent value="configuracao" className="financial-data-viewport mt-0 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
+                  <Suspense fallback={<VariacaoTabFallback />}>
+                    <LazyDfcConfigTab />
+                  </Suspense>
+                </TabsContent>
+              </>
+            )}
+          </>
         )}
       </div>
-    </div>
+      {isMobile && <MobileBottomNav />}
+    </Tabs>
   );
 }

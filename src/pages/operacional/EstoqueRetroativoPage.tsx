@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, FileSpreadsheet, CalendarDays, Package, Boxes, Building2, CircleDollarSign } from 'lucide-react';
+import { Search, FileSpreadsheet, CalendarDays, Package, Boxes, Building2, CircleDollarSign, SlidersHorizontal } from 'lucide-react';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
@@ -11,9 +11,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   EstoqueDataViewport,
-  EstoqueToolbar,
   EstoqueWorkspace,
 } from '@/components/operacional/estoque/EstoqueWorkspace';
 import {
@@ -334,47 +335,77 @@ export default function EstoqueRetroativoPage() {
 
   return (
     <EstoqueWorkspace aria-label="Estoque retroativo" className="operational-retroactive bg-background">
-      <EstoqueToolbar aria-label="Comandos do estoque retroativo" className="max-md:pl-14">
-        <div className="relative shrink-0">
-          <Label htmlFor="data_estoque" className="sr-only">Data do estoque</Label>
-          <CalendarDays className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="h-8 w-[10.5rem] pl-8"
-            id="data_estoque"
-            onChange={event => setDataEstoque(event.target.value)}
-            type="date"
-            value={dataEstoque}
-          />
-        </div>
-        <Button aria-busy={loading || undefined} className="h-8 min-w-28 shrink-0 gap-2 px-3" disabled={loading || !dataEstoque} onClick={consultar} size="sm">
-          {loading ? <LoadingIndicator size="sm" /> : <Search aria-hidden="true" className="h-4 w-4" />}
-          Consultar
-        </Button>
-        <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
-        <Select disabled={!ultimaData} value={filialFiltro} onValueChange={setFilialFiltro}>
-          <SelectTrigger aria-label="Filial" className="h-8 w-44 shrink-0"><SelectValue placeholder="Todas as filiais" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Todas as filiais</SelectItem>
-            {filiaisDisponiveis.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <div className="relative min-w-[13rem] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Buscar nos resultados"
-            className="h-8 pl-8"
-            disabled={!ultimaData}
-            onChange={event => setBusca(event.target.value)}
-            placeholder="Buscar código, descrição ou marca"
-            type="search"
-            value={busca}
-          />
-        </div>
-        <Select value={valorExcel} onValueChange={value => setValorExcel(value as ValorExcel)}>
-          <SelectTrigger aria-label="Base de valor" className="h-8 w-44 shrink-0"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="venda">Preço de venda</SelectItem><SelectItem value="custo">Custo do fornecedor</SelectItem></SelectContent>
-        </Select>
-      </EstoqueToolbar>
+      <div aria-label="Comandos do estoque retroativo" className="operational-toolbar shrink-0 border-b border-border/60 bg-background/95 px-2.5 py-1 max-md:pl-14" role="toolbar">
+        <WorkspaceToolbar
+          className="[&>div:first-child]:basis-40"
+          actions={(
+            <>
+              <WorkspaceIconButton label="Exportar estoque retroativo para Excel" disabled={loading || Boolean(error) || !filtered.length} onClick={gerarExcel}>
+                <FileSpreadsheet aria-hidden="true" className="h-4 w-4" />
+              </WorkspaceIconButton>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <WorkspaceIconButton label="Filtros" active={filialFiltro !== '__all__' || valorExcel !== 'venda'}>
+                    <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                  </WorkspaceIconButton>
+                </PopoverTrigger>
+                <PopoverContent aria-label="Filtros do estoque retroativo" align="end" className="operational-overlay w-[min(92vw,22rem)] space-y-3 p-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="retroativo-filial" className="text-xs">Filial</Label>
+                    <Select disabled={!ultimaData} value={filialFiltro} onValueChange={setFilialFiltro}>
+                      <SelectTrigger id="retroativo-filial"><SelectValue placeholder="Todas as filiais" /></SelectTrigger>
+                      <SelectContent className="operational-overlay">
+                        <SelectItem value="__all__">Todas as filiais</SelectItem>
+                        {filiaisDisponiveis.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="retroativo-valor" className="text-xs">Base de valor</Label>
+                    <Select value={valorExcel} onValueChange={value => setValorExcel(value as ValorExcel)}>
+                      <SelectTrigger id="retroativo-valor"><SelectValue /></SelectTrigger>
+                      <SelectContent className="operational-overlay">
+                        <SelectItem value="venda">Preço de venda</SelectItem>
+                        <SelectItem value="custo">Custo do fornecedor</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="relative w-[7.5rem] shrink-0 sm:w-[10.5rem]">
+              <Label htmlFor="data_estoque" className="sr-only">Data do estoque</Label>
+              <CalendarDays className="pointer-events-none absolute left-2.5 top-1/2 hidden h-4 w-4 -translate-y-1/2 text-muted-foreground sm:block" />
+              <Input
+                className="h-9 min-w-0 px-2 sm:pl-8"
+                id="data_estoque"
+                onChange={event => setDataEstoque(event.target.value)}
+                type="date"
+                value={dataEstoque}
+              />
+            </div>
+            <Button aria-busy={loading || undefined} className="h-9 w-9 shrink-0 gap-2 px-2 sm:w-auto sm:px-3" disabled={loading || !dataEstoque} onClick={consultar} size="sm" title="Consultar">
+              {loading ? <LoadingIndicator size="sm" /> : <Search aria-hidden="true" className="h-4 w-4" />}
+              <span className="sr-only sm:not-sr-only">Consultar</span>
+            </Button>
+            <div className="relative min-w-[10rem] flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label="Buscar nos resultados"
+                className="h-9 pl-8"
+                disabled={!ultimaData}
+                onChange={event => setBusca(event.target.value)}
+                placeholder="Buscar código, descrição ou marca"
+                type="search"
+                value={busca}
+              />
+            </div>
+          </div>
+        </WorkspaceToolbar>
+      </div>
 
       {ultimaData && rows.length > 0 ? <EstoqueMetricStrip metrics={metrics} /> : null}
 
@@ -410,7 +441,6 @@ export default function EstoqueRetroativoPage() {
           </div>
         ) : (
           <>
-            <div className="flex shrink-0 justify-end border-b border-border px-3 py-2"><Button className="h-8 gap-2 px-3" disabled={loading} onClick={gerarExcel} size="sm" variant="outline"><FileSpreadsheet className="h-4 w-4" />Baixar lista</Button></div>
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="divide-y md:hidden">
               {filtered.slice(0, 500).map((row, index) => (

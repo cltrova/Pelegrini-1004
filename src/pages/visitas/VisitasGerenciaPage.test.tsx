@@ -27,12 +27,15 @@ it('consulta a Chevrolet em largura integral, com os filtros no topo e sem cabe�
 
   expect(await screen.findByText('Nenhum relatório encontrado.')).toBeVisible();
   const area = screen.getByRole('region', { name: 'Conteúdo dos relatórios de visitas' });
-  const filtros = screen.getByRole('region', { name: 'Filtros de visitas' });
+  const filtros = screen.getByRole('group', { name: 'Ações dos relatórios' });
+  const resumo = screen.getByRole('region', { name: 'Resumo dos relatórios' });
+  const abas = screen.getByRole('tablist', { name: 'Relatórios de visitas' });
   const resultados = screen.getByRole('region', { name: 'Resultados dos relatórios de visitas' });
   expect(area).toHaveClass('w-full', 'md:flex-1');
   expect(area.querySelector('.max-w-6xl')).toBeNull();
   expect(filtros).toContainElement(screen.getByRole('button', { name: 'Filtros' }));
-  expect(filtros).toContainElement(screen.getByText('0 relatórios'));
+  expect(abas.closest('.workspace-toolbar')).toContainElement(filtros);
+  expect(resumo).toContainElement(screen.getByText('0 relatórios'));
   expect(filtros.compareDocumentPosition(resultados) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(resultados).toContainElement(screen.getByText('Nenhum relatório encontrado.'));
   expect(screen.queryByRole('heading', { name: 'Relatórios de visitas' })).not.toBeInTheDocument();
@@ -98,8 +101,8 @@ it('busca oficinas na filial ativa, separa os status e aplica os filtros de loca
   const barraDeAbas = screen.getByRole('tablist', { name: 'Relatórios de visitas' });
   const acoes = screen.getByRole('group', { name: 'Ações de oficinas' });
   const situacao = screen.getByRole('group', { name: 'Situação da visita' });
-  expect(barraDeAbas.parentElement).toContainElement(acoes);
-  expect(barraDeAbas.parentElement).not.toContainElement(situacao);
+  expect(barraDeAbas.closest('.workspace-toolbar')).toContainElement(acoes);
+  expect(barraDeAbas.closest('.workspace-toolbar')).not.toContainElement(situacao);
   expect(within(situacao).getByRole('button', { name: 'Todas', pressed: true })).toBeVisible();
 
   const semVisita = within(situacao).getByRole('button', { name: 'Sem visita registrada', exact: true });

@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { LoadingIndicator } from '@/components/common/LoadingState';
 import { cn } from '@/lib/utils';
 import { EnterpriseBadge } from './EnterpriseBadge';
+import { WorkspaceIconButton } from './WorkspaceToolbar';
 
 export interface EnterpriseFilterBarProps {
   children: ReactNode;
@@ -88,18 +89,15 @@ export function EnterpriseFilterBar({
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label={open ? 'Recolher filtros' : 'Expandir filtros'}
+          <WorkspaceIconButton
+            label={open ? 'Recolher filtros' : 'Expandir filtros'}
             aria-describedby={activeFilters ? activeCountId : undefined}
             title={showCount ? activeFilters : 'Filtros'}
             className={cn(
-              'relative size-9 shrink-0 data-[state=open]:border-primary/60 data-[state=open]:bg-primary/10',
-              hideActiveCount && activeCount > 0 && 'border-primary/50 text-primary',
+              'relative',
               className,
             )}
+            active={hideActiveCount && activeCount > 0}
           >
             <Filter aria-hidden="true" className={cn('size-4', showCount && '-translate-x-0.5 translate-y-0.5')} />
             {showCount && (
@@ -108,7 +106,7 @@ export function EnterpriseFilterBar({
               </span>
             )}
             {activeDescription}
-          </Button>
+          </WorkspaceIconButton>
         </PopoverTrigger>
         <PopoverContent
           align="end"

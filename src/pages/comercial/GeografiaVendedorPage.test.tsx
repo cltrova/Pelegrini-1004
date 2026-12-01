@@ -101,10 +101,13 @@ describe('GeografiaVendedorPage', () => {
     });
     renderPage();
 
-    const uf = screen.getByRole('combobox', { name: 'UF' });
-    expect(uf).toHaveDisplayValue('Todas');
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    expect(screen.getByRole('combobox', { name: 'UF' })).toHaveDisplayValue('Todas');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filtros de geografia' }), { key: 'Escape' });
     fireEvent.click(await screen.findByRole('button', { name: 'Mapa: Minas Gerais' }));
-    expect(uf).toHaveValue('MG');
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    expect(screen.getByRole('combobox', { name: 'UF' })).toHaveValue('MG');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filtros de geografia' }), { key: 'Escape' });
 
     const cities = citiesPanel();
     const city = await cities.findByRole('button', { name: /Belo Horizonte/ });
@@ -130,7 +133,8 @@ describe('GeografiaVendedorPage', () => {
     expect(cities.queryByRole('button', { name: /Belo Horizonte/ })).not.toBeInTheDocument();
     expect(map.getByRole('button', { name: 'Mapa: Belo Horizonte' })).toBeVisible();
 
-    fireEvent.change(uf, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'UF' }), { target: { value: '' } });
     expect(await screen.findByRole('group', { name: 'Mapa de UFs' })).toBeVisible();
   });
 
@@ -181,7 +185,9 @@ describe('GeografiaVendedorPage', () => {
     try {
       renderPage();
       expect(await screen.findByText(/mapa indisponível/i)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
       fireEvent.change(screen.getByRole('combobox', { name: 'UF' }), { target: { value: 'MG' } });
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filtros de geografia' }), { key: 'Escape' });
       fireEvent.click(await citiesPanel().findByRole('button', { name: /Belo Horizonte/ }));
       expect(await within(screen.getByRole('dialog')).findByRole('cell', { name: 'Ana' })).toBeVisible();
     } finally {
@@ -193,7 +199,9 @@ describe('GeografiaVendedorPage', () => {
     mocks.fetch.mockResolvedValue({ ...overview, cityMap: undefined });
     renderPage();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'UF' }), { target: { value: 'MG' } });
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Filtros de geografia' }), { key: 'Escape' });
     const map = within(await screen.findByRole('group', { name: 'Mapa de MG' }));
     fireEvent.click(map.getByRole('button', { name: 'Mapa: São João del Rei' }));
     expect(await screen.findByRole('dialog', { name: 'São João del Rei' })).toBeVisible();

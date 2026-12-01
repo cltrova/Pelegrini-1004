@@ -262,7 +262,9 @@ describe('ProdutosPage compacta', () => {
     const tabs = screen.getByRole('tablist');
     const tabpanels = Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
 
-    expect(tabs).toHaveClass('max-w-full', 'overflow-x-auto');
+    expect(tabs).toHaveClass('min-w-full');
+    expect(tabs.parentElement).toHaveClass('overflow-x-auto');
+    expect(tabs.closest('.workspace-toolbar')).toContainElement(screen.getByRole('button', { name: 'Expandir filtros' }));
     expect(tabpanels).toHaveLength(5);
     tabpanels.forEach((tabpanel) => expect(tabpanel).toHaveClass('data-[state=inactive]:hidden'));
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);

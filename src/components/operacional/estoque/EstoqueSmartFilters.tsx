@@ -1,7 +1,9 @@
 import { CircleCheck, PackageCheck, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { FilterDropdownChip, MultiSelectOptions } from '@/components/common/FilterDropdownChip';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -40,6 +42,8 @@ interface EstoqueSmartFiltersProps {
   onClearAll: () => void;
   leading?: ReactNode;
   actions?: ReactNode;
+  actionsContainer?: HTMLElement | null;
+  exportAction?: ReactNode;
   compact?: boolean;
   extraActiveCount?: number;
 }
@@ -93,48 +97,29 @@ export function EstoqueSmartFilters({
   onClearAll,
   leading,
   actions,
+  actionsContainer,
+  exportAction,
   compact = false,
   extraActiveCount = 0,
 }: EstoqueSmartFiltersProps) {
   const hasFilters = Boolean(search || quickFilter !== 'all' || brands.length || groups.length || lines.length || extraActiveCount);
   const activeCount = Number(quickFilter !== 'all') + brands.length + groups.length + lines.length + extraActiveCount;
 
-  return (
-    <section
-      className={cn(
-        'operational-filter-control min-w-0 text-xs',
-        compact ? 'flex min-w-max flex-1 flex-nowrap items-center' : 'space-y-2',
-      )}
-      aria-label="Busca e filtros do estoque"
-    >
-      <div className={cn('flex min-w-0 items-center gap-2', compact ? 'flex-nowrap' : 'flex-wrap')}>
-        {leading}
-        <div className="relative min-w-[11rem] flex-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Buscar no estoque"
-            className="h-8 min-w-0 pl-8 text-xs"
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Buscar produto, codigo ou referencia"
-            type="search"
-            value={search}
-          />
-        </div>
-
+  const filterActions = (
+      <>
+        {exportAction}
         <Sheet>
           <SheetTrigger asChild>
-            <Button aria-label={`Filtros${activeCount ? `, ${activeCount} ativos` : ''}`} className="h-8 gap-1.5 px-2.5 text-xs" type="button" variant="outline">
-              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Filtros</span>
-              {activeCount > 0 && <span className="tabular-nums text-xs">{activeCount}</span>}
-            </Button>
+            <WorkspaceIconButton active={activeCount > 0} label={`Filtros${activeCount ? `, ${activeCount} ativos` : ''}`}>
+              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+            </WorkspaceIconButton>
           </SheetTrigger>
-          <SheetContent className="operational-overlay w-[min(92vw,25rem)] p-0 sm:max-w-md" side="right">
+          <SheetContent className="operational-overlay flex w-[min(92vw,25rem)] flex-col p-0 sm:max-w-md" side="right">
             <SheetHeader className="border-b border-border px-4 py-3 pr-12 text-left">
               <SheetTitle>Filtros do estoque</SheetTitle>
               <SheetDescription>Refine a listagem sem perder o contexto da consulta.</SheetDescription>
             </SheetHeader>
-            <div className="space-y-4 overflow-y-auto p-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase text-muted-foreground">Classificacao</p>
                 <div className="flex flex-wrap gap-2">
@@ -223,7 +208,32 @@ export function EstoqueSmartFilters({
             </div>
           </SheetContent>
         </Sheet>
+      </>
+  );
+
+  return (
+    <section
+      className={cn(
+        'operational-filter-control min-w-0 text-xs',
+        compact ? 'flex min-w-max flex-1 flex-nowrap items-center' : 'space-y-2',
+      )}
+      aria-label="Busca e filtros do estoque"
+    >
+      <div className={cn('flex min-w-0 items-center gap-2', compact ? 'flex-nowrap' : 'flex-wrap')}>
+        {leading}
+        <div className="relative min-w-[11rem] flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Buscar no estoque"
+            className="h-8 min-w-0 pl-8 text-xs"
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Buscar produto, codigo ou referencia"
+            type="search"
+            value={search}
+          />
+        </div>
         {actions}
+        {actionsContainer ? createPortal(filterActions, actionsContainer) : filterActions}
       </div>
 
       {hasFilters && !compact && (

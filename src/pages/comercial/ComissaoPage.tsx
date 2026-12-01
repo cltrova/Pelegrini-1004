@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { AlertCircle, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { formatCurrency } from '@/utils/formatters';
 import { useComissaoVendedores, type ComissaoFiltros, type ComissaoLinha } from '@/hooks/useComissaoVendedores';
@@ -174,84 +175,92 @@ export default function ComissaoPage() {
         context={filialAtiva === 'chevrolet' ? 'Base CH' : 'Base CT'}
       />
 
-      <ComercialFilterBar
-        ariaLabel="Filtros de comissão"
-        primary={(
-          <>
-            <div className="w-24">
-              <Label className="sr-only" htmlFor="comissao-ano">Ano</Label>
-              <Select value={String(ano)} onValueChange={(v) => setAno(Number(v))}>
-                <SelectTrigger id="comissao-ano" aria-label="Ano" className="bg-background"><SelectValue /></SelectTrigger>
-                <SelectContent className="commercial-overlay z-50 bg-popover">
-                  {anos.map((a) => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="w-36">
-              <Label className="sr-only" htmlFor="comissao-mes">Mês</Label>
-              <Select value={String(mes)} onValueChange={(v) => setMes(Number(v))}>
-                <SelectTrigger id="comissao-mes" aria-label="Mês" className="bg-background"><SelectValue /></SelectTrigger>
-                <SelectContent className="commercial-overlay z-50 bg-popover">
-                  {MESES.map((m, i) => <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div data-testid="comissao-vendedor-compact" className="min-w-52 flex-1 [&>div>button]:h-9">
-              <Label className="sr-only">Vendedor</Label>
-              <ComissaoVendedorFilter
-                vendedores={opcoesVendedores}
-                selecionados={vendedoresSel}
-                onChange={setVendedoresSel}
-              />
-            </div>
-          </>
-        )}
-        actions={(
-          <Button aria-label="Buscar" className="min-w-28 gap-2" onClick={buscar} disabled={showInitialLoading || isRefreshing}>
-            {isFetching ? <LoadingIndicator size="sm" /> : <Search className="h-4 w-4" />}
-            Buscar
-          </Button>
-        )}
-      >
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="outline" className="gap-2">
-              <SlidersHorizontal className="h-4 w-4" />
-              Mais filtros
+      <WorkspaceToolbar actions={
+        <>
+          <Popover>
+            <PopoverTrigger asChild>
+              <WorkspaceIconButton label="Mais filtros" active={filtrosAvancadosAtivos.length > 0}>
+                <SlidersHorizontal aria-hidden="true" />
+              </WorkspaceIconButton>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="commercial-overlay w-80 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-2rem)] space-y-4 overflow-y-auto" aria-label="Filtros avançados de comissão">
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="codigo-meta">Código da meta</Label>
+                <Input id="codigo-meta" value={codMeta} onChange={(e) => setCodMeta(e.target.value)} placeholder="Opcional" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs" htmlFor="operacao-fiscal-inicial">Operação fiscal inicial</Label>
+                  <Input id="operacao-fiscal-inicial" inputMode="numeric" value={operacaoFiscalInicial} onChange={(e) => setOperacaoFiscalInicial(e.target.value)} placeholder="Ex.: 0" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs" htmlFor="operacao-fiscal-final">Operação fiscal final</Label>
+                  <Input id="operacao-fiscal-final" inputMode="numeric" value={operacaoFiscalFinal} onChange={(e) => setOperacaoFiscalFinal(e.target.value)} placeholder="Ex.: 62" />
+                </div>
+              </div>
+              <div className="space-y-3 border-t border-border pt-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="dev" className="text-xs">Deduzir devolução</Label>
+                  <Switch checked={deduzirDevolucao} onCheckedChange={setDeduzirDevolucao} id="dev" />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="st" className="text-xs">Calcular ST</Label>
+                  <Switch checked={calculaSt} onCheckedChange={setCalculaSt} id="st" />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="mg" className="text-xs">Exibir valores de margem</Label>
+                  <Switch checked={exibirMargem} onCheckedChange={setExibirMargem} id="mg" />
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+          {aplicado && (
+            <WorkspaceIconButton label="Atualizar comissões" disabled={isFetching || isLoading} onClick={() => void refetch()}>
+              {isFetching || isLoading ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+            </WorkspaceIconButton>
+          )}
+        </>
+      }>
+        <ComercialFilterBar
+          ariaLabel="Filtros de comissão"
+          primary={(
+            <>
+                <div className="w-24">
+                  <Label className="sr-only" htmlFor="comissao-ano">Ano</Label>
+                  <Select value={String(ano)} onValueChange={(v) => setAno(Number(v))}>
+                    <SelectTrigger id="comissao-ano" aria-label="Ano" className="bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent className="commercial-overlay z-50 bg-popover">
+                      {anos.map((a) => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="w-36">
+                  <Label className="sr-only" htmlFor="comissao-mes">Mês</Label>
+                  <Select value={String(mes)} onValueChange={(v) => setMes(Number(v))}>
+                    <SelectTrigger id="comissao-mes" aria-label="Mês" className="bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent className="commercial-overlay z-50 bg-popover">
+                      {MESES.map((m, i) => <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div data-testid="comissao-vendedor-compact" className="min-w-52 flex-1 [&>div>button]:h-9">
+                  <Label className="sr-only">Vendedor</Label>
+                  <ComissaoVendedorFilter
+                    vendedores={opcoesVendedores}
+                    selecionados={vendedoresSel}
+                    onChange={setVendedoresSel}
+                  />
+                </div>
+            </>
+          )}
+          actions={(
+            <Button aria-label="Buscar" className="min-w-28 gap-2" onClick={buscar} disabled={showInitialLoading || isRefreshing}>
+              {isFetching ? <LoadingIndicator size="sm" /> : <Search className="h-4 w-4" />}
+              Buscar
             </Button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="commercial-overlay w-80 max-h-[calc(100dvh-2rem)] space-y-4 overflow-y-auto" aria-label="Filtros avançados de comissão">
-            <div className="space-y-1.5">
-              <Label className="text-xs" htmlFor="codigo-meta">Código da meta</Label>
-              <Input id="codigo-meta" value={codMeta} onChange={(e) => setCodMeta(e.target.value)} placeholder="Opcional" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs" htmlFor="operacao-fiscal-inicial">Operação fiscal inicial</Label>
-                <Input id="operacao-fiscal-inicial" inputMode="numeric" value={operacaoFiscalInicial} onChange={(e) => setOperacaoFiscalInicial(e.target.value)} placeholder="Ex.: 0" />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs" htmlFor="operacao-fiscal-final">Operação fiscal final</Label>
-                <Input id="operacao-fiscal-final" inputMode="numeric" value={operacaoFiscalFinal} onChange={(e) => setOperacaoFiscalFinal(e.target.value)} placeholder="Ex.: 62" />
-              </div>
-            </div>
-            <div className="space-y-3 border-t border-border pt-3">
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="dev" className="text-xs">Deduzir devolução</Label>
-                <Switch checked={deduzirDevolucao} onCheckedChange={setDeduzirDevolucao} id="dev" />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="st" className="text-xs">Calcular ST</Label>
-                <Switch checked={calculaSt} onCheckedChange={setCalculaSt} id="st" />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="mg" className="text-xs">Exibir valores de margem</Label>
-                <Switch checked={exibirMargem} onCheckedChange={setExibirMargem} id="mg" />
-              </div>
-            </div>
-          </PopoverContent>
-        </Popover>
-      </ComercialFilterBar>
+          )}
+        />
+      </WorkspaceToolbar>
 
       {filtrosAvancadosAtivos.length > 0 && (
         <div aria-label="Filtros avançados ativos" className="flex flex-wrap gap-2">

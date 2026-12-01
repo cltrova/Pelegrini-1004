@@ -39,12 +39,10 @@ import {
  } from 'recharts';
 import { getDiasUteisNoMes } from '@/types/comercial';
  import { cn } from '@/lib/utils';
- import { CollapsibleFilterBar } from '@/components/common/CollapsibleFilterBar';
+ import { WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
+ import { EnterpriseComercialFilters } from './EnterpriseComercialFilters';
   import { 
-    ComercialFilters, 
-    getDefaultFiltersForEmpresa, 
-    getComercialFiltersSummary, 
-    countActiveFilters 
+    getDefaultFiltersForEmpresa,
   } from '@/components/comercial/ComercialFilters';
  import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
   import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -634,48 +632,48 @@ type TendenciaView = 'diario' | 'mensal';
  
    return (
      <div className="p-4 md:p-6 space-y-4 comercial-premium-scope">
-       {/* Filtros */}
-       <CollapsibleFilterBar
-         title="Filtros"
-         summary={appliedFilters ? getComercialFiltersSummary(appliedFilters, vendedoresDisponiveis, clientesDisponiveis) : []}
-         activeFiltersCount={appliedFilters ? countActiveFilters(appliedFilters) : 0}
-         onClear={handleClearFilters}
-         isOpen={filtersOpen}
-         onOpenChange={setFiltersOpen}
-       >
-          <ComercialFilters
-            filters={pendingFilters || getDefaultFiltersForEmpresa(codEmpresaAtiva)}
-            onFiltersChange={setPendingFilters}
-            onBuscar={handleBuscar}
-            hasChanges={hasChanges}
-            anos={ANOS_DISPONIVEIS}
-            vendedores={vendedoresDisponiveis}
-            clientes={clientesDisponiveis}
-            showVendedorFilter
-            showClienteFilter={isEmpresa1003}
-          />
-       </CollapsibleFilterBar>
- 
-       {/* 3 Abas: Visão Geral, Ranking Vendedores, Evolução */}
        <Tabs defaultValue="visao-geral" className="space-y-6">
-         <TabsList className="grid w-full grid-cols-4 h-12">
-           <TabsTrigger value="visao-geral" className="text-sm">
-             <BarChart3 className="h-4 w-4 mr-2 hidden sm:inline" />
-             Visão Geral
-           </TabsTrigger>
-           <TabsTrigger value="metas" className="text-sm">
-             <Target className="h-4 w-4 mr-2 hidden sm:inline" />
-             Metas
-           </TabsTrigger>
-           <TabsTrigger value="ranking-vendedores" className="text-sm">
-             <Trophy className="h-4 w-4 mr-2 hidden sm:inline" />
-             Ranking Vendedores
-           </TabsTrigger>
-           <TabsTrigger value="evolucao" className="text-sm">
-             <Activity className="h-4 w-4 mr-2 hidden sm:inline" />
-             Evolução
-           </TabsTrigger>
-          </TabsList>
+         <WorkspaceToolbar className="dashboard-tab-toolbar" actions={
+           <EnterpriseComercialFilters
+             pendingFilters={pendingFilters || getDefaultFiltersForEmpresa(codEmpresaAtiva)}
+             appliedFilters={appliedFilters || getDefaultFiltersForEmpresa(codEmpresaAtiva)}
+             onPendingFiltersChange={setPendingFilters}
+             onApply={handleBuscar}
+             onClear={handleClearFilters}
+             hasChanges={hasChanges}
+             anos={ANOS_DISPONIVEIS}
+             vendedores={vendedoresDisponiveis}
+             clientes={clientesDisponiveis}
+             showVendedorFilter
+             showClienteFilter={isEmpresa1003}
+             useNativeControls
+             isOpen={filtersOpen}
+             onOpenChange={setFiltersOpen}
+             presentation="popover"
+             hideActiveCount
+           />
+         }>
+           <div className="overflow-x-auto overscroll-x-contain">
+           <TabsList aria-label="Dashboard comercial" className="commercial-tab-strip dashboard-tab-strip h-9 w-max min-w-full justify-start">
+             <TabsTrigger value="visao-geral" className="text-sm">
+               <BarChart3 className="h-4 w-4 mr-2 hidden sm:inline" />
+               Visão Geral
+             </TabsTrigger>
+             <TabsTrigger value="metas" className="text-sm">
+               <Target className="h-4 w-4 mr-2 hidden sm:inline" />
+               Metas
+             </TabsTrigger>
+             <TabsTrigger value="ranking-vendedores" className="text-sm">
+               <Trophy className="h-4 w-4 mr-2 hidden sm:inline" />
+               Ranking Vendedores
+             </TabsTrigger>
+             <TabsTrigger value="evolucao" className="text-sm">
+               <Activity className="h-4 w-4 mr-2 hidden sm:inline" />
+               Evolução
+             </TabsTrigger>
+            </TabsList>
+           </div>
+         </WorkspaceToolbar>
 
           <TabsContent value="metas" className="space-y-6">
             <MetasTabContent

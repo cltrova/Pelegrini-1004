@@ -16,6 +16,7 @@
   border: 0;
 }
 @media (max-width: 470px) {
+  .visita-navegacao [data-workspace-navigation] { flex-basis: 100%; }
   [data-visitas-chevrolet="true"] .visita-navegacao [role="tab"] { padding-inline: .45rem; font-size: .75rem; }
 }
 

@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { MapPin, RefreshCw, X } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -20,11 +20,10 @@ import './GeografiaGerencialPage.css';
 interface Props {
   clientes: readonly ClienteGeoComercial[];
   periodo?: { inicio: string; fim: string };
-  filtros: ReactNode;
   carregando: boolean;
   erro: boolean;
   onRetryComercial: () => void;
-  onRetryGeografia?: () => void;
+  consultaDetalhadaIndisponivel: boolean;
 }
 
 const niveis = Object.entries(geoLevelLabels) as [GeoLevel, string][];
@@ -72,7 +71,7 @@ function ClientesDaLocalidade({ rows }: { rows: ClienteLocalizado[] }) {
 }
 
 export default function ClientesGeografiaComercial({
-  clientes, periodo, filtros, carregando, erro, onRetryComercial, onRetryGeografia,
+  clientes, periodo, carregando, erro, onRetryComercial, consultaDetalhadaIndisponivel,
 }: Props) {
   const [nivel, setNivel] = useState<GeoLevel>('regiao');
   const [metrica, setMetrica] = useState<MetricaGeoComercial>('venda');
@@ -129,15 +128,11 @@ export default function ClientesGeografiaComercial({
         </h2>
         <div className="geo-header-actions">
           <span className="geo-period">{periodoTexto}</span>
-          {filtros}
         </div>
       </header>
-      {onRetryGeografia && (
+      {consultaDetalhadaIndisponivel && (
         <div className="geo-commercial-source">
           <p role="status">Exibindo os dados do Comercial. A consulta fiscal detalhada está indisponível.</p>
-          <Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5" onClick={onRetryGeografia}>
-            <RefreshCw size={14} aria-hidden="true" /> Atualizar consulta detalhada
-          </Button>
         </div>
       )}
       <div className="geo-controls geo-commercial-controls">

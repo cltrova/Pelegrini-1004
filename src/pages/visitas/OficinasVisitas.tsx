@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, Filter, RefreshCw, Search, Wrench } from 'lucide-react';
+import { ArrowRight, Filter, RefreshCw, Search, Wrench } from 'lucide-react';
 import { ComercialDataViewport } from '@/components/comercial/compact';
 import { LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -43,7 +44,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
   const query = useInfiniteQuery({
     queryKey: ['oficinas-visitas', ambiente ? 'rolagem' : onSelecionar ? 'busca' : 'gerencia', usuario, filial, status, filtros, pagina, porPagina],
     initialPageParam: pagina * porPagina,
-    getNextPageParam: (ultima, _paginas, offset) =>
+    getNextPageParam: (ultima: Awaited<ReturnType<CarregarOficinas>>, _paginas, offset) =>
       ambiente ? proximoOffset(offset, ultima.oficinas.length, ultima.total) : undefined,
     retry: false,
     placeholderData: ambiente ? undefined : keepPreviousData,
@@ -97,17 +98,15 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
         {acoesContainer && createPortal(
           <div role="group" aria-label="Ações de oficinas" className="flex items-center gap-1.5">
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline" size="sm" disabled={!catalogo}
-                className="group h-8 gap-1.5 px-2.5 text-xs data-[state=open]:border-primary/35 data-[state=open]:text-primary [&_svg]:size-3.5">
-                <Filter aria-hidden="true" /> Filtros
-                <ChevronDown aria-hidden="true" className="group-data-[state=open]:rotate-180" />
-              </Button>
+              <WorkspaceIconButton label="Filtros" disabled={!catalogo}
+                active={Boolean(filtros.uf || filtros.cidade)}>
+                <Filter aria-hidden="true" />
+              </WorkspaceIconButton>
             </CollapsibleTrigger>
-            <Button type="button" aria-label="Atualizar oficinas" aria-busy={query.isFetching || undefined}
-              variant="outline" size="icon" className="size-8 [&_svg]:size-3.5"
+            <WorkspaceIconButton label="Atualizar oficinas" aria-busy={query.isFetching || undefined}
               disabled={query.isFetching} onClick={() => void query.refetch()}>
               <RefreshCw aria-hidden="true" className={query.isFetching ? 'motion-safe:animate-spin' : undefined} />
-            </Button>
+            </WorkspaceIconButton>
           </div>,
           acoesContainer,
         )}

@@ -298,7 +298,9 @@ describe('ClientesPage compacta', () => {
 
     expect(compactPage).toHaveClass('min-w-0', 'max-w-full', 'overflow-x-hidden', 'sm:px-4');
     expect(indicators).toHaveClass('comercial-metric-strip');
-    expect(tabs).toHaveClass('max-w-full', 'overflow-x-auto');
+    expect(tabs).toHaveClass('min-w-full');
+    expect(tabs.parentElement).toHaveClass('overflow-x-auto');
+    expect(tabs.closest('.workspace-toolbar')).toContainElement(screen.getByRole('button', { name: 'Expandir filtros' }));
     expect(viewport).toHaveClass('min-w-0', 'max-w-full', 'overflow-auto');
   });
 
@@ -534,8 +536,9 @@ describe('ClientesPage compacta', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
     expect(screen.getByText('51–60 de 60')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
     fireEvent.click(screen.getByRole('button', { name: 'Limpar' }));
-    expect(yearTrigger).toHaveTextContent(currentYear);
+    expect(within(screen.getByRole('dialog', { name: 'Filtros comerciais' })).getByRole('button', { name: currentYear })).toBeVisible();
     expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[0]).toEqual(initialFilters);
     expect(screen.getByText('1–50 de 60')).toBeInTheDocument();
   }, 15_000);

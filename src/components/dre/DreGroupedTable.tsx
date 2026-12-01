@@ -22,6 +22,7 @@ import {
 interface DreGroupedTableProps {
   data: DreRecord[];
   className?: string;
+  exportTarget?: HTMLElement | null;
 }
 
 type ViewMode = 'total' | 'ano' | 'mes' | 'mesAno';

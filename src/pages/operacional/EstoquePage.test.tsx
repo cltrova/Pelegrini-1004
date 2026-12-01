@@ -117,6 +117,8 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  vi.stubEnv('VITE_LOCAL_PREVIEW', 'true');
+  vi.setSystemTime(new Date('2026-09-04T12:00:00Z'));
   localStorage.clear();
   setAuthenticatedLocalPreviewUserAccount('local-preview-user');
   localStorage.setItem('bi-reports-empresa-selecionada', '1004');
@@ -130,6 +132,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe('EstoquePage', () => {
@@ -442,16 +446,21 @@ describe('EstoquePage', () => {
   });
 
   it('transforma o Giro em mesa operacional sem compatibilidade temporaria de scroll', async () => {
+    await import('@/components/operacional/GiroEstoqueTab');
     renderEstoquePage();
     fireEvent.click(screen.getByRole('tab', { name: 'Giro de Estoque' }));
     const giroPanel = screen.getByRole('tabpanel', { name: 'Giro de Estoque' });
     await within(giroPanel).findByRole('toolbar', { name: 'Comandos do giro de estoque' });
+    const header = screen.getByLabelText('Navegacao do estoque');
+    expect(within(header).getByRole('button', { name: 'Atualizar dados do estoque' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Filtros do giro' })).toHaveClass('h-9', 'w-9');
     expect(giroPanel).toHaveClass('min-h-0', 'flex-1', 'overflow-hidden');
     expect(giroPanel).not.toHaveClass('overflow-y-auto', 'p-3');
     expect(within(giroPanel).getByRole('toolbar', { name: 'Comandos do giro de estoque' })).toBeInTheDocument();
     expect(within(giroPanel).getByRole('region', { name: 'Indicadores de estoque' })).toBeInTheDocument();
     expect(within(giroPanel).getByRole('region', { name: 'Dados do giro de estoque' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Assistente' }));
+    expect(within(header).queryByRole('button', { name: 'Filtros do giro' })).not.toBeInTheDocument();
     const assistantPanel = screen.getByRole('tabpanel', { name: 'Assistente' });
     expect(assistantPanel).toHaveClass('min-h-0', 'flex-1', 'overflow-hidden');
     expect(assistantPanel).not.toHaveClass('overflow-y-auto', 'p-3');
@@ -859,7 +868,9 @@ describe('EstoquePage', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar no estoque' }), {
       target: { value: 'bomba' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    const header = screen.getByLabelText('Navegacao do estoque');
+    expect(within(header).getByRole('button', { name: 'Filtros' })).toHaveClass('h-9', 'w-9');
+    fireEvent.click(within(header).getByRole('button', { name: 'Baixar lista de produtos' }));
 
     const exportedBlob = createObjectURL.mock.calls[0][0] as Blob;
     const csv = await new Promise<string>((resolve, reject) => {

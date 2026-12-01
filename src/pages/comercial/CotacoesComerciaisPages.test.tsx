@@ -515,15 +515,15 @@ describe('open quotes page', () => {
   it.each([
     ['transmissao', 'Casa da Transmissão', '1004'],
     ['chevrolet', 'Casa do Chevrolet', '10041'],
-  ])('shows the %s branch identity in the compact header', async (filial, name, code) => {
+  ])('shows the %s branch identity in the compact toolbar', async (filial, name, code) => {
     vi.mocked(useFilialSelecionada).mockReturnValue({ filialAtiva: filial } as never);
 
     await renderCotacoesAbertasPage(false);
 
-    const header = screen.getByRole('banner');
-    expect(within(header).getByText(name)).toBeInTheDocument();
-    expect(within(header).getByText(`BI ${code}`)).toBeInTheDocument();
-    expect(within(header).getByRole('img')).toHaveAttribute('src', expect.stringContaining(filial));
+    const toolbar = screen.getByRole('button', { name: 'Mais filtros' }).closest('.workspace-toolbar') as HTMLElement;
+    expect(within(toolbar).getByText(name)).toBeInTheDocument();
+    expect(within(toolbar).getByText(`BI ${code}`)).toBeInTheDocument();
+    expect(within(toolbar).getByRole('img')).toHaveAttribute('src', expect.stringContaining(filial));
   });
 
   it('shows selection needed without stale quotes when company 1004 has no filial', async () => {
@@ -595,7 +595,9 @@ describe('open quotes page', () => {
     await renderCotacoesAbertasPage();
     fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
     expect(screen.getByText('51–51 de 51')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Baixar lista' }));
+    const exportButton = screen.getByRole('button', { name: 'Exportar lista para Excel' });
+    expect(exportButton.closest('.workspace-toolbar')).toContainElement(screen.getByRole('button', { name: 'Mais filtros' }));
+    fireEvent.click(exportButton);
     expect(vi.mocked(exportCotacoesExcel).mock.calls.at(-1)?.[0]).toMatchObject({
       mode: 'abertas',
       codigoEmpresaBi: '1004',

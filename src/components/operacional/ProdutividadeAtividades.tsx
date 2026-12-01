@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ClipboardCheck, Download, FileText, PackageCheck, PackageOpen, Search, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import type { ProdutividadeLinha } from '@/components/operacional/ProdutividadeDashboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,11 +63,12 @@ function ActivityRow({ row, byDay }: { row: ProdutividadeLinha; byDay: boolean }
   );
 }
 
-export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollaboratorChange }: {
+export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollaboratorChange, actionsContainer }: {
   rows: ProdutividadeLinha[];
   periodo: ProdutividadePeriodo;
   collaborator: ProdutividadeColaborador | null;
   onCollaboratorChange: (person: ProdutividadeColaborador | null) => void;
+  actionsContainer?: HTMLElement | null;
 }) {
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState('dia');
@@ -146,6 +149,13 @@ export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollabo
     }
   }
 
+  const exportAction = (
+    <WorkspaceIconButton label="Exportar Excel" aria-busy={exporting || undefined}
+      disabled={results.count === 0 || exporting} onClick={() => void exportActivities()}>
+      <Download className="h-4 w-4" aria-hidden="true" />
+    </WorkspaceIconButton>
+  );
+
   return (
     <section aria-label="Registros de produtividade" className="space-y-2">
       <div className="operational-toolbar flex flex-wrap items-center gap-2 rounded-sm border bg-card p-2">
@@ -188,10 +198,7 @@ export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollabo
           </Button>
         </div>
         <span aria-live="polite" className="ml-auto px-1 text-xs text-muted-foreground">{number.format(results.count)} {results.count === 1 ? 'registro' : 'registros'}</span>
-        <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 gap-1.5 text-xs"
-          disabled={results.count === 0 || exporting} onClick={() => void exportActivities()}>
-          <Download className="h-4 w-4" aria-hidden="true" />{exporting ? 'Exportando…' : 'Exportar Excel'}
-        </Button>
+        {actionsContainer ? createPortal(exportAction, actionsContainer) : exportAction}
       </div>
       {results.sorted.length === 0 && (
         <p className="operational-panel p-4 text-sm text-muted-foreground">

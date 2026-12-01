@@ -17,6 +17,7 @@ import { PremiumMarcasView } from '@/components/comercial/PremiumMarcasView';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { EnterpriseSearchFilter } from '@/components/enterprise';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { EnterpriseComercialFilters } from '@/components/comercial/EnterpriseComercialFilters';
 import {
   ComercialCommandBar,
@@ -319,86 +320,40 @@ export default function ProdutosPage() {
     >
       <ComercialCommandBar title="Produtos" context={appliedFilters.todoHistorico ? 'Todo o histórico' : undefined} />
 
-      <EnterpriseComercialFilters
-        pendingFilters={pendingFilters}
-        appliedFilters={appliedFilters}
-        onPendingFiltersChange={handlePendingFilters}
-        onApply={handleBuscar}
-        isApplying={isRefreshing}
-        onClear={handleClear}
-        hasChanges={hasChanges}
-        anos={usarPreparado ? anosDisponiveis : ANOS}
-        vendedores={vendedoresDisponiveis}
-        showVendedorFilter
-        useNativeControls
-        isOpen={filtersOpen}
-        onOpenChange={setFiltersOpen}
-        extraFields={usarPreparado && (
-          <Button type="button" size="sm" variant={pendingFilters.todoHistorico ? 'default' : 'outline'}
-            aria-pressed={!!pendingFilters.todoHistorico}
-            onClick={() => setPendingFilters((f) => ({ ...f, todoHistorico: true, periodo: undefined, anos: [], meses: [] }))}>
-            Todo o histórico
-          </Button>
-        )}
-      />
-
-      <ComercialMetricStrip
-        ariaLabel="Indicadores de produtos"
-        metrics={[
-          {
-            label: isFiltered ? 'Receita da marca' : 'Receita dos itens',
-            value: formatCurrency(totalReceita),
-            context: isFiltered ? selectedMarca : undefined,
-            tooltip: 'Receita somada dos itens vendidos no período selecionado.',
-          },
-          {
-            label: isFiltered ? 'Marca selecionada' : 'Marcas ativas',
-            value: isFiltered ? `1 / ${totalMarcas}` : formatNumber(porMarcaFiltrada.length, 0),
-            tone: 'success',
-            tooltip: 'Quantidade de marcas com venda no período.',
-          },
-          {
-            label: isFiltered ? 'SKUs da marca' : 'SKUs vendidos',
-            value: formatNumber(totalProdutos, 0),
-            context: isFiltered ? `de ${formatNumber(totalSkusGeral, 0)}` : undefined,
-            tooltip: 'Quantidade de códigos de produto presentes nas vendas.',
-          },
-          {
-            label: isFiltered ? 'Quantidade da marca' : 'Quantidade total',
-            value: formatNumber(Math.round(totalQtd), 0),
-            tone: 'warning',
-            tooltip: 'Soma das unidades vendidas no período.',
-          },
-        ]}
-      />
-
-      {!hasProductData ? (
-        <ComercialDataViewport ariaLabel="Estado dos produtos" className="commercial-detail-panel flex flex-1 items-center justify-center">
-          <p className="p-8 text-center text-sm text-muted-foreground">Nenhum produto encontrado no período.</p>
-        </ComercialDataViewport>
-      ) : <Tabs value={activeTab} onValueChange={(value) => {
+      <Tabs value={activeTab} onValueChange={(value) => {
         setActiveTab(value as AbaProdutos);
         if (value !== 'top') setCodigoDetalhe(null);
       }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-        <div data-testid="produtos-navigation" className="flex min-w-0 shrink-0 flex-col gap-2 overflow-visible sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="h-9 w-fit max-w-full shrink-0 justify-start overflow-x-auto">
-            <TabsTrigger value="marcas">Marcas</TabsTrigger>
-            <TabsTrigger value="top">Top Produtos</TabsTrigger>
-            <TabsTrigger value="categoria">Categorias</TabsTrigger>
-            <TabsTrigger value="sem-giro">Sem Giro
-              {totalSemGiro > 0 && <Badge variant="secondary" className="ml-1 h-4 text-[10px] px-1.5">{totalSemGiro}</Badge>}
-            </TabsTrigger>
-            <TabsTrigger value="resumo">Resumo NF</TabsTrigger>
-          </TabsList>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            {(productsError || (usarPreparado ? painel.erroFiltros : baseError)) ? (
-              <span role="status" aria-label="Falha ao atualizar produtos" className="flex min-w-0 items-center gap-1 text-warning">
-                <span className="truncate" title="Falha ao atualizar produtos.">Falha ao atualizar</span>
-                <button
-                  type="button"
-                  aria-label="Tentar atualizar produtos novamente"
-                  title="Tentar atualizar produtos novamente"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        <div data-testid="produtos-navigation" className="min-w-0 shrink-0 space-y-2">
+          <WorkspaceToolbar actions={
+            <>
+              <EnterpriseComercialFilters
+                pendingFilters={pendingFilters}
+                appliedFilters={appliedFilters}
+                onPendingFiltersChange={handlePendingFilters}
+                onApply={handleBuscar}
+                isApplying={isRefreshing}
+                onClear={handleClear}
+                hasChanges={hasChanges}
+                anos={usarPreparado ? anosDisponiveis : ANOS}
+                vendedores={vendedoresDisponiveis}
+                showVendedorFilter
+                useNativeControls
+                isOpen={filtersOpen}
+                onOpenChange={setFiltersOpen}
+                presentation="popover"
+                hideActiveCount
+                extraFields={usarPreparado && (
+                  <Button type="button" size="sm" variant={pendingFilters.todoHistorico ? 'default' : 'outline'}
+                    aria-pressed={!!pendingFilters.todoHistorico}
+                    onClick={() => setPendingFilters((f) => ({ ...f, todoHistorico: true, periodo: undefined, anos: [], meses: [] }))}>
+                    Todo o histórico
+                  </Button>
+                )}
+              />
+              {(productsError || (usarPreparado ? painel.erroFiltros : baseError)) && (
+                <WorkspaceIconButton
+                  label="Tentar atualizar produtos novamente"
                   disabled={isRefreshing}
                   onClick={() => {
                     if (usarPreparado) { painel.atualizar(); return; }
@@ -408,27 +363,86 @@ export default function ProdutosPage() {
                     ]);
                   }}
                 >
-                  {isRefreshing
-                    ? <LoadingIndicator size="sm" />
-                    : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
+                  {isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+                </WorkspaceIconButton>
+              )}
+            </>
+          }>
+            {hasProductData && (
+              <div className="overflow-x-auto overscroll-x-contain">
+                <TabsList
+                  aria-label="Visões de produtos"
+                  className="commercial-tab-strip h-9 w-max min-w-full justify-start gap-1 [&>[role=tab]]:flex-1 [&>[role=tab]]:px-2 [&>[role=tab]]:text-xs"
+                >
+                  <TabsTrigger value="marcas">Marcas</TabsTrigger>
+                  <TabsTrigger value="top">Top Produtos</TabsTrigger>
+                  <TabsTrigger value="categoria">Categorias</TabsTrigger>
+                  <TabsTrigger value="sem-giro">Sem Giro
+                    {totalSemGiro > 0 && <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-[10px]">{totalSemGiro}</Badge>}
+                  </TabsTrigger>
+                  <TabsTrigger value="resumo">Resumo NF</TabsTrigger>
+                </TabsList>
+              </div>
+            )}
+          </WorkspaceToolbar>
+          {hasProductData && (
+            <div className="flex min-w-0 items-center justify-end gap-2">
+              {(productsError || (usarPreparado ? painel.erroFiltros : baseError)) ? (
+                <span role="status" aria-label="Falha ao atualizar produtos" title="Falha ao atualizar produtos." className="min-w-0 truncate text-xs text-warning">
+                  Falha ao atualizar
+                </span>
+              ) : selectedMarca && (
+                <button type="button" className="hidden text-xs font-semibold text-primary hover:underline lg:block" onClick={() => setSelectedMarca(null)}>
+                  {selectedMarca} - limpar filtro
                 </button>
-              </span>
-            ) : selectedMarca ? (
-              <button type="button" className="hidden text-xs font-semibold text-primary hover:underline lg:block" onClick={() => setSelectedMarca(null)}>
-                {selectedMarca} - limpar filtro
-              </button>
-            ) : null}
-            <div data-testid="product-search-slot" className="w-full min-w-0 shrink p-1 sm:max-w-[19rem]">
-              <EnterpriseSearchFilter
-                label="Buscar produtos"
-                value={searchTerm}
-                onChange={setSearchTerm}
-                placeholder="Produto, marca, cliente ou NF"
-              />
+              )}
+              <div data-testid="product-search-slot" className="w-full min-w-0 shrink p-1 sm:max-w-[19rem]">
+                <EnterpriseSearchFilter
+                  label="Buscar produtos"
+                  value={searchTerm}
+                  onChange={setSearchTerm}
+                  placeholder="Produto, marca, cliente ou NF"
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
+        <ComercialMetricStrip
+          ariaLabel="Indicadores de produtos"
+          metrics={[
+            {
+              label: isFiltered ? 'Receita da marca' : 'Receita dos itens',
+              value: formatCurrency(totalReceita),
+              context: isFiltered ? selectedMarca : undefined,
+              tooltip: 'Receita somada dos itens vendidos no período selecionado.',
+            },
+            {
+              label: isFiltered ? 'Marca selecionada' : 'Marcas ativas',
+              value: isFiltered ? `1 / ${totalMarcas}` : formatNumber(porMarcaFiltrada.length, 0),
+              tone: 'success',
+              tooltip: 'Quantidade de marcas com venda no período.',
+            },
+            {
+              label: isFiltered ? 'SKUs da marca' : 'SKUs vendidos',
+              value: formatNumber(totalProdutos, 0),
+              context: isFiltered ? `de ${formatNumber(totalSkusGeral, 0)}` : undefined,
+              tooltip: 'Quantidade de códigos de produto presentes nas vendas.',
+            },
+            {
+              label: isFiltered ? 'Quantidade da marca' : 'Quantidade total',
+              value: formatNumber(Math.round(totalQtd), 0),
+              tone: 'warning',
+              tooltip: 'Soma das unidades vendidas no período.',
+            },
+          ]}
+        />
+
+        {!hasProductData ? (
+          <ComercialDataViewport ariaLabel="Estado dos produtos" className="commercial-detail-panel flex flex-1 items-center justify-center">
+            <p className="p-8 text-center text-sm text-muted-foreground">Nenhum produto encontrado no período.</p>
+          </ComercialDataViewport>
+        ) : <>
         <TabsContent value="marcas" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
           <ComercialDataViewport
             ariaLabel="Desempenho por marca"
@@ -661,7 +675,8 @@ export default function ProdutosPage() {
           {usarPreparado && <PaginacaoProdutos label="Paginação do resumo de notas fiscais" pagina={resumoPagina}
             total={totalNFs} onChange={setResumoPagina} />}
         </TabsContent>
-      </Tabs>}
+      </>}
+      </Tabs>
     </ComercialCompactPage>
   );
 }

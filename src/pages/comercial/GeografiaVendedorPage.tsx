@@ -1,10 +1,12 @@
 import { Content as SheetSurface } from '@radix-ui/react-dialog';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, UsersRound, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Filter, Search, UsersRound, X } from 'lucide-react';
 import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { fetchSellerGeo, normalizedGeoText } from '@/components/comercial/geografia/geografiaApi';
 import { LoadingIndicator } from '@/components/common/LoadingState';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Sheet, SheetClose, SheetDescription, SheetOverlay, SheetPortal, SheetTitle } from '@/components/ui/sheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatInteger } from '@/utils/formatters';
@@ -235,33 +237,46 @@ function SellerGeography({ userId }: { userId: string }) {
 
   return (
     <div className="seller-geo-workspace">
-      <header className="seller-geo-header">
-        <h1>Inteligência geográfica</h1>
-        <div className="seller-geo-tools">
-          <div className="seller-geo-total">
-            <UsersRound aria-hidden="true" />
-            <div>
-              <p>Total da carteira</p>
-              {portfolio.data ? (
-                <strong aria-live="polite">
-                  <span>{formatInteger(portfolio.data.total)}</span>{' '}
-                  <small>{portfolio.data.total === 1 ? 'cliente' : 'clientes'}</small>
-                </strong>
-              ) : portfolio.isPending ? (
-                <Feedback message="Carregando total…" loading />
-              ) : (
-                <Feedback message="Total indisponível." onRetry={() => portfolio.refetch()} />
-              )}
+      <header>
+        <WorkspaceToolbar className="seller-geo-header" actions={
+          <Popover>
+            <PopoverTrigger asChild>
+              <WorkspaceIconButton label="Filtros" active={!!uf} title={uf ? `Filtros · UF ${uf}` : 'Filtros'}>
+                <Filter aria-hidden="true" />
+              </WorkspaceIconButton>
+            </PopoverTrigger>
+            <PopoverContent align="end" aria-label="Filtros de geografia" className="w-48 p-3">
+              <label className="grid gap-1.5 text-sm font-medium">
+                <span>UF</span>
+                <select className="h-9 rounded-sm border border-input bg-background px-2 text-base sm:text-sm" value={uf}
+                  onChange={(event) => filterByUf(event.target.value)}>
+                  <option value="">Todas</option>
+                  {ufs.map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </label>
+            </PopoverContent>
+          </Popover>
+        }>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-between">
+            <h1>Inteligência geográfica</h1>
+            <div className="seller-geo-total">
+              <UsersRound aria-hidden="true" />
+              <div>
+                <p>Total da carteira</p>
+                {portfolio.data ? (
+                  <strong aria-live="polite">
+                    <span>{formatInteger(portfolio.data.total)}</span>{' '}
+                    <small>{portfolio.data.total === 1 ? 'cliente' : 'clientes'}</small>
+                  </strong>
+                ) : portfolio.isPending ? (
+                  <Feedback message="Carregando total…" loading />
+                ) : (
+                  <Feedback message="Total indisponível." onRetry={() => portfolio.refetch()} />
+                )}
+              </div>
             </div>
           </div>
-          <label className="seller-geo-uf">
-            <span>UF</span>
-            <select value={uf} onChange={(event) => filterByUf(event.target.value)}>
-              <option value="">Todas</option>
-              {ufs.map((code) => <option key={code} value={code}>{code}</option>)}
-            </select>
-          </label>
-        </div>
+        </WorkspaceToolbar>
       </header>
 
       <div className="seller-geo-board">

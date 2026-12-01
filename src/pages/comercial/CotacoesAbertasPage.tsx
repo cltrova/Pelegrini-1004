@@ -4,7 +4,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CotacaoDetailDrawer } from '@/components/comercial/cotacoes/CotacaoDetailDrawer';
 import { CotacoesBranchContext } from '@/components/comercial/cotacoes/CotacoesBranchContext';
-import { CotacoesFilters, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
+import { CotacoesFilters, CotacoesPeriodo, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
 import { CotacoesGestorPanel } from '@/components/comercial/cotacoes/CotacoesGestorPanel';
 import { CotacoesKpis } from '@/components/comercial/cotacoes/CotacoesKpis';
 import { CotacoesTable } from '@/components/comercial/cotacoes/CotacoesTable';
@@ -14,7 +14,8 @@ import {
   ComercialDataViewport,
 } from '@/components/comercial/compact';
 import { Button } from '@/components/ui/button';
-import { LoadingState } from '@/components/common/LoadingState';
+import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { useCotacoesAbertas } from '@/hooks/useCotacoesComerciais';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -202,43 +203,7 @@ export default function CotacoesAbertasPage() {
 
   return (
     <ComercialCompactPage className="commercial-quotes">
-      <ComercialCommandBar
-        title="Cotacoes abertas"
-        actions={(
-          <>
-            {filial && (
-              <CotacoesBranchContext
-                context={filial}
-                isRefreshing={isRefreshing}
-                onRefresh={consulta ? () => void refetch() : undefined}
-              />
-            )}
-          </>
-        )}
-      />
-
-      <section aria-label="Periodo de cotacoes" className="flex flex-wrap items-end gap-2 border-b border-border pb-2">
-        <div className="space-y-1">
-          <label htmlFor="cotacoes-data-inicial" className="mb-1 block text-xs text-muted-foreground">Data inicial</label>
-          <input
-            id="cotacoes-data-inicial"
-            type="date"
-            value={pendingPeriod.dataIni}
-            onChange={(event) => setPendingPeriod((period) => ({ ...period, dataIni: event.target.value }))}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm tabular-nums"
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="cotacoes-data-final" className="mb-1 block text-xs text-muted-foreground">Data final</label>
-          <input
-            id="cotacoes-data-final"
-            type="date"
-            value={pendingPeriod.dataFim}
-            onChange={(event) => setPendingPeriod((period) => ({ ...period, dataFim: event.target.value }))}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm tabular-nums"
-          />
-        </div>
-      </section>
+      <ComercialCommandBar title="Cotacoes abertas" />
 
       <CotacoesFilters
         mode="abertas"
@@ -250,6 +215,28 @@ export default function CotacoesAbertasPage() {
         onApply={applyFilters}
         onClear={clearPendingFilters}
         isApplying={showInitialLoading || isRefreshing}
+        toolbarContext={(
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {filial && <CotacoesBranchContext context={filial} />}
+            <CotacoesPeriodo label="Periodo de cotacoes" value={pendingPeriod} onChange={setPendingPeriod} />
+          </div>
+        )}
+        toolbarActions={(
+          <>
+            {consulta && filial && (
+              <WorkspaceIconButton label="Atualizar dados da filial" disabled={showInitialLoading || isRefreshing} onClick={() => void refetch()}>
+                {showInitialLoading || isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+              </WorkspaceIconButton>
+            )}
+            <WorkspaceIconButton
+              label="Exportar lista para Excel"
+              disabled={!resolvedView || showInitialLoading || showBlockingError || filteredRows.length === 0}
+              onClick={exportCurrentRows}
+            >
+              <Download aria-hidden="true" />
+            </WorkspaceIconButton>
+          </>
+        )}
       />
 
       {filial && showRefreshError && (
@@ -295,7 +282,6 @@ export default function CotacoesAbertasPage() {
           <CotacoesLoading />
         ) : (
           <div className="min-w-0">
-            {filteredRows.length > 0 && <div aria-label="Download da lista" className="flex justify-end border-b border-border px-3 py-2"><Button type="button" variant="outline" size="sm" onClick={exportCurrentRows}><Download aria-hidden="true" className="h-4 w-4" />Baixar lista</Button></div>}
             <CotacoesTable
               key={JSON.stringify([codigoEmpresaBi, resolvedView?.period, visibleFilters])}
               mode="abertas" rows={filteredRows} motivos={emptyMotivos}

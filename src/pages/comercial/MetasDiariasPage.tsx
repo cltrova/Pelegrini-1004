@@ -53,8 +53,10 @@ const META_STATUS = {
 // Anos disponíveis para seleção
 const ANOS_DISPONIVEIS = ['2023', '2024', '2025', '2026'];
 
-export default function MetasDiariasPage({ dashboardFilterTarget }: { dashboardFilterTarget?: HTMLElement | null } = {}) {
-  const compactDashboard = dashboardFilterTarget !== undefined;
+export default function MetasDiariasPage({
+  dashboardFilterTarget,
+  compactDashboard = dashboardFilterTarget !== undefined,
+}: { dashboardFilterTarget?: HTMLElement | null; compactDashboard?: boolean } = {}) {
   const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const [initialized, setInitialized] = useState(false);
@@ -391,7 +393,7 @@ export default function MetasDiariasPage({ dashboardFilterTarget }: { dashboardF
   return (
     <div className={compactDashboard ? 'dashboard-management-tab dashboard-meta-tab' : 'enterprise-page-shell'}>
       {dashboardFilter}
-      {!compactDashboard && rankingVendedores.length > 0 && (
+      {dashboardFilterTarget === undefined && !compactDashboard && rankingVendedores.length > 0 && (
       <CollapsibleFilterBar
         title="Filtros"
         summary={appliedFilters ? getComercialFiltersSummary(appliedFilters, vendedoresDisponiveis) : []}

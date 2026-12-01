@@ -182,7 +182,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     const overview = await screen.findByText('Conteudo preservado');
     const tabs = screen.getByRole('tablist');
     const trigger = screen.getByRole('button', { name: 'Expandir filtros' });
-    expect(tabs.parentElement?.parentElement).toContainElement(trigger);
+    expect(tabs.closest('.workspace-toolbar')).toContainElement(trigger);
     expect(tabs.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(trigger).queryByText(/^\d+$/)).not.toBeInTheDocument();
 
@@ -223,7 +223,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     fireEvent.mouseDown(within(dashboard).getByRole('tab', { name }), { button: 0 });
 
     const filter = await screen.findByRole('button', { name: 'Expandir filtros' });
-    expect(dashboard.parentElement?.parentElement).toContainElement(filter);
+    expect(dashboard.closest('.workspace-toolbar')).toContainElement(filter);
     fireEvent.click(filter);
     expect(await screen.findByRole('dialog', { name: 'Filtros comerciais' })).toBeVisible();
   });
@@ -543,7 +543,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
 
     render(<MetasVendedoresPage />);
 
-    const list = await screen.findByRole('region', { name: 'Metas por vendedor' });
+    const list = await screen.findByRole('region', { name: 'Metas por vendedor' }, { timeout: 10_000 });
     expect(screen.queryByRole('heading', { name: 'Metas diárias' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Resumo das metas diárias' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Indicadores de metas diárias' })).not.toBeInTheDocument();
@@ -566,7 +566,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     expect(await screen.findByRole('tab', { name: 'Metas' })).toHaveAttribute('data-state', 'active');
     expect(await screen.findByRole('heading', { name: 'Nenhum dado encontrado para o período' }, { timeout: 10000 })).toBeVisible();
     const trigger = screen.getByRole('button', { name: 'Expandir filtros' });
-    expect(screen.getByRole('tablist', { name: 'Dashboard comercial' }).parentElement?.parentElement).toContainElement(trigger);
+    expect(screen.getByRole('tablist', { name: 'Dashboard comercial' }).closest('.workspace-toolbar')).toContainElement(trigger);
     fireEvent.click(trigger);
     expect(await screen.findByRole('dialog', { name: 'Filtros comerciais' })).toBeVisible();
   }, 15000);
@@ -578,7 +578,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     const filter = await screen.findByRole('button', { name: 'Expandir filtros' }, { timeout: 5000 });
     expect(screen.getByRole('heading', { name: 'Campanhas comerciais' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Nova campanha' }).length).toBeGreaterThan(0);
-    expect(screen.getByRole('tablist', { name: 'Dashboard comercial' }).parentElement?.parentElement).toContainElement(filter);
+    expect(screen.getByRole('tablist', { name: 'Dashboard comercial' }).closest('.workspace-toolbar')).toContainElement(filter);
     fireEvent.click(filter);
     const dialog = await screen.findByRole('dialog', { name: 'Filtros comerciais' });
     expect(within(dialog).getByRole('combobox', { name: 'Status da campanha' })).toBeVisible();

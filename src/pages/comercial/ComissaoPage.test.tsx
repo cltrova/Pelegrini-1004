@@ -206,8 +206,8 @@ describe('ComissaoPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
     const indicadores = screen.getByLabelText('Indicadores comerciais');
-    expect(within(indicadores).getByText('Objetivo mensal').closest('article')).toHaveAttribute('tabindex', '0');
-    expect(within(indicadores).getByText('Pedidos em aberto').closest('article')).toHaveAttribute('tabindex', '0');
+    expect(within(indicadores).getByRole('button', { name: 'Informacoes sobre Objetivo mensal' })).toBeEnabled();
+    expect(within(indicadores).getByRole('button', { name: 'Informacoes sobre Pedidos em aberto' })).toBeEnabled();
   });
 
   it('nao exibe colunas tecnicas mesmo quando filtros avancados estao ativos', () => {

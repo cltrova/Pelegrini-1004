@@ -69,9 +69,12 @@ describe('EstoqueRetroativoPage', () => {
     expect(within(toolbar).getByLabelText('Data do estoque')).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Consultar' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('searchbox', { name: 'Buscar nos resultados' })).toBeInTheDocument();
-    expect(within(toolbar).getByLabelText('Base de valor')).toBeInTheDocument();
-    expect(within(toolbar).getByRole('button', { name: 'Exportar' })).toBeInTheDocument();
-    expect(within(toolbar).getByRole('button', { name: 'Exportar' })).toBeEnabled();
+    expect(within(toolbar).getByRole('button', { name: 'Exportar estoque retroativo para Excel' })).toBeDisabled();
+    const filters = within(toolbar).getByRole('button', { name: 'Filtros' });
+    expect(filters).toHaveClass('h-9', 'w-9');
+    fireEvent.click(filters);
+    const panel = screen.getByRole('dialog', { name: 'Filtros do estoque retroativo' });
+    expect(within(panel).getByLabelText('Base de valor')).toHaveTextContent('Preço de venda');
     expect(screen.queryByRole('heading', { name: 'Estoque Retroativo' })).not.toBeInTheDocument();
   });
 
@@ -91,6 +94,7 @@ describe('EstoqueRetroativoPage', () => {
     await waitFor(() => expect(screen.getByText('1 produto')).toBeInTheDocument());
     const viewport = screen.getByRole('region', { name: 'Dados do estoque' });
     expect(within(viewport).getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar estoque retroativo para Excel' })).toBeEnabled();
     expect(viewport.querySelector('.max-h-\\[65vh\\]')).not.toBeInTheDocument();
   });
 
@@ -127,6 +131,7 @@ describe('EstoqueRetroativoPage', () => {
     expect(requestSignal?.aborted).toBe(true);
     expect(screen.getByLabelText('Data do estoque')).toHaveValue('');
     expect(screen.getByRole('searchbox', { name: 'Buscar nos resultados' })).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
     expect(screen.getByLabelText('Filial')).toHaveTextContent('Todas as filiais');
     expect(screen.getByLabelText('Base de valor')).toHaveTextContent('Preço de venda');
 

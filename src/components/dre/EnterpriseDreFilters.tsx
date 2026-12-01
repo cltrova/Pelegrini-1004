@@ -1,6 +1,4 @@
-import type { ReactNode } from 'react';
-
-import { EnterpriseFilterBar } from '@/components/enterprise';
+import { Button } from '@/components/ui/button';
 import type { DreFilters as DreFiltersType } from '@/types/dre';
 import { DreFilters } from './DreFilters';
 
@@ -19,10 +17,6 @@ interface EnterpriseDreFiltersProps {
   vendedoresExternos?: string[];
   empresasVendedorInterno?: string[];
   empresasVendedorExterno?: string[];
-  activeFiltersCount?: number;
-  summary?: ReactNode;
-  isOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
 }
 
 export function EnterpriseDreFilters({
@@ -40,21 +34,9 @@ export function EnterpriseDreFilters({
   vendedoresExternos,
   empresasVendedorInterno,
   empresasVendedorExterno,
-  activeFiltersCount = 0,
-  summary,
-  isOpen,
-  onOpenChange,
 }: EnterpriseDreFiltersProps) {
   return (
-    <EnterpriseFilterBar
-      activeCount={activeFiltersCount}
-      applyLabel="Buscar"
-      isOpen={isOpen}
-      onApply={onSearch}
-      onClear={onClear}
-      onOpenChange={onOpenChange}
-      summary={summary}
-    >
+    <div className="space-y-3">
       <DreFilters
         anos={anos}
         codigos={codigos}
@@ -69,6 +51,10 @@ export function EnterpriseDreFilters({
         vendedoresExternos={vendedoresExternos}
         vendedoresInternos={vendedoresInternos}
       />
-    </EnterpriseFilterBar>
+      <div className="flex justify-end gap-2">
+        {onClear && <Button type="button" size="sm" variant="outline" onClick={onClear}>Limpar</Button>}
+        {onSearch && <Button type="button" size="sm" onClick={onSearch}>Buscar</Button>}
+      </div>
+    </div>
   );
 }

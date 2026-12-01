@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { isCliente1004 } from '@/config/cliente1004';
@@ -48,6 +49,7 @@ import {
   EnterpriseTr,
 } from '@/components/enterprise';
 import { EnterpriseComercialFilters } from '@/components/comercial/EnterpriseComercialFilters';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import {
   ComercialCommandBar,
   ComercialCompactPage,
@@ -96,6 +98,7 @@ const filtrosIniciais: ComercialFiltersType = {
 /* Página                                                              */
 /* ------------------------------------------------------------------ */
 export default function ClientesPage() {
+  const [geographyActions, setGeographyActions] = useState<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
   const { codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
@@ -321,15 +324,28 @@ export default function ClientesPage() {
       vendedores={vendedoresDisponiveis}
       showVendedorFilter
       useNativeControls
-      presentation={isGeographicTab ? 'popover' : undefined}
-      hideActiveCount={isGeographicTab}
+      presentation="popover"
+      hideActiveCount
     />
   );
   const renderCommercialGeography = (onRetryGeografia?: () => void) => (
-    <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
-      periodo={appliedFilters.periodo} filtros={filtrosComerciais}
-      carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
-      onRetryComercial={retryClientes} onRetryGeografia={onRetryGeografia} />
+    <>
+      {geographyActions && createPortal(
+        <>
+          {filtrosComerciais}
+          {onRetryGeografia && (
+            <WorkspaceIconButton label="Atualizar consulta detalhada" onClick={onRetryGeografia}>
+              <RefreshCw aria-hidden="true" />
+            </WorkspaceIconButton>
+          )}
+        </>,
+        geographyActions,
+      )}
+      <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
+        periodo={appliedFilters.periodo}
+        carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
+        onRetryComercial={retryClientes} consultaDetalhadaIndisponivel={!!onRetryGeografia} />
+    </>
   );
 
   return (
@@ -339,53 +355,58 @@ export default function ClientesPage() {
     >
       <ComercialCommandBar title="Clientes" />
       <Tabs value={activeTab} onValueChange={selectTab} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-        {!isGeographicTab && showCommercialData && (
-          <>
-            {filtrosComerciais}
-            <ComercialMetricStrip
-              ariaLabel="Indicadores da carteira"
-              metrics={[
-                { label: 'Total de clientes', value: kpis.qtdClientes },
-                { label: 'Novos em 30 dias', value: novosClientes.length, tone: 'success' },
-                { label: 'Em risco', value: clientesEmRisco.length, tone: 'warning' },
-                { label: 'Estados atendidos', value: ufsUnicas.length },
-              ]}
-            />
-          </>
-        )}
-        <div data-testid="clientes-navigation" className="flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="h-9 w-fit max-w-full shrink-0 justify-start overflow-x-auto">
-            <TabsTrigger value="ranking">Ranking</TabsTrigger>
-            <TabsTrigger value="evolucao">Evolução</TabsTrigger>
-            <TabsTrigger value="insights">Carteira</TabsTrigger>
-            <TabsTrigger value="geografica">Geográfica</TabsTrigger>
-          </TabsList>
-          {!isGeographicTab && showCommercialData && hasClientData && <div className="flex min-w-0 items-center justify-end gap-2">
-            {error && (
-              <span role="status" aria-label="Falha ao atualizar clientes" className="flex min-w-0 items-center gap-1 text-xs text-warning">
-                <span className="truncate" title="Falha ao atualizar clientes. Dados anteriores mantidos.">Falha ao atualizar</span>
-                <button
-                  type="button"
-                  aria-label="Tentar atualizar clientes novamente"
-                  title="Tentar atualizar clientes novamente"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                  disabled={isRefreshing}
-                  onClick={retryClientes}
-                >
-                  {isRefreshing
-                    ? <LoadingIndicator size="sm" />
-                    : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
-                </button>
-              </span>
-            )}
-            <EnterpriseSearchFilter
-              label="Buscar clientes"
-              value={searchTerm}
-              onChange={handleSearchChange}
-              placeholder="Nome, razão social ou fantasia"
-            />
-          </div>}
+        <div data-testid="clientes-navigation" className="min-w-0 shrink-0 space-y-2">
+          <WorkspaceToolbar actions={isGeographicTab ? (
+            <div ref={setGeographyActions} className="flex items-center gap-1.5" />
+          ) : showCommercialData && (
+            <>
+              {filtrosComerciais}
+              {error && hasClientData && (
+                <WorkspaceIconButton label="Tentar atualizar clientes novamente" disabled={isRefreshing} onClick={retryClientes}>
+                  {isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+                </WorkspaceIconButton>
+              )}
+            </>
+          )}>
+            <div className="overflow-x-auto overscroll-x-contain">
+              <TabsList
+                aria-label="Visões da carteira de clientes"
+                className="commercial-tab-strip h-9 w-max min-w-full justify-start gap-1 [&>[role=tab]]:flex-1 [&>[role=tab]]:px-2 [&>[role=tab]]:text-xs"
+              >
+                <TabsTrigger value="ranking">Ranking</TabsTrigger>
+                <TabsTrigger value="evolucao">Evolução</TabsTrigger>
+                <TabsTrigger value="insights">Carteira</TabsTrigger>
+                <TabsTrigger value="geografica">Geográfica</TabsTrigger>
+              </TabsList>
+            </div>
+          </WorkspaceToolbar>
+          {!isGeographicTab && showCommercialData && hasClientData && (
+            <div className="flex min-w-0 items-center justify-end gap-2">
+              {error && (
+                <span role="status" aria-label="Falha ao atualizar clientes" title="Falha ao atualizar clientes. Dados anteriores mantidos." className="min-w-0 truncate text-xs text-warning">
+                  Falha ao atualizar
+                </span>
+              )}
+              <EnterpriseSearchFilter
+                label="Buscar clientes"
+                value={searchTerm}
+                onChange={handleSearchChange}
+                placeholder="Nome, razão social ou fantasia"
+              />
+            </div>
+          )}
         </div>
+        {!isGeographicTab && showCommercialData && (
+          <ComercialMetricStrip
+            ariaLabel="Indicadores da carteira"
+            metrics={[
+              { label: 'Total de clientes', value: kpis.qtdClientes },
+              { label: 'Novos em 30 dias', value: novosClientes.length, tone: 'success' },
+              { label: 'Em risco', value: clientesEmRisco.length, tone: 'warning' },
+              { label: 'Estados atendidos', value: ufsUnicas.length },
+            ]}
+          />
+        )}
 
         {!isGeographicTab && (!showCommercialData || !hasClientData) && (
           <ComercialDataViewport ariaLabel="Estado da carteira de clientes" className="flex flex-1 items-center justify-center">
@@ -686,7 +707,7 @@ export default function ClientesPage() {
                 {isLoadingEmpresa ? (
                   <LoadingState message="Carregando a filial" variant="content" className="grow" />
                 ) : canViewDetailedGeography ? (
-                  <GeografiaGerencialPage unavailable={renderCommercialGeography} />
+                  <GeografiaGerencialPage unavailable={renderCommercialGeography} toolbarTarget={geographyActions} />
                 ) : renderCommercialGeography()}
               </Suspense>
             </AppErrorBoundary>

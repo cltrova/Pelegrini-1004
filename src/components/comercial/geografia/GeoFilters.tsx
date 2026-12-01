@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -296,12 +297,11 @@ export function GeoFiltersPopover(props: GeoFiltersProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="commercial-filter-control h-8 gap-1.5 text-xs">
+        <WorkspaceIconButton label="Filtros">
           <Filter aria-hidden="true" />
-          Filtros
-        </Button>
+        </WorkspaceIconButton>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Filtros de geografia" className="commercial-overlay max-h-[min(var(--radix-popover-content-available-height),80dvh)] w-[34rem] overflow-auto overscroll-contain p-3">
+      <PopoverContent align="end" aria-label="Filtros de geografia" className="commercial-overlay max-h-[min(var(--radix-popover-content-available-height),80dvh)] w-[min(34rem,calc(100vw_-_1rem))] overflow-auto overscroll-contain p-3">
         {open && <GeoFiltersForm {...props} key={JSON.stringify([props.userId, props.empresa])} onApply={(filters) => {
           props.onApply(filters);
           setOpen(false);

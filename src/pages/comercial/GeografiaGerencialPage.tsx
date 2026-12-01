@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, ExternalLink, Info, List, MapPinned, X,
@@ -13,6 +14,7 @@ import { GeoFiltersPopover } from '@/components/comercial/geografia/GeoFilters';
 import { GeoMap } from '@/components/comercial/geografia/GeoMap';
 import { GeoRanking } from '@/components/comercial/geografia/GeoRanking';
 import { GeoRecords } from '@/components/comercial/geografia/GeoRecords';
+import { WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import {
   defaultGeoFilters, geoCountryLabel, geoDimensions, geoLevelDimension, geoLevelLabels, geoManagerApi, geoMetricLabels,
   geoPeriod, geoValue, GeoSourceUnavailableError, type GeoCompany, type GeoDimension, type GeoFilters,
@@ -197,9 +199,10 @@ function AppliedFilters({ filters, labels, onChange }: {
 
 interface GeografiaGerencialProps {
   unavailable?: (retry: () => void) => ReactNode;
+  toolbarTarget?: HTMLDivElement | null;
 }
 
-function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & { empresa: GeoCompany; userId?: string }) {
+function GeoManager({ empresa, userId, unavailable, toolbarTarget }: GeografiaGerencialProps & { empresa: GeoCompany; userId?: string }) {
   const [filters, setFilters] = useState(defaultGeoFilters);
   const [mode, setMode] = useState<'painel' | 'registros'>('painel');
   const [kind, setKind] = useState<GeoKind>('clientes');
@@ -283,14 +286,19 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   }
 
   const openClient = canOpenClient ? setProfile : undefined;
+  const filterControl = <GeoFiltersPopover empresa={empresa} userId={userId} value={filters} onApply={setFilters} />;
   return (
     <section className="geo-page" aria-label="Inteligência geográfica">
+      {toolbarTarget && createPortal(filterControl, toolbarTarget)}
       <header className="geo-header">
-        <h1><MapPinned size={19} aria-hidden="true" />Inteligência geográfica</h1>
-        <div className="geo-header-actions">
-          <span className="geo-period">{geoPeriod(filters)}</span>
-          <GeoFiltersPopover empresa={empresa} userId={userId} value={filters} onApply={setFilters} />
-        </div>
+        <WorkspaceToolbar className="w-full" actions={
+          <>
+            <span className="geo-period">{geoPeriod(filters)}</span>
+            {toolbarTarget === undefined && filterControl}
+          </>
+        }>
+          <h1><MapPinned size={19} aria-hidden="true" />Inteligência geográfica</h1>
+        </WorkspaceToolbar>
       </header>
       <div className="geo-controls">
         <div className="geo-mode" role="group" aria-label="Visualização">
@@ -401,12 +409,12 @@ function GeoManager({ empresa, userId, unavailable }: GeografiaGerencialProps & 
   );
 }
 
-export default function GeografiaGerencialPage({ unavailable }: GeografiaGerencialProps) {
+export default function GeografiaGerencialPage({ unavailable, toolbarTarget }: GeografiaGerencialProps) {
   const { empresa, codEmpresaAtiva, isLoading } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const { user } = useAuth();
   const codigo = String(resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva || '');
   if (isLoading) return <LoadingState message="Carregando a filial" variant="content" />;
   if (!isCliente1004(codigo)) return <ErrorState title="Filial indisponível para Geografia" message="Selecione uma filial do Pelegrini no Comercial." />;
-  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} unavailable={unavailable} />;
+  return <GeoManager key={`${codigo}:${user?.id}`} empresa={codigo as GeoCompany} userId={user?.id} unavailable={unavailable} toolbarTarget={toolbarTarget} />;
 }

@@ -157,7 +157,7 @@ describe('EstoqueCommandCenter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
     expect(onExport).toHaveBeenCalledTimes(1);
     expect(onExport).toHaveBeenCalledWith([
       expect.objectContaining({ cod_produto: 101, produto: 'KIT EMBREAGEM PESADA' }),
@@ -183,7 +183,7 @@ describe('EstoqueCommandCenter', () => {
     render(<EstoqueCommandCenter {...fixtureProps} onExport={onExport} />);
 
     expect(screen.queryByRole('button', { name: /Marca:.*Todas/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Filtros/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filtros(?:,|$)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Marca:.*Todas/i }));
     expect(screen.getByRole('button', { name: 'ZF' }).closest('.operational-overlay'))
       .toBeInTheDocument();
@@ -194,7 +194,7 @@ describe('EstoqueCommandCenter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Linha pesada' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
     expect(onExport).toHaveBeenCalledWith([
       expect.objectContaining({ cod_produto: 101, marca: 'ZF', grupo: 'EMBREAGEM', linha: 'Linha pesada' }),
     ]);
@@ -210,7 +210,7 @@ describe('EstoqueCommandCenter', () => {
     vi.useRealTimers();
 
     fireEvent.click(screen.getByRole('button', { name: 'Ordenar por Quantidade' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
 
     expect(onExport).toHaveBeenCalledWith([product202, product101, product303]);
   });
@@ -218,7 +218,7 @@ describe('EstoqueCommandCenter', () => {
   it('posiciona o seletor de colunas ao lado de exportar e remove o seletor de maior estoque', () => {
     render(<EstoqueCommandCenter {...fixtureProps} />);
 
-    expect(screen.getByRole('button', { name: 'Exportar visao atual' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Escolher colunas' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Ordenar produtos' })).not.toBeInTheDocument();
     expect(screen.queryByText('Maior estoque')).not.toBeInTheDocument();
@@ -254,7 +254,7 @@ describe('EstoqueCommandCenter', () => {
     expect(screen.getByRole('searchbox', { name: 'Buscar no estoque' })).toHaveValue('bomba');
     expect(screen.getByRole('button', { name: /Sem estoque.*1/i })).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
     expect(onExport).toHaveBeenCalledWith([expect.objectContaining({ cod_produto: 202 })]);
   });
 
@@ -284,14 +284,14 @@ describe('EstoqueCommandCenter', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Buscar no estoque' })).toHaveValue('');
-    expect(screen.getByRole('button', { name: /Produtos/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Produtos:/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Pagina 1 de 2')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Sem estoque/i }));
     rerender(
       <EstoqueCommandCenter {...fixtureProps} branchKey="1004:transmissao" stockData={manyProducts} />,
     );
-    expect(screen.getByRole('button', { name: /Produtos/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Produtos:/ })).toHaveAttribute('aria-pressed', 'true');
   }, 10_000);
 
   it('filtra a visao real por Disponiveis e Com estoque sem alterar os seis indicadores', () => {
@@ -299,13 +299,13 @@ describe('EstoqueCommandCenter', () => {
     render(<EstoqueCommandCenter {...fixtureProps} onExport={onExport} />);
 
     expect(document.querySelectorAll('[data-stock-summary]')).toHaveLength(6);
-    fireEvent.click(screen.getByRole('button', { name: /Filtros/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filtros(?:,|$)/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Disponiveis' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
     expect(onExport).toHaveBeenLastCalledWith([expect.objectContaining({ cod_produto: 303 })]);
 
-    fireEvent.click(screen.getByRole('button', { name: /Filtros/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filtros(?:,|$)/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Disponiveis' }));
     fireEvent.click(screen.getByRole('button', { name: 'Com estoque' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -341,7 +341,7 @@ describe('EstoqueCommandCenter', () => {
 
     rerender(<EstoqueCommandCenter {...fixtureProps} movementAvailable={false} />);
 
-    expect(screen.getByRole('button', { name: /Produtos/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Produtos:/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('article', { name: /Capital em excesso/i })).toBeInTheDocument();
   });
 
@@ -421,7 +421,7 @@ describe('EstoqueCommandCenter', () => {
     }
 
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: /Filtros/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filtros(?:,|$)/i }));
     expect(screen.getByRole('dialog', { name: 'Filtros do estoque' }))
       .toHaveClass('operational-overlay');
     fireEvent.click(screen.getByRole('button', { name: /Marca:.*Todas/i }));
@@ -436,7 +436,7 @@ describe('EstoqueCommandCenter', () => {
     expect(screen.queryByLabelText('Filtros ativos')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filtros, 3 ativos' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar visao atual' }));
+    fireEvent.click(screen.getByRole('button', { name: /Baixar (página|lista) de produtos/ }));
     expect(onExport).toHaveBeenCalledWith([
       expect.objectContaining({ cod_produto: 101, marca: 'ZF', grupo: 'EMBREAGEM', linha: 'Linha pesada' }),
     ]);
@@ -488,7 +488,8 @@ it('usa totais globais e troca pagina no servidor sem limitar os indicadores aos
   />);
   expect(screen.getByText('56.529')).toBeInTheDocument();
   expect(screen.getByText('Pagina 1 de 1131')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Baixar lista de produtos' })).toHaveTextContent('Baixar página');
+  const toolbar = screen.getByRole('toolbar', { name: 'Comandos do estoque' });
+  expect(within(toolbar).getByRole('button', { name: 'Baixar página de produtos' })).toHaveClass('h-9', 'w-9');
   fireEvent.click(screen.getByRole('button', { name: 'Proxima pagina' }));
   expect(onQueryChange).toHaveBeenLastCalledWith({ ...query, page: 2 });
 });

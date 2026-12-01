@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, FileText, Filter, LogOut, Moon, RefreshCw, Send, Sun, Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingState } from '@/components/common/LoadingState';
-import { ComercialDataViewport, ComercialFilterBar } from '@/components/comercial/compact';
+import { ComercialDataViewport } from '@/components/comercial/compact';
 import { EnterpriseBadge } from '@/components/enterprise/EnterpriseBadge';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
@@ -153,12 +154,13 @@ function Formulario({ filial, oficina, onEnviado }: { filial: FilialVisitas; ofi
   );
 }
 
-function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }: {
+function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo, acoesContainer }: {
   usuario: string;
   filial?: FilialVisitas;
   carregar?: typeof listarVisitas;
   acoes?: ReactNode;
   onNovo?: () => void;
+  acoesContainer?: HTMLDivElement | null;
 }) {
   const gerencial = !!filial;
   const porPagina = gerencial ? 20 : TAMANHO_LOTE_VISITAS;
@@ -170,7 +172,7 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
   const query = useInfiniteQuery({
     queryKey: ['relatorios-visitas', usuario, filial, filtros, pagina, porPagina],
     initialPageParam: pagina * porPagina,
-    getNextPageParam: (ultima, _paginas, offset) =>
+    getNextPageParam: (ultima: Awaited<ReturnType<typeof listarVisitas>>, _paginas, offset) =>
       gerencial ? undefined : proximoOffset(offset, ultima.rows.length, ultima.total),
     gcTime: gerencial ? 0 : undefined,
     retry: false,
@@ -211,11 +213,20 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
     setFiltros({ cliente: campo('cliente'), visitador: campo('visitador'), inicio: campo('inicio'), fim: campo('fim') });
   }
 
-  const atualizar = (
-    <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label="Atualizar relatórios"
-      disabled={query.isFetching} onClick={() => void query.refetch()}>
-      <RefreshCw aria-hidden="true" className="h-4 w-4" />
-    </Button>
+  const controles = (
+    <div role="group" aria-label="Ações dos relatórios" className="flex items-center gap-1.5">
+      <CollapsibleTrigger asChild>
+        <WorkspaceIconButton label="Filtros" active={ativos > 0} data-filtros-ativos={ativos > 0 || undefined}
+          title={ativos > 0 ? 'Filtros ativos' : 'Filtros'}>
+          <Filter aria-hidden="true" />
+        </WorkspaceIconButton>
+      </CollapsibleTrigger>
+      <WorkspaceIconButton label="Atualizar relatórios" aria-busy={query.isFetching || undefined}
+        disabled={query.isFetching} onClick={() => void query.refetch()}>
+        <RefreshCw aria-hidden="true" className={query.isFetching ? 'motion-safe:animate-spin' : undefined} />
+      </WorkspaceIconButton>
+      {acoes}
+    </div>
   );
 
   return (
@@ -223,40 +234,20 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes, onNovo }:
       <section aria-label="Histórico de visitas" data-vazio={query.data && query.data.total === 0 || undefined}
         data-quantidade={query.data && query.data.rows.length > 0 ? Math.min(query.data.rows.length, 6) : undefined}
         className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ComercialFilterBar
-          ariaLabel="Filtros de visitas"
-          className="shrink-0 !grid-cols-[minmax(0,1fr)_auto] !items-center px-3 sm:px-4"
-          search={
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2">
-                <CollapsibleTrigger asChild>
-                  <Button type="button" variant="outline" size="sm" className="group gap-2">
-                    <Filter aria-hidden="true" className="h-3.5 w-3.5" />
-                    Filtros
-                    {ativos > 0 && <EnterpriseBadge tone="info">
-                      {ativos === 1 ? '1 ativo' : `${ativos} ativos`}
-                    </EnterpriseBadge>}
-                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition-transform duration-200 group-data-[state=open]:rotate-180" />
-                  </Button>
-                </CollapsibleTrigger>
-                {!gerencial && atualizar}
-              </div>
+        {acoesContainer && createPortal(controles, acoesContainer)}
+        {(query.data || acoesContainer === undefined) && (
+          <section aria-label="Resumo dos relatórios" className="shrink-0 border-b px-3 py-2 sm:px-4">
+            <WorkspaceToolbar actions={acoesContainer === undefined ? controles : undefined}>
               {query.data && (
                 <p className="text-xs text-muted-foreground" role="status">
                   {query.data.total === 1 ? '1 relatório' : `${query.data.total} relatórios`}
                 </p>
               )}
-            </div>
-          }
-          actions={gerencial && (
-            <>
-              {atualizar}
-              {acoes}
-            </>
-          )}
-        />
+            </WorkspaceToolbar>
+          </section>
+        )}
         <CollapsibleContent asChild forceMount>
-          <form onSubmit={buscar} onReset={() => { setPagina(0); setFiltros(filtrosVazios); }}
+          <form aria-label="Filtros de visitas" onSubmit={buscar} onReset={() => { setPagina(0); setFiltros(filtrosVazios); }}
             className="pelegrini-disclosure max-h-[50dvh] shrink-0 space-y-2 overflow-y-auto border-b bg-card px-3 py-2 data-[state=closed]:hidden sm:px-4">
             <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <div className="min-w-0 space-y-1">
@@ -422,10 +413,10 @@ export function AreaVisitas({
   solicitarSaida?: (acao: () => void) => void;
   enviando?: boolean;
 }) {
-  const [aba, setAba] = useState('novo');
+  const [aba, setAba] = useState(gerencial ? 'relatorios' : 'novo');
   const [pausado, setPausado] = useState(() => document.hidden);
   const [enviado, setEnviado] = useState(false);
-  const [acoesOficinas, setAcoesOficinas] = useState<HTMLDivElement | null>(null);
+  const [acoesAba, setAcoesAba] = useState<HTMLDivElement | null>(null);
   const [oficina, setOficina] = useState<OficinaSelecionada | null>(null);
   const [versaoFormulario, setVersaoFormulario] = useState(0);
   const queryClient = useQueryClient();
@@ -480,22 +471,22 @@ export function AreaVisitas({
   }
 
   if (gerencial) {
-    const historico = <Historico usuario={usuario} filial={filial} carregar={carregar} acoes={acoes} />;
-    if (!carregarOficinas) return historico;
+    if (!carregarOficinas) return <Historico usuario={usuario} filial={filial} carregar={carregar} acoes={acoes} />;
     return (
-      <Tabs defaultValue="relatorios" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-3 py-2 sm:px-4">
-          <TabsList aria-label="Relatórios de visitas" className="h-auto flex-wrap justify-start rounded-sm">
-            <TabsTrigger value="relatorios">Relatórios</TabsTrigger>
-            <TabsTrigger value="oficinas">Oficinas</TabsTrigger>
+      <Tabs value={aba} onValueChange={setAba} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <WorkspaceToolbar className="visita-navegacao border-b px-3 py-2 sm:px-4"
+          actions={<div ref={setAcoesAba} className="empty:hidden" />}>
+          <TabsList aria-label="Relatórios de visitas" className="visita-abas flex h-auto w-full justify-start rounded-sm">
+            <TabsTrigger className="flex-1" value="relatorios">Relatórios</TabsTrigger>
+            <TabsTrigger className="flex-1" value="oficinas">Oficinas</TabsTrigger>
           </TabsList>
-          <div ref={setAcoesOficinas} className="ml-auto shrink-0 empty:hidden" />
-        </div>
+        </WorkspaceToolbar>
         <TabsContent value="relatorios" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-          {historico}
+          <Historico usuario={usuario} filial={filial} carregar={carregar} acoes={acoes}
+            acoesContainer={aba === 'relatorios' ? acoesAba : null} />
         </TabsContent>
         <TabsContent value="oficinas" className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-          <OficinasVisitas usuario={usuario} filial={filial} carregar={carregarOficinas} acoesContainer={acoesOficinas} />
+          <OficinasVisitas usuario={usuario} filial={filial} carregar={carregarOficinas} acoesContainer={aba === 'oficinas' ? acoesAba : null} />
         </TabsContent>
       </Tabs>
     );
@@ -506,14 +497,8 @@ export function AreaVisitas({
       data-registro-chevrolet={wizard && aba === 'novo' || undefined} value={aba}
       activationMode={wizard ? 'manual' : 'automatic'} onValueChange={trocarAba}>
       {wizard && <VisitasAmbiente aba={aba} pausado={pausado} />}
-      <div className="visita-navegacao flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
-        <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start rounded-sm">
-          <TabsTrigger value="novo">Novo relatório</TabsTrigger>
-          <TabsTrigger value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>
-          <TabsTrigger value="historico" disabled={enviando}>Meus relatórios</TabsTrigger>
-        </TabsList>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div ref={setAcoesOficinas} className="shrink-0 empty:hidden" />
+      <WorkspaceToolbar className="visita-navegacao border-b px-3 py-2 sm:px-4" actions={<>
+          <div ref={setAcoesAba} className="shrink-0 empty:hidden" />
           {wizard && <Button type="button" variant="outline" size="icon"
             aria-label={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
             title={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
@@ -521,8 +506,13 @@ export function AreaVisitas({
             {escuro ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </Button>}
           {acoes}
-        </div>
-      </div>
+      </>}>
+        <TabsList aria-label="Área do visitador" className="visita-abas flex h-auto w-full justify-start rounded-sm">
+          <TabsTrigger className="flex-1" value="novo">Novo relatório</TabsTrigger>
+          <TabsTrigger className="flex-1" value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>
+          <TabsTrigger className="flex-1" value="historico" disabled={enviando}>Meus relatórios</TabsTrigger>
+        </TabsList>
+      </WorkspaceToolbar>
       <TabsContent value="novo" forceMount hidden={aba !== 'novo'}
         className={wizard ? 'mt-0 min-h-0 flex-1 overflow-y-auto' : 'visita-form-tab mt-0 min-h-0 flex-1 overflow-hidden px-3 py-2 sm:px-4'}>
         {wizard ? aba === 'novo' && (
@@ -533,7 +523,7 @@ export function AreaVisitas({
       </TabsContent>
       <TabsContent value="oficinas" className={`mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden ${wizard ? 'visitador-painel-tab' : ''}`}>
         <div className={wizard ? 'visitador-painel' : 'flex min-h-0 flex-1 flex-col'}>
-        <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={acoesOficinas} ambiente={wizard}
+        <OficinasVisitas usuario={usuario} filial={filial} carregar={buscarOficinas} acoesContainer={aba === 'oficinas' ? acoesAba : null} ambiente={wizard}
           onSelecionar={(dados) => transicionar(() => {
             setOficina((atual) => ({ ...dados, versao: (atual?.versao ?? 0) + 1 }));
             setAba('novo');
@@ -550,7 +540,7 @@ export function AreaVisitas({
             </EnterpriseBadge>
           </div>
         )}
-        <Historico usuario={usuario} onNovo={() => trocarAba('novo')} />
+        <Historico usuario={usuario} acoesContainer={aba === 'historico' ? acoesAba : null} onNovo={() => trocarAba('novo')} />
         </div>
       </TabsContent>
     </Tabs>

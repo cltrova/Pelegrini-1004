@@ -9,6 +9,7 @@ import {
 
 import { ErrorState } from '@/components/common/ErrorState';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -168,7 +169,8 @@ async function exportWorkbook(rows: ReturnType<typeof import('./distributorEvolu
 
 export function DistributorEvolutionTab({ active }: { active: boolean }) {
   const reduceMotion = useReducedMotion();
-  const [pending, setPending] = useState<DistributorEvolutionFilters>(defaultFilters);
+  const [initialFilters] = useState(defaultFilters);
+  const [pending, setPending] = useState(initialFilters);
   const [filters, setFilters] = useState<DistributorEvolutionFilters>(pending);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [metric, setMetric] = useState<MetricKey>('valor_estoque');
@@ -229,12 +231,23 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
   };
 
   const showInitialLoading = (query.isLoading || (query.error && productsQuery.isLoading)) && rows.length === 0;
+  const hasFilters = filters.marcas.length !== initialFilters.marcas.length
+    || filters.dataInicio !== initialFilters.dataInicio
+    || filters.dataFim !== initialFilters.dataFim
+    || filters.considerarPedidosAbertos !== initialFilters.considerarPedidosAbertos
+    || filters.considerarTransferenciaCompra !== initialFilters.considerarTransferenciaCompra
+    || filters.imputarTransferenciaVenda !== initialFilters.imputarTransferenciaVenda
+    || filters.operacaoFiscalInicial !== initialFilters.operacaoFiscalInicial
+    || filters.operacaoFiscalFinal !== initialFilters.operacaoFiscalFinal;
 
-  return <section aria-busy={isRefreshing || undefined} aria-label="Evolução dos distribuidores" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-    <div aria-label="Controles dos distribuidores" className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background/95 px-2.5 py-1.5" role="toolbar">
-      <Popover onOpenChange={setFiltersOpen} open={filtersOpen}>
-        <PopoverTrigger asChild><Button aria-label="Abrir filtros dos distribuidores" className="h-7 w-7" size="icon" title="Filtros" type="button" variant="outline"><Filter className="h-3.5 w-3.5" /></Button></PopoverTrigger>
-        <PopoverContent aria-label="Filtros dos distribuidores" align="start" className="operational-overlay z-40 w-[min(94vw,30rem)] space-y-4">
+  const filterAction = (
+    <Popover onOpenChange={setFiltersOpen} open={filtersOpen}>
+        <PopoverTrigger asChild>
+          <WorkspaceIconButton active={hasFilters} label="Abrir filtros dos distribuidores" title="Filtros">
+            <Filter aria-hidden="true" className="h-4 w-4" />
+          </WorkspaceIconButton>
+        </PopoverTrigger>
+        <PopoverContent aria-label="Filtros dos distribuidores" align="end" className="operational-overlay z-40 max-h-[calc(100dvh-4rem)] w-[min(94vw,30rem)] space-y-4 overflow-y-auto">
           <div><h3 className="text-sm font-semibold">Filtros do relatório</h3><p className="text-xs text-muted-foreground">Padrões equivalentes ao RSYS.</p></div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div><Label className="text-xs" htmlFor="distributor-start">Data inicial</Label><Input className="h-9" id="distributor-start" onChange={(event) => setPending((current) => ({ ...current, dataInicio: event.target.value }))} type="date" value={pending.dataInicio} /></div>
@@ -257,12 +270,29 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
           ].map(([label, key]) => <div className="flex items-center justify-between gap-3" key={key}><Label className="text-xs" htmlFor={`filter-${key}`}>{label}</Label><Switch checked={Boolean(pending[key as keyof DistributorEvolutionFilters])} id={`filter-${key}`} onCheckedChange={(checked) => setPending((current) => ({ ...current, [key]: checked }))} /></div>)}
           <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3"><p className="text-[11px] text-muted-foreground">Custo: fornecedor</p><Button disabled={!pending.marcas.length || !pending.dataInicio || !pending.dataFim} onClick={applyFilters} size="sm">Aplicar filtros</Button></div>
         </PopoverContent>
-      </Popover>
-      <CalendarRange aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate text-[11px] text-muted-foreground">{formatCalendarDate(filters.dataInicio)} a {formatCalendarDate(filters.dataFim)} · {filters.marcas.length} marcas</span>
-      <div className="ml-auto flex items-center gap-1">
-        <Button aria-busy={isRefreshing || undefined} aria-label="Atualizar relatório" className="h-7 w-7" disabled={isRefreshing} onClick={() => void refreshReport()} size="icon" variant="ghost">{isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}</Button>
-      </div>
+    </Popover>
+  );
+
+  return <section aria-busy={isRefreshing || undefined} aria-label="Evolução dos distribuidores" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div aria-label="Controles dos distribuidores" className="operational-toolbar shrink-0 border-b border-border/60 bg-background/95 px-2.5 py-1 max-md:pl-14" role="toolbar">
+      <WorkspaceToolbar actions={(
+        <>
+          <WorkspaceIconButton label="Atualizar relatório" aria-busy={isRefreshing || undefined} disabled={isRefreshing} onClick={() => void refreshReport()}>
+            {isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+          </WorkspaceIconButton>
+          {!showInitialLoading && !query.error && rows.length > 0 && (
+            <WorkspaceIconButton label="Exportar distribuidores para Excel" onClick={() => void exportWorkbook(rows, filters)}>
+              <Download aria-hidden="true" className="h-4 w-4" />
+            </WorkspaceIconButton>
+          )}
+          {filterAction}
+        </>
+      )}>
+        <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+          <CalendarRange aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span>{formatCalendarDate(filters.dataInicio)} a {formatCalendarDate(filters.dataFim)} · {filters.marcas.length} marcas</span>
+        </div>
+      </WorkspaceToolbar>
     </div>
 
     {showInitialLoading ? <LoadingState message="Carregando evolução dos distribuidores" variant="content" />
@@ -271,7 +301,6 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
       : <div className="flex min-h-0 flex-1 flex-col overflow-y-auto premium-scrollbar">
         {isPreview && <div className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground" role="status"><strong>Visualização provisória.</strong> Fonte: Produtos. Vendas e devoluções são reais; os demais indicadores aguardam o relatório oficial.</div>}
         <MetricStrip preview={isPreview} summary={evolution.summary} />
-        {!isPreview && rows.length > 0 && <div className="flex shrink-0 justify-end border-b border-border px-3 py-2"><Button onClick={() => void exportWorkbook(rows, filters)} size="sm" variant="outline"><Download className="mr-2 h-4 w-4" />Baixar tabelas</Button></div>}
         <section className="hidden min-w-0 shrink-0 border-b border-border/60 p-3 md:block">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-semibold">Comparativo mensal</h2>

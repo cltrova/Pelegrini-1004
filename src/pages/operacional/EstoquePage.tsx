@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, RefreshCw, Search, X } from 'lucide-react';
 
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { FilterDropdownChip, MultiSelectOptions, SingleSelectOptions } from '@/components/common/FilterDropdownChip';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { EstoqueCommandCenter } from '@/components/operacional/estoque/EstoqueCommandCenter';
 import { GiroFilterPopover } from '@/components/operacional/estoque/GiroFilterPopover';
 import { countVisibleGiroFilters, GIRO_STATUS_LABELS, summarizeVisibleGiroFilters } from '@/components/operacional/estoque/giroFilterPresentation';
@@ -91,6 +93,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   const [overviewFilters, setOverviewFilters] = useState({brand: '', group: '', branch: ''});
   const [giroFilters, setGiroFilters] = useState<GiroFiltersState>(DEFAULT_GIRO_FILTERS);
   const [activeTab, setActiveTab] = useState<EstoqueTab>(initialTab);
+  const [viewActions, setViewActions] = useState<HTMLDivElement | null>(null);
   const [requestedQuickFilter, setRequestedQuickFilter] = useState<StockQuickFilter | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('consolidado');
   const [stockPageQuery, setStockPageQuery] = useState<StockPageQuery>(defaultStockPageQuery);
@@ -293,42 +296,43 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   return (
     <EstoqueWorkspace className="bg-background">
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as EstoqueTab)} className="contents">
-        <EstoqueWorkspaceHeader className="gap-3">
-          <PelegriniTabs
-            ariaLabel="Visões do estoque"
-            className="estoque-tabs min-w-0 flex-1"
-            value={activeTab}
-            onValueChange={value => setActiveTab(value as EstoqueTab)}
-            items={[
-              { value: 'overview', label: 'Visão geral' },
-              { value: 'central', label: 'Central de Estoque' },
-              { value: 'giro', label: 'Giro de Estoque' },
-              { value: 'assistente', label: 'Assistente' },
-            ]}
-          />
-          <span
-            aria-label={`Estado da fonte de estoque: ${sourceStateLabel}`}
-            className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 data-[issue=true]:bg-amber-500"
-            data-issue={sourceHasActiveIssue || undefined}
-            role="status"
-            title={sourceStateLabel}
-          />
-          <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">{lastUpdateLabel}</span>
-          <Button
-            aria-busy={isFetching || undefined}
-            aria-label="Atualizar dados do estoque"
-            className="h-8 w-8 shrink-0"
-            disabled={isFetching}
-            onClick={() => { void refetch(); }}
-            size="icon"
-            title="Atualizar dados"
-            type="button"
-            variant="ghost"
-          >
-            {isFetching
-              ? <LoadingIndicator size="sm" />
-              : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
-          </Button>
+        <EstoqueWorkspaceHeader>
+          <WorkspaceToolbar className="w-full [&>div:first-child]:basis-28" actions={(
+            <>
+              <span
+                aria-label={`Estado da fonte de estoque: ${sourceStateLabel}`}
+                className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 data-[issue=true]:bg-amber-500"
+                data-issue={sourceHasActiveIssue || undefined}
+                role="status"
+                title={sourceStateLabel}
+              />
+              <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground lg:inline">{lastUpdateLabel}</span>
+              <WorkspaceIconButton
+                aria-busy={isFetching || undefined}
+                disabled={isFetching}
+                label="Atualizar dados do estoque"
+                onClick={() => { void refetch(); }}
+              >
+                {isFetching
+                  ? <LoadingIndicator size="sm" />
+                  : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+              </WorkspaceIconButton>
+              <div className="contents" ref={setViewActions} />
+            </>
+          )}>
+            <PelegriniTabs
+              ariaLabel="Visões do estoque"
+              className="estoque-tabs"
+              value={activeTab}
+              onValueChange={value => setActiveTab(value as EstoqueTab)}
+              items={[
+                { value: 'overview', label: 'Visão geral' },
+                { value: 'central', label: 'Central de Estoque' },
+                { value: 'giro', label: 'Giro de Estoque' },
+                { value: 'assistente', label: 'Assistente' },
+              ]}
+            />
+          </WorkspaceToolbar>
         </EstoqueWorkspaceHeader>
 
         {detailedStockLoading ? (
@@ -367,6 +371,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
             </EstoqueDataViewport>
           ) : (
             <EstoqueCommandCenter
+              actionsContainer={viewActions}
               stockData={estoqueData}
               movementData={giroData}
               serverPaged={isServerPagedStock}
@@ -394,12 +399,11 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
           <Suspense fallback={<EstoqueTabFallback />}>
             <LazyEstoqueOverview
               activeCompanyCode={activeCompanyCode}
-              isFetching={isFetching}
+              actionsContainer={viewActions}
               months={overviewMonths}
               onPeriodChange={setOverviewMonths}
               movementData={giroData}
               onOpenCentral={openCentralFromOverview}
-              onRefresh={() => { void refetch(); }}
               stockData={consolidadoData}
               precomputed={overviewData}
               onFilterChange={setOverviewFilters}
@@ -417,7 +421,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
               onStatusFilterChange={applyGiroStatusFilter}
               toolbarContent={(
               <>
-                <div className="relative min-w-[15rem] flex-1 sm:max-w-md">
+                <div className="relative min-w-[10rem] flex-1 sm:max-w-md">
                   <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     aria-label="Buscar produtos no giro"
@@ -430,6 +434,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
                     }}
                   />
                 </div>
+                {viewActions && createPortal(
                 <GiroFilterPopover
                   appliedCount={giroActiveCount}
                   appliedSummary={giroSummary}
@@ -449,7 +454,8 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
               <FilterDropdownChip label="Grupo" displayValue={pendingGiro.grupos.length > 0 ? `${pendingGiro.grupos.length} selecionado(s)` : 'Todos'} isActive={pendingGiro.grupos.length > 0} onClear={() => setPendingGiro(filters => ({ ...filters, grupos: [] }))}>
                 <MultiSelectOptions options={filterOptions.grupos} selected={pendingGiro.grupos} onChange={(value) => setPendingGiro(filters => ({ ...filters, grupos: value }))} searchable allLabel="Todos" />
               </FilterDropdownChip>
-                </GiroFilterPopover>
+                </GiroFilterPopover>,
+                viewActions)}
               </>
               )}
             />

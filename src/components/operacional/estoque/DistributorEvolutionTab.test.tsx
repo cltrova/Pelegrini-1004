@@ -83,8 +83,11 @@ describe('DistributorEvolutionTab', () => {
     render(<DistributorEvolutionTab active />);
 
     expect(screen.getByRole('region', { name: 'Evolução dos distribuidores' })).toBeInTheDocument();
-    const filterButton = screen.getByRole('button', { name: 'Abrir filtros dos distribuidores' });
-    expect(filterButton).toHaveClass('h-7', 'w-7');
+    const toolbar = screen.getByRole('toolbar', { name: 'Controles dos distribuidores' });
+    const filterButton = within(toolbar).getByRole('button', { name: 'Abrir filtros dos distribuidores' });
+    expect(within(toolbar).getByRole('button', { name: 'Atualizar relatório' })).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Exportar distribuidores para Excel' })).toBeInTheDocument();
+    expect(filterButton).toHaveClass('h-9', 'w-9');
     expect(filterButton).toHaveAttribute('title', 'Filtros');
     expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Marcas analisadas' })).not.toBeInTheDocument();

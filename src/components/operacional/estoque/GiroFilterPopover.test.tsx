@@ -20,6 +20,7 @@ describe('GiroFilterPopover', () => {
     );
 
     const trigger = screen.getByRole('button', { name: /Filtros:.*Alerta/i });
+    expect(trigger).toHaveClass('h-9', 'w-9', 'bg-primary/10');
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: 'Pesquisar' }));
     expect(onApply).toHaveBeenCalledOnce();
@@ -31,7 +32,7 @@ describe('GiroFilterPopover', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('mantem trigger e badge baseados somente nos filtros aplicados', () => {
+  it('mantem o destaque do filtro baseado somente nos filtros aplicados', () => {
     render(
       <GiroFilterPopover
         appliedCount={0}
@@ -45,8 +46,8 @@ describe('GiroFilterPopover', () => {
     );
 
     const trigger = screen.getByRole('button', { name: 'Filtros do giro' });
-    expect(trigger).toHaveTextContent('Filtros');
-    expect(trigger).not.toHaveTextContent('(2)');
+    expect(trigger).toHaveClass('h-9', 'w-9');
+    expect(trigger).not.toHaveClass('bg-primary/10');
     fireEvent.click(trigger);
     expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeInTheDocument();
   });

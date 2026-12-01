@@ -39,15 +39,7 @@
   letter-spacing: -0.04em;
 }
 
-.seller-geo-tools {
-  display: flex;
-  align-items: stretch;
-  gap: 0.625rem;
-  max-width: 100%;
-}
-
-.seller-geo-total,
-.seller-geo-uf {
+.seller-geo-total {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -75,8 +67,7 @@
   background: rgb(255 255 255 / 0.12);
 }
 
-.seller-geo-total > div > p,
-.seller-geo-uf > span {
+.seller-geo-total > div > p {
   margin: 0;
   font-size: 0.75rem;
   font-weight: 650;
@@ -94,28 +85,6 @@
 .seller-geo-total small {
   font-size: 0.75rem;
   font-weight: 600;
-}
-
-.seller-geo-uf {
-  align-items: flex-start;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.2rem;
-  min-width: 6.5rem;
-  background: hsl(var(--card));
-  color: hsl(var(--muted-foreground));
-}
-
-.seller-geo-uf select {
-  width: 100%;
-  min-height: 2rem;
-  border: 1px solid var(--geo-line);
-  border-radius: var(--pelegrini-control-radius, 0.375rem);
-  padding-inline: 0.4rem;
-  background: var(--geo-wash);
-  color: hsl(var(--foreground));
-  font-size: 0.875rem;
-  font-weight: 650;
 }
 
 .seller-geo-board {
@@ -490,17 +459,12 @@
     overflow: visible;
   }
 
-  .seller-geo-uf select,
   .seller-geo-search input {
     font-size: 1rem;
   }
 }
 
 @container seller-geography (max-width: 32rem) {
-  .seller-geo-tools {
-    width: 100%;
-  }
-
   .seller-geo-total {
     min-width: 0;
     flex: 1;

@@ -14,6 +14,7 @@ describe('financial semantic layout contracts', () => {
     expect(source).toContain('financial-workspace');
     expect(source).toContain('financial-toolbar');
     expect(source).toContain('financial-metric-strip');
+    expect(source).toContain('WorkspaceToolbar');
     expect(source).toContain('financial-data-viewport');
     expect(source).toContain('financial-filter-control');
   });
@@ -21,6 +22,7 @@ describe('financial semantic layout contracts', () => {
   it.each([
     'src/pages/financeiro/DrePage.tsx',
     'src/pages/financeiro/VariacaoPage.tsx',
+    'src/components/financeiro/FinanceiroFilterPanel.tsx',
     'src/components/dre/DreFilters.tsx',
     'src/components/dre/DreComparativo.tsx',
     'src/components/dre/DreMobileView.tsx',

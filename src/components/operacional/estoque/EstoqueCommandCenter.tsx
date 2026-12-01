@@ -1,6 +1,7 @@
 import { BellRing, Download, Layers3, ListTree } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -41,6 +42,7 @@ export interface EstoqueCommandCenterProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   onExport: (records: EstoqueRecord[]) => void;
+  actionsContainer?: HTMLElement | null;
   movementAvailable?: boolean;
   requestedProductCode?: number | string | null;
   onRequestedProductHandled?: () => void;
@@ -62,6 +64,7 @@ export function EstoqueCommandCenter({
   viewMode,
   onViewModeChange,
   onExport,
+  actionsContainer,
   movementAvailable = true,
   requestedProductCode,
   onRequestedProductHandled,
@@ -234,6 +237,16 @@ export function EstoqueCommandCenter({
       <EstoqueToolbar>
         <EstoqueSmartFilters
           compact
+          actionsContainer={actionsContainer}
+          exportAction={(
+            <WorkspaceIconButton
+              disabled={!filtered.length || serverPageLoading}
+              label={serverPaged ? 'Baixar página de produtos' : 'Baixar lista de produtos'}
+              onClick={() => onExport(filtered)}
+            >
+              <Download aria-hidden="true" className="h-4 w-4" />
+            </WorkspaceIconButton>
+          )}
           actions={(
             <>
               {!serverPaged && <Sheet onOpenChange={setAttentionOpen} open={attentionOpen}>
@@ -327,7 +340,6 @@ export function EstoqueCommandCenter({
             {Object.entries(effectiveColumnFilters).filter(([, value]) => hasStockColumnFilter(value)).map(([key, value]) => <button key={key} type="button" aria-label={`Remover filtro ${columnLabels[key as StockColumnKey]}`} onClick={() => handleColumnFilterChange(key as StockColumnKey, {})} title={describeFilter(value)} className="inline-flex max-w-48 shrink-0 items-center gap-1 rounded border border-primary/25 bg-primary/10 px-2 py-1 text-primary"><span className="truncate">{columnLabels[key as StockColumnKey]}: {describeFilter(value)}</span><span aria-hidden="true">×</span></button>)}
           </div>
           {hasFilters && <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={clearFilters}>Limpar filtros</Button>}
-          <Button aria-label={serverPaged ? 'Baixar página de produtos' : 'Baixar lista de produtos'} disabled={!filtered.length || serverPageLoading} className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => onExport(filtered)} type="button" variant="outline"><Download aria-hidden="true" className="h-3.5 w-3.5" />{serverPaged ? 'Baixar página' : 'Baixar lista'}</Button>
         </div>
         <EstoqueProductsTable
           branchKey={branchKey}

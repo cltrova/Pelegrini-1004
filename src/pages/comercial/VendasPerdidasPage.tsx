@@ -3,7 +3,7 @@ import { CircleAlert, Download, RefreshCw } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CotacaoDetailDrawer } from '@/components/comercial/cotacoes/CotacaoDetailDrawer';
-import { CotacoesFilters, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
+import { CotacoesFilters, CotacoesPeriodo, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
 import { CotacoesGestorPanel } from '@/components/comercial/cotacoes/CotacoesGestorPanel';
 import { CotacoesKpis } from '@/components/comercial/cotacoes/CotacoesKpis';
 import { CotacoesTable } from '@/components/comercial/cotacoes/CotacoesTable';
@@ -14,7 +14,8 @@ import {
   ComercialDataViewport,
 } from '@/components/comercial/compact';
 import { Button } from '@/components/ui/button';
-import { LoadingState } from '@/components/common/LoadingState';
+import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { useVendasPerdidas } from '@/hooks/useCotacoesComerciais';
 import {
   useMotivosPerda10041,
@@ -235,32 +236,7 @@ export default function VendasPerdidasPage() {
 
   return (
     <ComercialCompactPage className="commercial-lost-sales">
-      <ComercialCommandBar
-        title="Vendas perdidas"
-      />
-
-      <section aria-label="Período de vendas perdidas" className="flex flex-wrap items-end gap-2 border-b border-border pb-2">
-        <div className="space-y-1">
-          <label htmlFor="perdidas-data-inicial" className="mb-1 block text-xs text-muted-foreground">Data inicial</label>
-          <input
-            id="perdidas-data-inicial"
-            type="date"
-            value={pendingPeriod.dataIni}
-            onChange={(event) => setPendingPeriod((period) => ({ ...period, dataIni: event.target.value }))}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm tabular-nums"
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="perdidas-data-final" className="mb-1 block text-xs text-muted-foreground">Data final</label>
-          <input
-            id="perdidas-data-final"
-            type="date"
-            value={pendingPeriod.dataFim}
-            onChange={(event) => setPendingPeriod((period) => ({ ...period, dataFim: event.target.value }))}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm tabular-nums"
-          />
-        </div>
-      </section>
+      <ComercialCommandBar title="Vendas perdidas" />
 
       <CotacoesFilters
         mode="perdidas"
@@ -272,6 +248,25 @@ export default function VendasPerdidasPage() {
         onApply={applyFilters}
         onClear={clearFilters}
         isApplying={showInitialLoading || isRefreshing}
+        toolbarContext={(
+          <CotacoesPeriodo label="Período de vendas perdidas" value={pendingPeriod} onChange={setPendingPeriod} />
+        )}
+        toolbarActions={(
+          <>
+            {consulta && (
+              <WorkspaceIconButton label="Atualizar vendas perdidas" disabled={showInitialLoading || isRefreshing} onClick={retryQueries}>
+                {showInitialLoading || isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+              </WorkspaceIconButton>
+            )}
+            <WorkspaceIconButton
+              label="Exportar lista para Excel"
+              disabled={!resolvedView || showInitialLoading || showBlockingError || filteredRows.length === 0}
+              onClick={exportCurrentRows}
+            >
+              <Download aria-hidden="true" />
+            </WorkspaceIconButton>
+          </>
+        )}
       />
 
       {showRefreshError && (
@@ -309,7 +304,6 @@ export default function VendasPerdidasPage() {
           <CotacoesLoading />
         ) : (
           <div className="min-w-0">
-            {filteredRows.length > 0 && <div aria-label="Download da lista" className="flex justify-end border-b border-border px-3 py-2"><Button type="button" variant="outline" size="sm" onClick={exportCurrentRows}><Download aria-hidden="true" className="h-4 w-4" />Baixar lista</Button></div>}
             <CotacoesTable
               key={JSON.stringify([resolvedView?.period, visibleFilters])}
               mode="perdidas" rows={filteredRows} motivos={filteredReasons}

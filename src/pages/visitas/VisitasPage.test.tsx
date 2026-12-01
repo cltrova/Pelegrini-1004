@@ -215,6 +215,7 @@ describe('Relatórios de visitas', () => {
   });
 
   it('busca cidades sem acento, diferencia estados e salva o município com a UF escolhida', async () => {
+    await import('./municipios-ibge.json');
     renderPage();
     fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Oficina Central' } });
     const campo = screen.getByRole('button', { name: 'Cidade' });
@@ -250,6 +251,7 @@ describe('Relatórios de visitas', () => {
   });
 
   it('permite informar e limpar uma cidade fora do catálogo', async () => {
+    await import('./municipios-ibge.json');
     renderPage();
     const campo = screen.getByRole('button', { name: 'Cidade' });
     fireEvent.click(campo);
@@ -383,6 +385,7 @@ describe('Relatórios de visitas', () => {
     const filtros = screen.getByRole('button', { name: 'Filtros' });
     const atualizar = screen.getByRole('button', { name: 'Atualizar relatórios' });
     expect(filtros.nextElementSibling).toBe(atualizar);
+    expect(screen.getByRole('tablist', { name: 'Área do visitador' }).closest('.workspace-toolbar')).toContainElement(filtros);
 
     fireEvent.click(filtros);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Cliente' }), { target: { value: 'Central' } });
@@ -436,8 +439,8 @@ describe('Relatórios de visitas', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Cliente' }), { target: { value: 'Central' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     await waitFor(() => expect(mock.fetch.mock.calls.some(([url]) => url.includes('cliente=Central'))).toBe(true));
-    expect(botao).toHaveTextContent('1 ativo');
+    expect(botao).toHaveAttribute('data-filtros-ativos', 'true');
     fireEvent.reset(screen.getByRole('button', { name: 'Limpar' }).closest('form')!);
-    expect(botao).not.toHaveTextContent('1 ativo');
+    expect(botao).not.toHaveAttribute('data-filtros-ativos');
   });
 });

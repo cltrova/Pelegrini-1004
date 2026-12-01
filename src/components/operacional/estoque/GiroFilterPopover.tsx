@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 
 interface GiroFilterPopoverProps {
@@ -37,25 +38,22 @@ export function GiroFilterPopover({
 
   return (
     <div className="relative" onKeyDown={handleKeyDown}>
-      <Button
+      <WorkspaceIconButton
+        active={appliedCount > 0}
         aria-controls={panelId}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={appliedCount > 0 ? `Filtros: ${appliedSummary}` : 'Filtros do giro'}
-        className="h-8 shrink-0 gap-2"
+        data-state={open ? 'open' : 'closed'}
+        label={appliedCount > 0 ? `Filtros: ${appliedSummary}` : 'Filtros do giro'}
         onClick={() => setOpen(current => !current)}
         ref={triggerRef}
-        size="sm"
-        type="button"
-        variant="outline"
       >
         <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-        <span>Filtros{appliedCount > 0 ? ` (${appliedCount})` : ''}</span>
-      </Button>
+      </WorkspaceIconButton>
       {open && (
         <div
           aria-label="Filtros do giro"
-          className="operational-overlay absolute right-0 top-full z-50 mt-1 w-[min(92vw,44rem)] space-y-3 rounded-md border bg-popover p-3 text-popover-foreground shadow-md"
+          className="operational-overlay absolute right-0 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-[min(92vw,44rem)] space-y-3 overflow-y-auto rounded-md border bg-popover p-3 text-popover-foreground shadow-md"
           id={panelId}
           ref={(node) => {
             if (node && !node.contains(document.activeElement)) {

@@ -1,13 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useReducedMotion } from 'framer-motion';
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, CircleDollarSign, Filter, Package, PackageCheck, RefreshCw, ShoppingCart, TrendingUp, X } from 'lucide-react';
 
 import type { EstoqueRecord, GiroRecord } from '@/types/estoque';
 import type { StockQuickFilter } from './estoqueIntelligence';
+import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/common/EmptyState';
 import { cn } from '@/lib/utils';
 import { LoadingIndicator } from '@/components/common/LoadingState';
@@ -18,6 +20,7 @@ interface Props {
   movementData: GiroRecord[];
   activeCompanyCode?: number | string | null;
   onOpenCentral: (filter?: StockQuickFilter) => void;
+  actionsContainer?: HTMLElement | null;
   isFetching?: boolean;
   onRefresh?: () => void;
   months?: number;
@@ -54,7 +57,7 @@ function Panel({ title, action, children, className }: { title: string; action?:
   return <section className={cn('operational-panel flex h-auto min-h-0 min-w-0 flex-col overflow-hidden border border-border/70 bg-card/60 p-2.5', className)}><div className="mb-2 flex shrink-0 items-center justify-between gap-2"><h2 className="min-w-0 truncate text-xs font-semibold text-foreground">{title}</h2>{action}</div><div className="min-h-0 overflow-hidden">{children}</div></section>;
 }
 
-export function EstoqueOverview({ stockData, movementData, activeCompanyCode, onOpenCentral, isFetching = false, onRefresh, months: suppliedMonths, onPeriodChange, precomputed, onFilterChange }: Props) {
+export function EstoqueOverview({ stockData, movementData, activeCompanyCode, onOpenCentral, actionsContainer, isFetching = false, onRefresh, months: suppliedMonths, onPeriodChange, precomputed, onFilterChange }: Props) {
   const reduceMotion = useReducedMotion();
   const [localMonths, setLocalMonths] = useState(3);
   const months = suppliedMonths ?? localMonths;
@@ -90,13 +93,26 @@ export function EstoqueOverview({ stockData, movementData, activeCompanyCode, on
 
   if (!precomputed && !stockData.length && !movementData.length) return <div className="flex flex-1 items-center justify-center p-4"><EmptyState message="Nenhum dado de estoque disponível para montar a visão geral." /></div>;
 
+  const filterTrigger = (
+    <DialogTrigger asChild>
+      <WorkspaceIconButton active={Boolean(brand || group || branch || months !== 3)} label="Abrir filtros da visão geral" title="Filtros">
+        <Filter aria-hidden="true" className="h-4 w-4" />
+      </WorkspaceIconButton>
+    </DialogTrigger>
+  );
+
   return <div aria-label="Visão geral do estoque" className="operational-dashboard flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" role="region">
-    <div aria-label="Controles da visão geral" className="operational-filter-control flex min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background/95 px-2.5 py-1.5" role="toolbar">
-      <Button aria-label="Abrir filtros da visão geral" className="h-7 w-7" onClick={() => setFiltersOpen(true)} size="icon" type="button" variant="outline" title="Filtros"><Filter className="h-3.5 w-3.5" /></Button>
-      <span className="text-[11px] text-muted-foreground">{number.format(precomputed?.filteredCount ?? filtered.length)} produtos analisados · saldo atual ao custo médio</span>
-      <div className="ml-auto flex items-center gap-1"><span className="hidden text-[11px] text-muted-foreground sm:inline">{months} meses</span>{onRefresh && <Button aria-label="Atualizar visão geral" className="h-7 w-7" disabled={isFetching} onClick={onRefresh} size="icon" type="button" variant="ghost">{isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw className={cn('h-3.5 w-3.5')} />}</Button>}</div>
-    </div>
     <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+      <div aria-label="Controles da visão geral" className="operational-filter-control flex min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background/95 px-2.5 py-1.5" role="toolbar">
+        <span className="text-[11px] text-muted-foreground">{number.format(precomputed?.filteredCount ?? filtered.length)} produtos analisados · saldo atual ao custo médio</span>
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{months} meses</span>
+        {onRefresh && (
+          <WorkspaceIconButton label="Atualizar visão geral" aria-busy={isFetching || undefined} disabled={isFetching} onClick={onRefresh}>
+            {isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+          </WorkspaceIconButton>
+        )}
+        {actionsContainer ? createPortal(filterTrigger, actionsContainer) : filterTrigger}
+      </div>
       <DialogContent className="operational-overlay max-w-md border-border/80 bg-card p-4">
         <DialogHeader><DialogTitle className="flex items-center gap-2 text-sm"><Filter className="h-4 w-4 text-primary" />Filtros da visão geral</DialogTitle></DialogHeader>
         <div className="grid gap-3 pt-2">

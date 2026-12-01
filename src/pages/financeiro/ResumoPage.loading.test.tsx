@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ResumoPage from './ResumoPage';
 
@@ -49,12 +49,15 @@ describe('ResumoPage loading action footprint', () => {
   beforeEach(() => {
     state.isLoading = false;
     state.isFetching = false;
+    vi.stubGlobal('matchMedia', () => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('keeps cached content mounted and marks only Atualizar busy during refetch', () => {
     const view = render(<ResumoPage />);
     const idleButton = screen.getByRole('button', { name: 'Atualizar' });
-    expect(idleButton.querySelector('svg')).toHaveClass('h-4', 'w-4', 'mr-2');
+    expect(idleButton).toHaveClass('h-9', 'w-9');
+    expect(idleButton.querySelector('svg')).toHaveClass('size-4');
     expect(document.querySelector('.financial-metric-strip')).toBeInTheDocument();
 
     state.isFetching = true;
@@ -63,7 +66,7 @@ describe('ResumoPage loading action footprint', () => {
     const busyButton = screen.getByRole('button', { name: 'Atualizar' });
     expect(busyButton).toBeDisabled();
     expect(busyButton).toHaveAttribute('aria-busy', 'true');
-    expect(within(busyButton).getByTestId('loading-indicator')).toHaveClass('h-4', 'w-4', 'mr-2');
+    expect(within(busyButton).getByTestId('loading-indicator')).toHaveClass('h-4', 'w-4');
     expect(screen.queryByRole('status', { name: 'Carregando resumo financeiro' })).not.toBeInTheDocument();
     expect(document.querySelector('.financial-metric-strip')).toBeInTheDocument();
   });
@@ -75,6 +78,12 @@ describe('ResumoPage loading action footprint', () => {
     expect(within(tablist).getAllByRole('tab')).toHaveLength(6);
     const rail = tablist.closest('.financial-tab-viewport');
     expect(rail).toBeInTheDocument();
+    const toolbar = tablist.closest('.workspace-toolbar');
+    const actions = within(toolbar as HTMLElement).getAllByRole('button');
+    expect(actions).toEqual([
+      screen.getByRole('button', { name: 'Atualizar' }),
+      screen.getByRole('button', { name: 'Abrir filtros' }),
+    ]);
 
     const lastTab = within(tablist).getByRole('tab', { name: /Acompanhamento/ });
     fireEvent.keyDown(lastTab, { key: 'Enter' });

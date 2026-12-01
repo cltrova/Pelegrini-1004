@@ -1,7 +1,8 @@
+import { useId, type ReactNode } from 'react';
 import { Filter, RotateCcw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingIndicator } from '@/components/common/LoadingState';
-import { EnterpriseBadge } from '@/components/enterprise/EnterpriseBadge';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -25,6 +26,31 @@ interface CotacoesFiltersProps {
   onApply: (filters: CotacoesFiltros) => void;
   onClear: () => void;
   isApplying?: boolean;
+  toolbarContext?: ReactNode;
+  toolbarActions?: ReactNode;
+}
+
+export function CotacoesPeriodo({ label, value, onChange }: {
+  label: string;
+  value: { dataIni: string; dataFim: string };
+  onChange: (value: { dataIni: string; dataFim: string }) => void;
+}) {
+  const id = useId();
+  const inputClassName = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm tabular-nums';
+  return (
+    <section aria-label={label} className="flex flex-wrap gap-2">
+      <div className="min-w-0 space-y-1">
+        <label htmlFor={`${id}-inicio`} className="block text-xs text-muted-foreground">Data inicial</label>
+        <input id={`${id}-inicio`} type="date" value={value.dataIni} className={inputClassName}
+          onChange={(event) => onChange({ ...value, dataIni: event.target.value })} />
+      </div>
+      <div className="min-w-0 space-y-1">
+        <label htmlFor={`${id}-fim`} className="block text-xs text-muted-foreground">Data final</label>
+        <input id={`${id}-fim`} type="date" value={value.dataFim} className={inputClassName}
+          onChange={(event) => onChange({ ...value, dataFim: event.target.value })} />
+      </div>
+    </section>
+  );
 }
 
 const statusOptions: readonly CotacoesFilterOption<CotacaoStatus>[] = [
@@ -98,6 +124,8 @@ export function CotacoesFilters({
   onApply,
   onClear,
   isApplying = false,
+  toolbarContext,
+  toolbarActions,
 }: CotacoesFiltersProps) {
   const isOpenQuotes = mode === 'abertas';
   const selectedFilterCount = [
@@ -206,42 +234,51 @@ export function CotacoesFilters({
   );
 
   return (
-    <ComercialFilterBar
-      ariaLabel="Filtros de cotacoes"
-      mode={mode}
-      search={searchControl}
-      primary={(
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className="h-9">
-              <Filter aria-hidden="true" className="h-3.5 w-3.5" />
-              Mais filtros
-              {selectedFilterCount > 0 && <EnterpriseBadge tone="info" className="py-0">{selectedFilterCount}</EnterpriseBadge>}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="commercial-overlay w-80 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto p-3" aria-label="Filtros avancados de cotacoes">
-            <div className="space-y-4">{secondaryControls}</div>
-          </PopoverContent>
-        </Popover>
-      )}
-      actions={(
+    <>
+      <WorkspaceToolbar className="border-b border-border pb-2" actions={(
         <>
-          <Button type="button" size="sm" className="h-9 min-w-24" onClick={() => onApply(copyFilters(pendingFilters))} disabled={isApplying}>
-            {isApplying && <LoadingIndicator size="sm" />}
-            Aplicar
-          </Button>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label="Limpar filtros" onClick={onClear}>
-                  <RotateCcw aria-hidden="true" className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="commercial-overlay">Limpar filtros</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <Popover>
+            <PopoverTrigger asChild>
+              <WorkspaceIconButton
+                label="Mais filtros"
+                title={selectedFilterCount ? `Mais filtros · ${selectedFilterCount} ${selectedFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}` : 'Mais filtros'}
+                active={selectedFilterCount > 0}
+              >
+                <Filter aria-hidden="true" className="h-3.5 w-3.5" />
+              </WorkspaceIconButton>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="commercial-overlay w-80 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto p-3" aria-label="Filtros avancados de cotacoes">
+              <div className="space-y-4">{secondaryControls}</div>
+            </PopoverContent>
+          </Popover>
+          {toolbarActions}
         </>
-      )}
-    />
+      )}>
+        {toolbarContext}
+      </WorkspaceToolbar>
+      <ComercialFilterBar
+        ariaLabel="Filtros de cotacoes"
+        mode={mode}
+        search={searchControl}
+        actions={(
+          <>
+            <Button type="button" size="sm" className="h-9 min-w-24" onClick={() => onApply(copyFilters(pendingFilters))} disabled={isApplying}>
+              {isApplying && <LoadingIndicator size="sm" />}
+              Aplicar
+            </Button>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label="Limpar filtros" onClick={onClear}>
+                    <RotateCcw aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="commercial-overlay">Limpar filtros</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </>
+        )}
+      />
+    </>
   );
 }
