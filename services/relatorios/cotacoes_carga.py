@@ -19,7 +19,7 @@ DEPENDENCIAS = (
 )
 
 
-def capturar(arquivo, empresa, credencial, tunel):
+def capturar(arquivo, empresa, credencial, tunel, tamanho=2000):
     """Grava uma captura inicial em arquivo novo, ainda sem publicá-la."""
     filial, usuario = ESCOPOS[empresa]
     os.umask(0o077)
@@ -71,16 +71,16 @@ def capturar(arquivo, empresa, credencial, tunel):
                 ))
                 destino.execute('INSERT INTO progresso VALUES (?,?)', (int(minimo or 0), int(maximo or -1)))
         proximo, ultimo = destino.execute('SELECT proximo,ultimo FROM progresso').fetchone()
-        for primeiro in range(proximo, ultimo + 1, 2000):
+        for primeiro in range(proximo, ultimo + 1, tamanho):
             cursor.execute('SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION')
             cursor.execute(consulta, (date(1753, 1, 1), date(9999, 12, 31),
-                filial, usuario, '', 'Z999999', primeiro, primeiro + 2000))
+                filial, usuario, '', 'Z999999', primeiro, primeiro + tamanho))
             with destino:
                 while lote := cursor.fetchmany(2048):
                     destino.executemany('INSERT INTO cotacoes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', lote)
                 cursor.execute('ROLLBACK')
-                destino.execute('UPDATE progresso SET proximo=?', (primeiro + 2000,))
-            print(empresa, 'capturado até pedido', primeiro + 1999, flush=True)
+                destino.execute('UPDATE progresso SET proximo=?', (primeiro + tamanho,))
+            print(empresa, 'capturado até pedido', primeiro + tamanho - 1, flush=True)
             sleep(3)
         with destino:
             destino.execute('CREATE INDEX IF NOT EXISTS cotacoes_pedido ON cotacoes(pedido)')
@@ -95,5 +95,6 @@ if __name__ == '__main__':
     parser.add_argument('arquivo', type=Path)
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
+    parser.add_argument('--lote', type=int, choices=(250, 500, 1000, 2000), default=2000)
     args = parser.parse_args()
-    print(capturar(args.arquivo, args.empresa, args.sql, args.tunel), flush=True)
+    print(capturar(args.arquivo, args.empresa, args.sql, args.tunel, args.lote), flush=True)
