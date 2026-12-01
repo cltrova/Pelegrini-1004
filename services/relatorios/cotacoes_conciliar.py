@@ -55,17 +55,23 @@ def conciliar(arquivo, empresa, credencial, tunel):
         if alteradas := cur.fetchall():
             raise ValueError(f'Dimensões exigem nova captura: {alteradas}')
 
-        # A cardinalidade de NotasFiscais é determinada pela tripla da chave primária
-        # e nenhum campo dessa junção é retornado ou filtrado.
-        cur.execute(CHAVES, args)
-        atuais = {int(pedido): qtd for pedido, qtd in cur.fetchall()}
-        antigos = dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'))
-        afetados = {p for p in antigos.keys() | atuais.keys() if antigos.get(p) != atuais.get(p)}
         cur.execute('''SELECT CodPedido FROM CHANGETABLE(CHANGES dbo.Pedidos,%s) c WHERE Empresa=%s
             UNION SELECT p.CodPedido FROM CHANGETABLE(CHANGES dbo.Entidades,%s) c
               JOIN dbo.Pedidos p ON p.CodEntidade=c.Codigo AND p.Empresa=%s AND p.TipoPedido=2''',
             (desde, filial, desde, filial))
-        afetados.update(int(p) for p, in cur.fetchall() if int(p) in atuais or int(p) in antigos)
+        afetados = {int(p) for p, in cur.fetchall()}
+        confirmada = local.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conciliacao'"
+        ).fetchone() and local.execute('SELECT versao FROM conciliacao').fetchone() == (desde,)
+        antigos = dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'))
+        atuais = antigos
+        if afetados or not confirmada:
+            # Revisar a associação de todos os pedidos cobre também conversões
+            # cuja chave anterior deixou de estar disponível no Change Tracking.
+            cur.execute(CHAVES, args)
+            atuais = {int(pedido): qtd for pedido, qtd in cur.fetchall()}
+            afetados.update(p for p in antigos.keys() | atuais.keys() if antigos.get(p) != atuais.get(p))
+        afetados.intersection_update(antigos.keys() | atuais.keys())
         pedidos = sorted(afetados)
         with local:
             for inicio in range(0, len(pedidos), 200):

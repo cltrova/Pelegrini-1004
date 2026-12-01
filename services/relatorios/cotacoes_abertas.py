@@ -43,7 +43,7 @@ def consultar(credencial, tunel, params):
     ], origem
 
 
-def servidor(token, credencial, tunel, porta):
+def servidor(token, credencial, tunel, porta, historico=None):
     acesso = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(1)
 
@@ -77,11 +77,32 @@ def servidor(token, credencial, tunel, porta):
                 return self.enviar(401, {'code': 'UNAUTHORIZED'})
             try:
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=5)
-                if set(pares) - {'cod_empresa_bi', 'data_ini', 'data_fim', 'cliente', 'vendedor'} or any(
+                if set(pares) - {'cod_empresa_bi', 'data_ini', 'data_fim', 'cliente', 'vendedor', 'historico', 'offset'} or any(
                     len(valores) != 1 for valores in pares.values()
                 ):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {chave: valores[0] for chave, valores in pares.items()}
+                if 'historico' in params:
+                    if params['historico'] != '1' or set(params) - {'historico', 'cod_empresa_bi', 'offset'}:
+                        raise ValueError('Filtro histórico inválido')
+                    if historico is None:
+                        return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+                    empresa = params['cod_empresa_bi']
+                    if empresa not in ESCOPOS:
+                        raise ValueError('Empresa inválida')
+                    offset = int(params.get('offset', 0))
+                    if offset < 0:
+                        raise ValueError('Página inválida')
+                    from cotacoes_historico import pagina
+                    inicio = perf_counter()
+                    try:
+                        dados = pagina(historico / f'cotacoes-{empresa}.sqlite', empresa, offset)
+                    except (OSError, ValueError):
+                        return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+                    origem = dados.pop('origem')
+                    return self.enviar(200, dados, origem=origem, tempo=(perf_counter() - inicio) * 1000)
+                if 'offset' in params:
+                    raise ValueError('Página sem consulta histórica')
                 with consultas:
                     inicio = perf_counter()
                     dados, origem = consultar(credencial, tunel, params)
@@ -102,6 +123,7 @@ if __name__ == '__main__':
     parser.add_argument('--tunel', type=int, required=True)
     parser.add_argument('--token-file', type=Path, required=True)
     parser.add_argument('--sql', type=Path, required=True)
+    parser.add_argument('--historico', type=Path)
     args = parser.parse_args()
-    with servidor(args.token_file.read_text(encoding='ascii').strip(), args.sql, args.tunel, args.porta) as api:
+    with servidor(args.token_file.read_text(encoding='ascii').strip(), args.sql, args.tunel, args.porta, args.historico) as api:
         api.serve_forever()
