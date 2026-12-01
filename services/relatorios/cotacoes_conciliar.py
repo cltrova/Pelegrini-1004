@@ -49,9 +49,12 @@ def conciliar(arquivo, empresa, credencial, tunel):
         resolvidas = {'dbo.Pedidos', 'dbo.Entidades', 'dbo.NotasFiscais',
                       'dbo.Bancos', 'dbo.CondPagto', 'dbo.Operacoes'}
         dimensoes = [tab for tab in DEPENDENCIAS if tab not in resolvidas]
+        # A projeção consulta Usuarios exclusivamente pelo usuário RSYS da filial.
+        filtros = {'dbo.Usuarios': f' WHERE c.Codigo = {usuario}'}
         cur.execute(' UNION ALL '.join(
-            f"SELECT '{tab}' WHERE EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES {tab}, %s) c)"
-            for tab in dimensoes), (desde,) * len(dimensoes))
+            f"SELECT '{tab}' WHERE EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES {tab}, %s) c"
+            f"{filtros.get(tab, '')})" for tab in dimensoes
+        ), (desde,) * len(dimensoes))
         if alteradas := cur.fetchall():
             raise ValueError(f'Dimensões exigem nova captura: {alteradas}')
 
