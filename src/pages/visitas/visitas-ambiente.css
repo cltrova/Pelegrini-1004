@@ -47,7 +47,7 @@ html:has([data-visitas-chevrolet="true"])::view-transition-group(root) { animati
 }
 .visitas-ambiente__cena[data-ativo="true"] { opacity: 1; }
 .visitas-ambiente__cena[data-ativo="false"] * { animation-play-state: paused !important; }
-.visitas-ambiente__desenho { display: block; width: 100%; height: 100%; }
+.visitas-ambiente__desenho { display: block; width: 100%; height: 100%; overflow: visible; }
 .ambiente-elevacao { animation: ambiente-elevador 6.8s ease-in-out -1.3s infinite alternate; }
 .ambiente-elevacao--direita { animation-delay: -4.7s; }
 .ambiente-braco { transform-box: fill-box; transform-origin: 15% 15%; animation: ambiente-braco 2.7s ease-in-out infinite alternate; }
@@ -57,8 +57,7 @@ html:has([data-visitas-chevrolet="true"])::view-transition-group(root) { animati
 .ambiente-rota { animation: ambiente-rota 1.8s linear infinite; }
 .ambiente-rede { transform: translate(1200px, 184px); }
 .ambiente-veiculo {
-  offset-path: path("M -65 786 C 274 786 475 830 800 830 S 1310 786 1665 786");
-  offset-distance: 16%;
+  offset-distance: var(--parada-percurso-van, 16%);
   offset-rotate: auto;
   animation: ambiente-veiculo 14s linear -1.8s infinite;
 }
@@ -72,15 +71,13 @@ html:has([data-visitas-chevrolet="true"])::view-transition-group(root) { animati
 @keyframes ambiente-pulsar { from { opacity: .4; } to { opacity: 1; } }
 @keyframes ambiente-reflexo { from { opacity: .12; } to { opacity: .6; } }
 @keyframes ambiente-rota { to { stroke-dashoffset: -44; } }
-@keyframes ambiente-veiculo { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@keyframes ambiente-veiculo { from { offset-distance: 0%; } to { offset-distance: var(--fim-percurso-van, 100%); } }
 @media (max-width: 767px) and (orientation: portrait) {
   .visitas-ambiente__desenho { width: max(100%, 177.778dvh); max-width: none; }
   .ambiente-rede { transform: translate(52px, 217px) scale(.94); }
 }
 @media (max-width: 540px) and (orientation: portrait) {
   .ambiente-veiculo {
-    offset-path: path("M -65 786 C 162.1 786 327.3 805.8 509.2 818.7");
-    offset-distance: 42%;
     animation-duration: 7s;
   }
 }

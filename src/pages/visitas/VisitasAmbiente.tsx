@@ -1,7 +1,45 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import './visitas-ambiente.css';
 
-const estrada = 'M-65 776 C274 776 475 820 800 820 S1310 776 1665 776';
+const larguraCena = 1600;
+const alturaCena = 900;
+type LimitesCena = { esquerda: number; direita: number };
+
+function useLimitesCena() {
+  const desenho = useRef<SVGSVGElement>(null);
+  const [limites, setLimites] = useState<LimitesCena>({ esquerda: 0, direita: larguraCena });
+
+  useEffect(() => {
+    const svg = desenho.current;
+    const cena = svg?.parentElement;
+    if (!svg || !cena) return;
+
+    function medir() {
+      if (!svg || !cena) return;
+      const quadro = svg.getBoundingClientRect();
+      const area = cena.getBoundingClientRect();
+      const escala = Math.min(quadro.width / larguraCena, quadro.height / alturaCena);
+      if (!escala) return;
+      // O viewBox centraliza a ilustração, mesmo quando sobra espaço nas laterais.
+      const origem = quadro.left + (quadro.width - larguraCena * escala) / 2;
+      const esquerda = Math.floor((area.left - origem) / escala);
+      const direita = Math.ceil((area.right - origem) / escala);
+      setLimites((atual) => atual.esquerda === esquerda && atual.direita === direita ? atual : { esquerda, direita });
+    }
+
+    medir();
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', medir);
+      return () => window.removeEventListener('resize', medir);
+    }
+    const observador = new ResizeObserver(medir);
+    observador.observe(cena);
+    observador.observe(svg);
+    return () => observador.disconnect();
+  }, []);
+
+  return { desenho, limites };
+}
 
 function Marca({ x, y, largura = 164 }: { x: number; y: number; largura?: number }) {
   return (
@@ -23,11 +61,15 @@ function Volume({ largura, altura, profundidade = 25 }: { largura: number; altur
   );
 }
 
-function Pavimento({ id }: { id: string }) {
+function Pavimento({ id, limites }: { id: string; limites: LimitesCena }) {
+  const esquerda = Math.min(-60, limites.esquerda - 8);
+  const direita = Math.max(1660, limites.direita + 8);
+  const horizonte = `M${esquerda} 571H-60L526 388H1074L1660 571H${direita}`;
+
   return (
     <g>
-      <path d="M-60 571 526 388h548l586 183v329H-60Z" fill={`url(#${id}-piso)`} />
-      <path d="M-60 571 526 388h548l586 183M-90 701l634-306M123 900l468-504m-144 504 219-504m85 504 26-504m173 504-96-504m368 504-299-504m622 504-564-504M0 677h1600M0 752h1600M0 852h1600"
+      <path data-superficie="piso" d={`${horizonte}V909H${esquerda}Z`} fill={`url(#${id}-piso)`} />
+      <path d={`${horizonte}M-90 701l634-306M123 900l468-504m-144 504 219-504m85 504 26-504m173 504-96-504m368 504-299-504m622 504-564-504M${esquerda} 677H${direita}M${esquerda} 752H${direita}M${esquerda} 852H${direita}`}
         fill="none" stroke="var(--cena-borda)" opacity=".24" />
     </g>
   );
@@ -125,15 +167,21 @@ function Bancada({ x }: { x: number }) {
   );
 }
 
-function Oficina({ id }: { id: string }) {
+function Oficina({ id, limites }: { id: string; limites: LimitesCena }) {
+  const esquerda = Math.min(0, limites.esquerda - 8);
+  const direita = Math.max(larguraCena, limites.direita + 8);
+  const lateralEsquerda = Math.min(113, -esquerda * .41);
+  const lateralDireita = Math.min(113, (direita - larguraCena) * .41);
+  const telhado = `M${esquerda} ${285 + lateralEsquerda}L290 166 587 350H1013L1310 166 ${direita} ${285 + lateralDireita}`;
   return (
     <>
-      <path d="M0 510V286l290-120 297 184h426l297-184 290 120v224Z" fill={`url(#${id}-nevoa)`} />
+      <path data-superficie="estrutura" d={`${telhado}V590H${esquerda}Z`} fill={`url(#${id}-nevoa)`} />
       <g fill="none" stroke="var(--cena-borda)" opacity=".35">
-        <path d="M0 285l290-119 297 184h426l297-184 290 119M0 323l290-114 297 150h426l297-150 290 114M290 166v205m1020-205v205M0 493h1600" />
+        <path d={telhado} />
+        <path d={`M${esquerda} ${323 + lateralEsquerda}L290 209 587 359H1013L1310 209 ${direita} ${323 + lateralDireita}M290 166v205m1020-205v205M${esquerda} 493H${direita}`} />
         <path d="M30 301l222-85m1096 0 222 85" stroke="var(--cena-sinal)" strokeWidth="3" />
       </g>
-      <Pavimento id={id} />
+      <Pavimento id={id} limites={limites} />
       <path d="M20 617l311-64 91 56-297 106H0Zm1160-8 94-56 320 68v93h-122Z" fill="var(--cena-lado)" opacity=".58" />
       <BoxOficina x={27} marca />
       <BoxOficina x={1273} />
@@ -197,11 +245,24 @@ function Rede() {
   );
 }
 
-function Relatorios({ id }: { id: string }) {
+function Relatorios({ id, limites }: { id: string; limites: LimitesCena }) {
+  // A margem tira a van inteira do quadro antes de reiniciar o ciclo.
+  const inicioEstrada = Math.min(-65, limites.esquerda - 62);
+  const fimEstrada = Math.max(1665, limites.direita + 62);
+  const curva = `H0C274 776 475 820 800 820S1310 776 1600 776H${fimEstrada}`;
+  const estrada = `M${inicioEstrada} 776${curva}`;
+  // Conclui a passagem no recorte visível do celular. Fora dele, a estrada continua.
+  const fimVan = limites.direita < larguraCena ? `${limites.direita - inicioEstrada + 66}px` : '100%';
+  const paradaVan = limites.esquerda - inicioEstrada + (limites.direita - limites.esquerda) * .24;
+  const estiloVan = {
+    offsetPath: `path("${estrada}")`,
+    '--fim-percurso-van': fimVan,
+    '--parada-percurso-van': `${paradaVan}px`,
+  } as CSSProperties;
   return (
     <>
       <Cidade />
-      <Pavimento id={id} />
+      <Pavimento id={id} limites={limites} />
       <path d="M0 691l284-79 131 41L87 748H0Z" fill="var(--cena-lado)" opacity=".58" />
       <Fachada />
       <Rede />
@@ -213,18 +274,20 @@ function Relatorios({ id }: { id: string }) {
       <path d="M172 622c-1 67 78 142 144 178" fill="none" stroke="var(--cena-borda)" strokeWidth="52" />
       <path d="M172 622c-1 67 78 142 144 178" fill="none" stroke="var(--cena-rua)" strokeWidth="46" />
       <path d={estrada} fill="none" stroke="var(--cena-borda)" strokeWidth="67" />
-      <path d={estrada} fill="none" stroke="var(--cena-rua)" strokeWidth="61" />
+      <path data-superficie="estrada" d={estrada} fill="none" stroke="var(--cena-rua)" strokeWidth="61" />
       <path d={estrada} fill="none" stroke="var(--cena-detalhe)" opacity=".7" strokeWidth="1.9" strokeDasharray="15 13" />
-      <g className="ambiente-veiculo"><g transform="translate(0 -9) scale(.56)"><Carro van /></g></g>
+      <g className="ambiente-veiculo" style={estiloVan}><g transform="translate(0 1) scale(.56)"><Carro van /></g></g>
     </>
   );
 }
 
 function Cenario({ oficina, ativo }: { oficina: boolean; ativo: boolean }) {
   const id = useId();
+  const { desenho, limites } = useLimitesCena();
   return (
     <div className={`visitas-ambiente__cena visitas-ambiente__${oficina ? 'oficinas' : 'relatorios'}`} data-ativo={ativo}>
-      <svg className="visitas-ambiente__desenho" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax meet" focusable="false">
+      <svg ref={desenho} className="visitas-ambiente__desenho" viewBox={`0 0 ${larguraCena} ${alturaCena}`}
+        preserveAspectRatio="xMidYMax meet" focusable="false">
         <defs>
           <linearGradient id={`${id}-piso`} x2="0" y2="1">
             <stop stopColor="var(--cena-frente)" stopOpacity=".23" />
@@ -236,7 +299,7 @@ function Cenario({ oficina, ativo }: { oficina: boolean; ativo: boolean }) {
           </linearGradient>
         </defs>
         <LinhasDeFundo oficina={oficina} />
-        {oficina ? <Oficina id={id} /> : <Relatorios id={id} />}
+        {oficina ? <Oficina id={id} limites={limites} /> : <Relatorios id={id} limites={limites} />}
       </svg>
     </div>
   );
