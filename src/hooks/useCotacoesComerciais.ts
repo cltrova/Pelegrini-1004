@@ -159,6 +159,16 @@ export async function fetchCotacoes(
       throw new CotacoesEndpointError('network', 'Cotacoes: falha de rede ao consultar o ERP');
     }
 
+    if (preparada && response.status === 401 && session) {
+      const { error } = await supabase.auth.getUser(session.access_token);
+      if (error?.code === 'session_not_found' || error?.code === 'refresh_token_not_found') {
+        const { data: { session: currentSession } } = await supabase.auth.getSession();
+        if (currentSession?.access_token === session.access_token) {
+          await supabase.auth.signOut({ scope: 'local' });
+        }
+      }
+    }
+
     if (response.headers.get('x-proxy-upstream-error') === 'true') {
       throw new CotacoesEndpointError('upstream', 'Cotacoes: falha no upstream');
     }
