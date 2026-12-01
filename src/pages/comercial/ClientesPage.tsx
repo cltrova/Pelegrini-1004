@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState, useMemo, useCallback, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { isCliente1004 } from '@/config/cliente1004';
@@ -328,24 +327,11 @@ export default function ClientesPage() {
       hideActiveCount
     />
   );
-  const renderCommercialGeography = (onRetryGeografia?: () => void) => (
-    <>
-      {geographyActions && createPortal(
-        <>
-          {filtrosComerciais}
-          {onRetryGeografia && (
-            <WorkspaceIconButton label="Atualizar consulta detalhada" onClick={onRetryGeografia}>
-              <RefreshCw aria-hidden="true" />
-            </WorkspaceIconButton>
-          )}
-        </>,
-        geographyActions,
-      )}
-      <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
-        periodo={appliedFilters.periodo}
-        carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
-        onRetryComercial={retryClientes} consultaDetalhadaIndisponivel={!!onRetryGeografia} />
-    </>
+  const renderCommercialGeography = () => (
+    <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
+      periodo={appliedFilters.periodo} filtros={filtrosComerciais} toolbarTarget={geographyActions} filters={appliedFilters}
+      carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
+      onRetryComercial={retryClientes} />
   );
 
   return (
@@ -357,7 +343,7 @@ export default function ClientesPage() {
       <Tabs value={activeTab} onValueChange={selectTab} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
         <div data-testid="clientes-navigation" className="min-w-0 shrink-0 space-y-2">
           <WorkspaceToolbar actions={isGeographicTab ? (
-            <div ref={setGeographyActions} className="flex items-center gap-1.5" />
+            <div ref={setGeographyActions} className="flex size-9 shrink-0 items-center justify-end" data-testid="geografia-filtros-slot" />
           ) : showCommercialData && (
             <>
               {filtrosComerciais}

@@ -16,9 +16,11 @@ from produtos_painel import ABAS
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
+ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
+FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
-FILTROS_ESTOQUE = {'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
+FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 
 
 class CacheEstoque:
@@ -56,7 +58,8 @@ class CacheEstoque:
                     raise RelatorioVencido('Consulta de estoque ocupada')
                 resultado = calcular()
                 with self._lock:
-                    self._resultados[chave] = (monotonic() + (60 if chave[1:] == (3, '', '', '') else 10), resultado)
+                    sem_filtro = not any(chave[2:])
+                    self._resultados[chave] = (monotonic() + (60 if sem_filtro else 10), resultado)
                     self._resultados.move_to_end(chave)
                     while len(self._resultados) > 64:
                         self._resultados.popitem(last=False)
@@ -105,13 +108,15 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
     cache_estoque = cache_estoque or CacheEstoque()
     rotas = {ROTA: bases}
+    if produtividade is not None:
+        rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
     if produtos is not None:
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
@@ -161,14 +166,23 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
-                filtros = (FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
+                filtros = (FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            PARAMETROS | {'vendedor'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(filtros))
                 if set(pares) - filtros or any(len(v) != 1 for v in pares.values()):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {key: value[0] for key, value in pares.items()}
                 meses = int(params.get('periodo_meses', 3))
-                if url.path == ROTA_ESTOQUE and meses not in (3, 6, 12):
+                giro = url.path == ROTA_ESTOQUE and 'painel' in params
+                if giro and (params['painel'] != 'giro' or params.get('cod_empresa_bi') != '10041'
+                        or meses != 3 or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
+                    raise ValueError('Recorte de Giro inválido')
+                if 'recorte' in params and (not giro or len(params['recorte'])>8192):
+                    raise ValueError('Recorte inválido')
+                if giro:
+                    from giro_chevrolet import validar_filtros
+                    filtros_giro = validar_filtros(json.loads(params.get('recorte','{}')))
+                if url.path == ROTA_ESTOQUE and meses not in (0, 3, 6, 12):
                     raise ValueError('Período de estoque inválido')
                 inicio, fim = data(params.get('inicio')), data(params.get('fim'))
                 offset, limit = int(params.get('offset', 0)), int(params.get('limit', 50))
@@ -202,11 +216,23 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 start = perf_counter()
-                if url.path == ROTA_ESTOQUE:
+                if url.path == ROTA_PRODUTIVIDADE:
+                    from produtividade.consulta import consultar as consultar_produtividade
+                    filial = params.get('cod_empresa')
+                    if filial not in ('2','3'):
+                        raise ValueError('Informe uma filial da Chevrolet')
+                    dados = consultar_produtividade(base, int(filial), params.get('data_ini'), params.get('data_fim'),
+                        params.get('visao','resumo'), offset, limit, versao)
+                    resultado = {'dados': dados, 'origem': datetime.fromisoformat(dados['origem_dados']), 'versao': dados['versao']}
+                elif giro:
+                    from giro_chevrolet import primeira_pagina
+                    resultado = cache_estoque.obter((base, 'giro', params.get('recorte','')), lambda: primeira_pagina(base, filtros=filtros_giro))
+                elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
-                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial),
-                        lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial))
+                    cod_filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
+                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial, cod_filial),
+                        lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial, cod_filial=cod_filial))
                 else:
                     consultar = base.consultar_painel if painel else base.consultar
                     resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
@@ -218,7 +244,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             except RelatorioVencido:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
-                self.enviar(200, resultado['dados'] if url.path == ROTA_ESTOQUE else resultado,
+                self.enviar(200, resultado['dados'] if url.path in (ROTA_ESTOQUE,ROTA_PRODUTIVIDADE) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 consultas.release()
@@ -245,7 +271,13 @@ def main():
     parser.add_argument('--estoque-sql-credencial', type=Path)
     parser.add_argument('--estoque-porta-tunel', type=int)
     parser.add_argument('--somente-estoque', action='store_true')
+    parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.somente_produtividade:
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      produtividade=options.diretorio) as api:
+            api.serve_forever()
+        return
     if options.somente_produtos and not options.produtos_sql_credencial:
         parser.error('--somente-produtos exige --produtos-sql-credencial')
     if bool(options.estoque_diretorio) != bool(options.estoque_sql_credencial):
@@ -278,7 +310,10 @@ def main():
             from estoque_painel import consultar_visao_geral
 
             def preparar_abertura(base):
-                cache_estoque.obter((base, 3, '', '', ''), lambda: consultar_visao_geral(base, 3), renovar=True)
+                from estoque_rsys import ESCOPOS
+                principal = ESCOPOS[base.empresa].filiais[0]
+                cache_estoque.obter((base, 0, '', '', '', principal),
+                    lambda: consultar_visao_geral(base, 0, cod_filial=principal), renovar=True)
 
             estoque = dict.fromkeys(FILIAIS)
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,

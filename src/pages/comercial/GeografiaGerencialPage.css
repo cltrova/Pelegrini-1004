@@ -530,6 +530,18 @@
   flex: 1;
   min-height: 0;
   gap: 8px;
+  grid-template-rows: minmax(220px, 1.35fr) minmax(215px, 1fr);
+}
+
+.geo-commercial-content { overflow-y: auto; }
+.geo-commercial-grid { min-height: 443px; }
+.geo-commercial-grid .geo-panel--oportunidades { min-height: 0; }
+.geo-commercial-grid .geo-declines { overflow-y: auto; min-height: 0; }
+.geo-standalone-filter { display: flex; justify-content: flex-end; padding: 4px 8px; }
+.clientes-tabs-strip > [role=tab] { width: 100%; min-width: 0; padding-inline: 8px; }
+.geo-panel-note { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .clientes-tabs-strip > [role=tab] { padding-inline: 3px; font-size: 11px; }
 }
 
 .geo-rank-uf { color: var(--geo-muted); font-size: 0.72rem; }
@@ -567,7 +579,7 @@
 
 @media (max-width: 800px), (max-height: 620px) {
   .geo-commercial-content { overflow-y: auto; overscroll-behavior: contain; }
-  .geo-commercial-grid { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .geo-commercial-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px 300px 240px auto; flex: none; }
   .geo-commercial-grid .geo-panel--mapa { min-height: 300px; }
   .geo-commercial-grid .geo-panel--ranking { max-height: 360px; }
 }

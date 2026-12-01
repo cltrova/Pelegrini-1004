@@ -1,0 +1,22 @@
+[Unit]
+Description=Manutenção limitada ao jornal de chaves de NF da Pelegrini
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/pelegrini-produtividade
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-produtividade/services/relatorios:/opt/pelegrini-relatorios-homologacao/lib:/opt/pelegrini-relatorios-homologacao/services/relatorios
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+ExecStart=/usr/bin/python3 -m produtividade.rastrear_nf --limpar
+MemoryMax=120M
+CPUQuota=30%
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost

@@ -25,7 +25,7 @@ function setup(value = defaultGeoFilters(), userId = 'gestora-1') {
       <GeoFiltersPopover empresa="1004" userId={userId} value={value} onApply={onApply} />
     </QueryClientProvider>,
   );
-  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Filtros de geografia' }));
   return { ...view, client, onApply, open };
 }
 
@@ -113,7 +113,7 @@ describe('GeoFiltersPopover', () => {
     await screen.findByRole('checkbox', { name: 'Brasil' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Brasil' }));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    const trigger = screen.getByRole('button', { name: 'Filtros' });
+    const trigger = screen.getByRole('button', { name: 'Filtros de geografia' });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(trigger).toHaveFocus());
     expect(onApply).not.toHaveBeenCalled();

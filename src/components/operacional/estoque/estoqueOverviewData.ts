@@ -44,6 +44,8 @@ export interface StockOverviewSummary {
 }
 
 export interface StockOverviewResponse {
+  cod_empresas?: number[];
+  filiais_disponiveis?: { codigo: number; nome: string }[];
   release: string;
   cod_empresa_bi: number;
   atualizado_em: string;

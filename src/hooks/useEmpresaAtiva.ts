@@ -9,7 +9,7 @@ import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
  * - Para usuários comuns: usa a empresa do perfil
  */
 export function useEmpresaAtiva() {
-  const { isMaster, user } = useAuth();
+  const { isMaster, isGerencial, user } = useAuth();
   const { empresaSelecionada } = useEmpresaSelecionada();
   
   const codEmpresaAtiva = resolveCliente1004(empresaSelecionada);
@@ -22,6 +22,7 @@ export function useEmpresaAtiva() {
     isLoading,
     error,
     isMaster,
+    isGerencial,
     usuarioId: user?.id,
     hasEmpresaSelecionada: !!codEmpresaAtiva,
   };

@@ -108,3 +108,41 @@ test('estoque exige módulo Operacional e acesso à empresa, e recusa dados venc
     const wrongCompany = await listen(t, createReportsGateway(shared, db, env, otherCompany));
     assert.equal((await read(wrongCompany, '10041')).status, 403);
 });
+
+test('a matriz confirma somente o módulo do gerente Chevrolet já autorizado na filial', async t => {
+  let matriz = true, empresa: unknown[] = [], role = 'gerencial', moduleAllowed = true;
+  let branches = ['chevrolet'];
+  let lookups = 0, forwarded = 0;
+  const upstream = await listen(t, createServer((_req, res) => {
+    forwarded++;
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.end('{}');
+  }));
+  const userPortal: typeof fetch = async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/rest/v1/profiles') return Response.json([{ cod_empresa_bi: '10041', filiais_permitidas: branches }]);
+    if (path === '/rest/v1/user_module_permissions') return Response.json([{ modulo_operacional: moduleAllowed, modulo_comercial: true }]);
+    if (path === '/rest/v1/empresas') return Response.json(empresa);
+    return portal(role)(input);
+  };
+  const port = await listen(t, createReportsGateway(shared, upstream, env, userPortal,
+    async () => { lookups++; return matriz; }));
+  const read = (company = '10041', route = 'operacional/preparado/estoque') =>
+    fetch(`http://127.0.0.1:${port}/api/${route}?cod_empresa_bi=${company}`, { headers: { authorization: jwt } });
+  assert.equal((await read()).status, 200);
+  matriz = false;
+  assert.equal((await read()).status, 403);
+  matriz = true;
+  assert.equal((await read('1004')).status, 403);
+  assert.equal((await read('10041', 'comercial/preparado/produtos')).status, 403);
+  empresa = [{ cod_empresa_bi: '10041', modulo_operacional: false }];
+  assert.equal((await read()).status, 403);
+  empresa = []; branches = [];
+  assert.equal((await read()).status, 403);
+  branches = ['chevrolet']; moduleAllowed = false;
+  assert.equal((await read()).status, 403);
+  moduleAllowed = true; role = 'vendedor';
+  assert.equal((await read()).status, 403);
+  assert.equal(lookups, 2);
+  assert.equal(forwarded, 1);
+});

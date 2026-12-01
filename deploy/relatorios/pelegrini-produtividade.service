@@ -1,0 +1,30 @@
+[Unit]
+Description=Consulta local de Produtividade Pelegrini
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/pelegrini-produtividade
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-produtividade/services/relatorios:/opt/pelegrini-relatorios-homologacao/lib:/opt/pelegrini-relatorios-homologacao/services/relatorios
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+ExecStart=/usr/bin/python3 services/relatorios/servidor.py --somente-produtividade --porta 8334 --diretorio %S/pelegrini-produtividade --token-file %d/relatorios-token
+Restart=on-failure
+RestartSec=5
+MemoryHigh=128M
+MemoryMax=192M
+CPUQuota=100%
+TasksMax=24
+UMask=0077
+ReadWritePaths=/var/lib/pelegrini-produtividade
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

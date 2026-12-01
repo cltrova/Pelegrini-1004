@@ -64,7 +64,9 @@ export function normalizeGiroProducts(
     if (!rowCompanyCode) return;
 
     const key = giroProductKey(rowCompanyCode, row.cod_empresa, row.cod_produto);
-    stockByKey.set(key, [...(stockByKey.get(key) ?? []), row]);
+    const group = stockByKey.get(key);
+    if (group) group.push(row);
+    else stockByKey.set(key, [row]);
   });
 
   const movementByKey = new Map<string, GiroRecord[]>();
@@ -87,7 +89,9 @@ export function normalizeGiroProducts(
       return;
     }
 
-    movementByKey.set(key, [...(movementByKey.get(key) ?? []), row]);
+    const group = movementByKey.get(key);
+    if (group) group.push(row);
+    else movementByKey.set(key, [row]);
   });
 
   const keys = new Set([...stockByKey.keys(), ...movementByKey.keys()]);

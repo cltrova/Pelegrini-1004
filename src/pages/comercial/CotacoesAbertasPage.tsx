@@ -1,3 +1,4 @@
+import { CotacoesHistorico } from '@/components/comercial/cotacoes/CotacoesHistorico';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleAlert, Download, RefreshCw } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -15,7 +16,7 @@ import {
 } from '@/components/comercial/compact';
 import { Button } from '@/components/ui/button';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
-import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
+import { WorkspaceIconButton, WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
 import { useCotacoesAbertas } from '@/hooks/useCotacoesComerciais';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -100,6 +101,7 @@ export default function CotacoesAbertasPage() {
   const { filialAtiva } = useFilialSelecionada();
   const filial = resolveCotacoesFilial(codEmpresaAtiva, filialAtiva);
   const codigoEmpresaBi = filial?.codigoEmpresaBi ?? null;
+  const [historico, setHistorico] = useState(false);
   const [pendingPeriod, setPendingPeriod] = useState(createCurrentMonthPeriod);
   const [appliedPeriod, setAppliedPeriod] = useState<PeriodoCotacoes | null>(null);
   const [pendingFilters, setPendingFilters] = useState<CotacoesFiltros>(createEmptyFilters);
@@ -113,12 +115,16 @@ export default function CotacoesAbertasPage() {
     selectedQuoteBranchRef.current = null;
   }, [codigoEmpresaBi]);
 
-  const consulta = useMemo(() => appliedPeriod ? ({
+  const temHistorico = import.meta.env.VITE_COTACOES_HISTORICO === 'true'
+    && (codigoEmpresaBi === '1004' || (codigoEmpresaBi === '10041'
+      && import.meta.env.VITE_COTACOES_HISTORICO_CHEVROLET === 'true'));
+  const exibirHistorico = historico && temHistorico;
+  const consulta = useMemo(() => !exibirHistorico && appliedPeriod ? ({
     dataIni: appliedPeriod.dataIni,
     dataFim: appliedPeriod.dataFim,
     codVendedor: queryFilterValue(appliedFilters.vendedores),
     codCliente: queryFilterValue(appliedFilters.clientes),
-  }) : null, [appliedFilters.clientes, appliedFilters.vendedores, appliedPeriod]);
+  }) : null, [appliedFilters.clientes, appliedFilters.vendedores, appliedPeriod, exibirHistorico]);
   const { data, isLoading, isFetching, isPlaceholderData, isError, error, refetch } = useCotacoesAbertas(filial ? consulta : null);
   if (resolvedViewRef.current?.codigoEmpresaBi !== codigoEmpresaBi) {
     resolvedViewRef.current = null;
@@ -200,10 +206,26 @@ export default function CotacoesAbertasPage() {
     setSelectedQuote(quote);
   };
   const visibleSelectedQuote = selectedQuoteBranchRef.current === codigoEmpresaBi ? selectedQuote : null;
+  const alternateView = temHistorico && (
+    <Button type="button" variant="outline" size="sm" onClick={() => setHistorico(!exibirHistorico)}>
+      {exibirHistorico ? 'Consultar por período' : 'Todo o histórico'}
+    </Button>
+  );
 
   return (
     <ComercialCompactPage className="commercial-quotes">
       <ComercialCommandBar title="Cotacoes abertas" />
+      {exibirHistorico && codigoEmpresaBi ? (
+        <>
+          <WorkspaceToolbar className="border-b border-border pb-2">
+            <div className="flex flex-wrap items-center gap-3">
+              {filial && <CotacoesBranchContext context={filial} />}
+              {alternateView}
+            </div>
+          </WorkspaceToolbar>
+          <CotacoesHistorico key={codigoEmpresaBi} empresa={codigoEmpresaBi!} onSelect={selectQuote} />
+        </>
+      ) : <>
 
       <CotacoesFilters
         mode="abertas"
@@ -218,6 +240,7 @@ export default function CotacoesAbertasPage() {
         toolbarContext={(
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             {filial && <CotacoesBranchContext context={filial} />}
+            {alternateView}
             <CotacoesPeriodo label="Periodo de cotacoes" value={pendingPeriod} onChange={setPendingPeriod} />
           </div>
         )}
@@ -291,6 +314,7 @@ export default function CotacoesAbertasPage() {
         )}
       </ComercialDataViewport>
 
+      </>}
       <CotacaoDetailDrawer
         open={visibleSelectedQuote !== null}
         onOpenChange={(open) => {

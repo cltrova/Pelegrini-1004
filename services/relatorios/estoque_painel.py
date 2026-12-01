@@ -26,30 +26,53 @@ def _distribuicao(produtos, campo):
             for nome, (valor, quantidade) in sorted(grupos.items(), key=lambda item: -item[1][0])[:8]]
 
 
-def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=None, instante=None):
-    if meses not in (3, 6, 12) or any(not isinstance(v, str) or len(v) > 120 for v in (marca, grupo, filial)):
+def origem_reconciliada(db, instante):
+    origem = db.execute('SELECT identidade,watermark,origem FROM captura').fetchone()
+    catalogo = db.execute('SELECT identidade,watermark,origem,concluido FROM captura_catalogo').fetchone()
+    pendentes = db.execute('SELECT COUNT(*) FROM captura_lotes WHERE proximo < fim').fetchone()[0]
+    confirmacao = db.execute('SELECT reconciliada FROM captura_confirmacao').fetchone()
+    ultimas = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
+    if (not origem or not catalogo or not catalogo[3] or origem != catalogo[:3] or pendentes
+            or not confirmacao or not confirmacao[0] or not ultimas or not ultimas[0]):
+        raise RelatorioVencido('A base de estoque ainda não foi reconciliada')
+    quando = origem[2].replace(tzinfo=timezone.utc)
+    idade = instante - quando
+    if idade.total_seconds() < 0 or idade >= VALIDADE:
+        raise RelatorioVencido('Os dados de estoque venceram')
+    return quando, str(origem[1])
+
+
+def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', cod_filial=None, agora=None, instante=None):
+    escopo = ESCOPOS[base.empresa]
+    historico = meses == 0
+    if (cod_filial is not None and (cod_filial not in escopo.filiais or filial)) or (historico and not cod_filial):
+        raise ValueError('Selecione uma filial válida para consultar o histórico')
+    if meses not in (0, 3, 6, 12) or any(not isinstance(v, str) or len(v) > 120 for v in (marca, grupo, filial)):
         raise ValueError('Filtro da visão geral inválido')
     agora = agora or datetime.now(ZoneInfo('America/Sao_Paulo')).replace(tzinfo=None)
     instante = instante or datetime.now(timezone.utc)
     if agora.tzinfo is not None or instante.utcoffset() is None:
         raise ValueError('Relógio de consulta inválido')
-    inicio = _inicio_mes(agora, meses - 1)
-
     with closing(base._db.cursor()) as db:
         db.begin()
         try:
-            origem = db.execute('SELECT identidade,watermark,origem FROM captura').fetchone()
-            catalogo = db.execute('SELECT identidade,watermark,origem,concluido FROM captura_catalogo').fetchone()
-            pendentes = db.execute('SELECT COUNT(*) FROM captura_lotes WHERE proximo < fim').fetchone()[0]
-            confirmacao = db.execute('SELECT reconciliada FROM captura_confirmacao').fetchone()
-            ultimas = db.execute('SELECT reconciliada FROM captura_ultimas_vendas').fetchone()
-            if (not origem or not catalogo or not catalogo[3] or origem != catalogo[:3] or pendentes
-                    or not confirmacao or not confirmacao[0] or not ultimas or not ultimas[0]):
-                raise RelatorioVencido('A base de estoque ainda não foi reconciliada')
-            quando = origem[2].replace(tzinfo=timezone.utc)
-            idade = instante - quando
-            if idade.total_seconds() < 0 or idade >= VALIDADE:
-                raise RelatorioVencido('Os dados de estoque venceram')
+            quando, versao = origem_reconciliada(db, instante)
+            filiais = db.execute('SELECT filial,nome FROM estoque_filiais ORDER BY filial').fetchall()
+            codigos = [cod_filial] if cod_filial else list(escopo.filiais)
+            anos = []
+            if historico:
+                cobertura = db.execute("""SELECT year(instante),min(instante),max(instante)
+                    FROM movimentos WHERE filial=? AND instante<=? AND
+                    ((tipo=2 AND operacao IN (SELECT unnest(?::INTEGER[]))) OR
+                     (tipo=1 AND operacao IN (SELECT unnest(?::INTEGER[]))))
+                    GROUP BY 1 ORDER BY 1""",[cod_filial,agora,list(escopo.saidas),list(escopo.devolucoes)]).fetchall()
+                inicio = cobertura[0][1].replace(day=1,hour=0,minute=0,second=0,microsecond=0) if cobertura else agora
+                ultimo = cobertura[-1][2] if cobertura else agora
+                anos = [r[0] for r in cobertura]
+                meses = sum(1 for year in anos for month in range(1,13)
+                            if (inicio.year,inicio.month) <= (year,month) <= (ultimo.year,ultimo.month)) or 1
+            else:
+                inicio = _inicio_mes(agora, meses - 1)
 
             estoque = db.execute('''WITH ultimas AS (
                 SELECT M.filial,M.produto,MAX(M.instante) instante
@@ -62,8 +85,10 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
             FROM estoque_produtos P JOIN estoque_saldos S ON S.produto=P.produto
             JOIN estoque_filiais F ON F.filial=S.filial
             LEFT JOIN ultimas U ON U.filial=S.filial AND U.produto=P.produto
-            WHERE P.elegivel ORDER BY S.filial,P.produto''').fetchall()
+            WHERE P.elegivel AND S.filial IN (SELECT unnest(?::INTEGER[]))
+            ORDER BY S.filial,P.produto''', [codigos]).fetchall()
 
+            fim = agora + timedelta(microseconds=1) if historico else agora.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
             movimentos = db.execute('''WITH agrupados AS (
                 SELECT empresa,filial,produto,MAX(instante) instante,
                     SUM(CASE WHEN tipo=2 THEN ABS(COALESCE(quantidade,0)) ELSE 0 END) vendas,
@@ -71,6 +96,7 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
                     SUM(CASE WHEN tipo=2 THEN ABS(COALESCE(valor,0)) ELSE 0 END) valor_vendas,
                     SUM(CASE WHEN tipo=1 THEN ABS(COALESCE(valor,0)) ELSE 0 END) valor_devolucoes
                 FROM movimentos WHERE instante >= ? AND instante < ?
+                  AND filial IN (SELECT unnest(?::INTEGER[]))
                   AND ((tipo=2 AND operacao IN (SELECT unnest(?::INTEGER[])))
                     OR (tipo=1 AND operacao IN (SELECT unnest(?::INTEGER[]))))
                 GROUP BY empresa,filial,produto
@@ -84,8 +110,23 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
             JOIN estoque_saldos S ON S.filial=A.filial AND S.produto=A.produto
             JOIN estoque_saldos V ON V.filial=A.empresa AND V.produto=A.produto
             WHERE A.vendas<>0 OR A.devolucoes<>0 ORDER BY A.empresa,A.filial,A.produto''',
-                [inicio, agora.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1),
-                 list(ESCOPOS[base.empresa].saidas), list(ESCOPOS[base.empresa].devolucoes)]).fetchall()
+                [inicio, fim,
+                 codigos, list(escopo.saidas), list(escopo.devolucoes)]).fetchall()
+            mensal = []
+            if historico:
+                mensal = db.execute("""SELECT date_trunc('month',m.instante) mes,
+                    sum((CASE WHEN tipo=2 THEN 1 ELSE -1 END)*abs(coalesce(m.quantidade,0))*greatest(1,v.principais)),
+                    sum((CASE WHEN tipo=2 THEN 1 ELSE -1 END)*abs(coalesce(m.valor,0))*greatest(1,v.principais))
+                    FROM movimentos m JOIN estoque_produtos p USING(produto)
+                    JOIN estoque_saldos v ON v.filial=m.empresa AND v.produto=m.produto
+                    JOIN estoque_saldos s ON s.filial=m.filial AND s.produto=m.produto
+                    WHERE m.filial=? AND m.instante<=? AND
+                     ((tipo=2 AND operacao IN (SELECT unnest(?::INTEGER[]))) OR
+                      (tipo=1 AND operacao IN (SELECT unnest(?::INTEGER[]))))
+                     AND (?='' OR coalesce(nullif(p.marca,''),'Sem marca')=?)
+                     AND (?='' OR coalesce(nullif(p.nome_grupo,''),'Sem grupo')=?)
+                    GROUP BY 1 ORDER BY 1""",[cod_filial,agora,list(escopo.saidas),list(escopo.devolucoes),
+                                              marca,marca,grupo,grupo]).fetchall()
             db.commit()
         except BaseException:
             db.rollback()
@@ -138,6 +179,11 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
                 item['vendas'] += linha['quantidade_movimentada']
                 item['valor'] += linha['valor_venda']
 
+    if historico:
+        meses_data = {mes: {'mes': mes.strftime('%m/%y'), 'compras': 0.0, 'valor_compras': 0.0,
+                            'vendas': float(qtd), 'valor': float(valor)} for mes,qtd,valor in mensal}
+        movimentos_total = sum(m['vendas'] for m in meses_data.values())
+
     status_dados = []
     for codigo, nome in (('atendendo', 'Atendendo'), ('alerta', 'Alerta'), ('faltando', 'Ruptura'), ('excesso', 'Excesso')):
         itens = [p for p in produtos if p['status'] == codigo]
@@ -160,7 +206,8 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
         'status': status_dados, 'brands': _distribuicao(produtos, 'marca'),
         'groups': _distribuicao(produtos, 'grupo'), 'branches': _distribuicao(produtos, 'empresa')}
     dados = {'release': 'estoque-preparado-1', 'cod_empresa_bi': int(base.empresa),
-        'cod_empresas': list(ESCOPOS[base.empresa].filiais), 'atualizado_em': agora.isoformat(),
+        'cod_empresas': codigos, 'anos': anos,
+        'filiais_disponiveis': [{'codigo': f, 'nome': n} for f,n in filiais if f in escopo.filiais], 'atualizado_em': agora.isoformat(),
         'summary': resumo, 'filteredCount': len(produtos),
         'options': {key: sorted(values) for key, values in opcoes.items()},
         'topValue': sorted(produtos, key=lambda p: -p['valor_estoque'])[:10],
@@ -169,4 +216,4 @@ def consultar_visao_geral(base, meses, *, marca='', grupo='', filial='', agora=N
         'topExcess': sorted(excesso, key=lambda p: -p['valor_estoque'])[:10]}
     if datetime.now(timezone.utc) - quando >= VALIDADE:
         raise RelatorioVencido('Os dados de estoque venceram durante a consulta')
-    return {'origem': quando, 'versao': str(origem[1]), 'dados': dados}
+    return {'origem': quando, 'versao': versao, 'dados': dados}

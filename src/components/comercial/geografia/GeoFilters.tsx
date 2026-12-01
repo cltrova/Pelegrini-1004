@@ -297,7 +297,7 @@ export function GeoFiltersPopover(props: GeoFiltersProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <WorkspaceIconButton label="Filtros">
+        <WorkspaceIconButton label="Filtros de geografia" title="Filtros">
           <Filter aria-hidden="true" />
         </WorkspaceIconButton>
       </PopoverTrigger>

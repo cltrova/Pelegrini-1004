@@ -516,8 +516,9 @@ function DetailsTable({ detail, collaborators, resumo, days, onCollaborator }: {
   );
 }
 
-export function ProdutividadeDashboard({ rows, resumo, onCollaborator }: {
+export function ProdutividadeDashboard({ rows, resumo, guardaPorDia, onCollaborator }: {
   rows: ProdutividadeLinha[];
+  guardaPorDia?: [string, number][];
   resumo: ProdutividadeResumo;
   onCollaborator: (person: ProdutividadeColaborador) => void;
 }) {
@@ -525,7 +526,7 @@ export function ProdutividadeDashboard({ rows, resumo, onCollaborator }: {
   const returnFocus = useRef<HTMLElement | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const collaborators = groupCollaborators(rows);
-  const days = groupDailyUnits(rows);
+  const days = guardaPorDia ? guardaPorDia.map(([dia, unidades]) => ({ time: Date.parse(dia + 'T00:00:00Z'), unidades })) : groupDailyUnits(rows);
   function showDetail(next: Detail) {
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDetail(next);

@@ -212,3 +212,79 @@ Na Transmissão, a maior idade da origem na exibição foi de 33,13 s em Produto
 O gateway agrupa as consultas de permissão e exige a empresa correspondente ao perfil. Na Chevrolet, o gerente continua consultando Estoque pelo caminho anterior enquanto o serviço não consegue verificar a configuração de módulos. Uma conta da matriz, sem módulos marcados, foi proposta e ainda não foi criada. Produtos da Transmissão voltou a incorporar as alterações lidas do RSYS após a retirada do índice secundário inválido da cópia local na VPS. A correção foi exercitada primeiro numa cópia isolada. Passaram 45 testes do serviço de relatórios, 18 de acesso e integração do gateway e 12 de entrada e visitas gerenciais.
 
 No Giro da Chevrolet, o navegador do gerente recebeu HTTP 404 nos caminhos de contingência `/estoque/giro` e `/estoque/consolidado`. O caminho de Estoque paginado usado pela Central respondeu 200. Em Produtividade, a resposta mensal da API levou 11,60 s. Esses casos permanecem abertos.
+
+### Estoque em produção em 30/11/2026 · portal 2.10.6
+
+O site oficial serviu a revisão `b6f5d85`. A conta técnica da matriz 1004 foi criada no portal com sete módulos desligados e nenhuma filial. A configuração da empresa retornou Operacional habilitado. Ao solicitar dados de Estoque com a própria conta técnica, o gateway devolveu HTTP 403 tanto para a empresa 1004 quanto para a 10041. A conta técnica só consulta a configuração da matriz. O gateway confirma separadamente a sessão, o perfil, a filial e a permissão individual do gerente.
+
+Na primeira rodada em produção, cinco aberturas frias da visão geral da Chevrolet levaram de 1,79 a 3,69 s. Uma primeira troca para seis meses retornou HTTP 503. O processo de Estoque passou a preparar sequencialmente os três períodos disponíveis da Chevrolet após sincronizar a origem, na revisão `c314cd9`. O limite de validade continua em 60 s a partir da leitura na origem.
+
+As medições finais usaram duas sessões reais de gerente em paralelo, com cache HTTP desativado e service worker ignorado nas aberturas. A visão geral oferece 3, 6 e 12 meses.
+
+| Casa e ação | Medições | Maior tempo até a tela utilizável | Maior idade da origem |
+|---|---:|---:|---:|
+| Chevrolet, abertura fria em 3 meses | 5 | 2,88 s | 41,45 s |
+| Transmissão, abertura fria em 3 meses | 3 | 2,83 s | 26,90 s |
+| Chevrolet, selecionar 6 meses | 1 | 0,75 s | 32,13 s |
+| Chevrolet, selecionar 12 meses | 1 | 1,13 s | 33,39 s |
+
+A API retornou HTTP 200 nas dez ações. A resposta dos filtros de 6 e 12 meses identificou a empresa 10041 e as filiais 2 e 3. Nas cinco aberturas finais da Chevrolet, a requisição de Estoque levou no máximo 744 ms, com até 514 ms de autorização e até 1 ms de transferência após o início da resposta. A thread principal acumulou até 842 ms de trabalho medido.
+
+O processo de Estoque usou 21,54 segundos de CPU nos primeiros 72,22 segundos após a reinicialização, incluindo as medições e a sincronização. Os picos registrados pelo systemd foram 506 MiB no processo de Estoque e 60 MiB no gateway. A captura das duas empresas ocupava 134 MiB em disco. Central de Estoque, Giro e Produtividade têm consultas próprias. As medições anteriores dessas telas continuam registradas acima.
+
+### 30/11/2026 — Giro da Chevrolet, gerente, portal 2.10.7
+
+No portal oficial, o caminho configurado do Giro devolvia HTTP 404. A tabela ainda estava vazia aos 50,07 s. A revisão `526b03f` consulta a base incremental de Estoque na VPS e entrega o resumo do período e a página solicitada. A consulta ao RSYS confirmou 113.062 combinações de filial e produto. As quatro contagens coincidiram (2.668 atendendo, 1.452 em alerta, 101.493 em ruptura e 7.449 em excesso), assim como as chaves, saldos, valores e vendas dos quatro primeiros registros.
+
+Três rodadas no navegador autenticado da Chevrolet, com a mesma sequência de navegação. Cada rodada começou com a abertura fria de Estoque e depois o clique na aba Giro. Tempos até os indicadores e as linhas estarem disponíveis, em segundos.
+
+| Ação | Rodada 1 | Rodada 2 | Rodada 3 | Maior idade da origem |
+|---|---:|---:|---:|---:|
+| Abrir Estoque, Visão geral | 4,779 | 2,583 | 2,494 | 50,15 s |
+| Abrir Giro, indicadores e primeiras 50 linhas | 2,457 | 0,854 | 0,967 | 56,60 s |
+| Ordenar por vendas | 1,274 | 0,791 | 1,007 | 51,84 s |
+| Exibir as primeiras 100 linhas | 1,336 | 0,963 | 1,166 | 52,82 s |
+
+O período oferecido pelo Giro da Chevrolet é de três meses. A janela de análise e a ação de exibir todos os registros usam a consulta completa. Os tempos da tabela cobrem as operações indicadas. O serviço de Estoque nas duas empresas atingiu 519,13 MiB e o gateway 63,20 MiB desde sua respectiva inicialização.
+
+Na mesma investigação, a Central levou 9,107 s no portal e a Produtividade mensal 13,371 s. Na comparação das consultas à origem, a central passou de 5,819 s para 3,116 s e a leitura de atividades de 8,805 s para 5,073 s. A página e os totais da Central coincidiram, e as duas consultas de atividades retornaram as mesmas 12.309 linhas, incluindo repetições. Esses testes de SQL precedem o teste da R19 no Windows e o aceite em navegador dessas duas telas.
+
+### 30/11/2026 — R19 em produção, Central e Produtividade da Chevrolet
+
+O instalador do Windows aprovou a cópia isolada na porta 5002, trocou o serviço e verificou a Central e a exigência de sessão na Produtividade. No teste isolado, as duas leituras da Central levaram 4.284 ms e 320 ms e retornaram 56.544 produtos. O portal oficial serviu a revisão `526b03fae4ae6ad70964ad6db00b355679061468` (2.10.7). A resposta mensal em produção identificou a R19. O contrato da Central continua identificando a R15 de Estoque.
+
+Medições no navegador autenticado como gerente da Chevrolet (empresa 10041, filiais 2 e 3). Cada rodada começou com o cache HTTP e o service worker desativados na abertura de Estoque. O clique em Central exigiu a resposta paginada e a página disponível para exportação. A navegação direta para Produtividade voltou a desativar o cache do navegador e exigiu o resumo e o gráfico de conferência visíveis. A idade foi calculada com `origem_dados` retornado pela API, no instante em que a tela ficou pronta.
+
+| Ação | Antes | Quatro rodadas em produção com R19 | Maior idade da origem |
+|---|---:|---|---:|
+| Abrir a Central a partir de Estoque | 9,107 s | 2,192 / 1,904 / 2,103 / 2,080 s | 52,014 s |
+| Abrir Produtividade de 01 a 30/11 com navegador frio | 13,371 s | 4,464 / 4,670 / 4,244 / 4,339 s | 52,759 s |
+
+A Central informou 56.544 produtos nas quatro rodadas. A Produtividade passou de 246 para 247 linhas por dia e responsável entre a primeira e a última leitura. Na última rodada, o Giro abriu em 985 ms com dados de 38,792 s.
+
+Na troca para Atividades, algumas tentativas do controlador de mouse expiraram sem mudar a aba. Em uma aba adicional o controlador também registrou uma troca de 5,272 s. No diagnóstico, uma tentativa não entregou nenhum evento de mouse ao documento. Repetimos o teste em primeiro plano, registrando o evento no botão e verificando a seleção e a presença dos registros. As seis aberturas por mouse com entrega confirmada levaram 513, 255, 189, 119, 101 e 101 ms. Essas medições cobrem a consulta mensal padrão e as ações registradas. A consulta de Produtividade para vários anos e outros filtros não foi cronometrada neste aceite.
+
+### 30/11/2026 — Todo o histórico de Produtividade por filial da Chevrolet
+
+O critério de aceite é consultar uma única filial física do RSYS por vez e apenas os anos com atividade daquela filial. O teste anterior que começou em 1900, juntou as filiais 2 e 3 e recebeu HTTP 504 foi descartado do aceite.
+
+Na empresa BI 10041, consultamos separadamente para cada filial os anos e os extremos das datas em `AppLogistica.Separacao.DataCadastro`, `AppLogistica.Alocacao.DataCriacao` e `dbo.LogUsuario.DataMovimento` (inclusão de NF). Na filial 2 houve guarda em cada um dos seis anos consecutivos de 2021 a 2026. A primeira alocação foi em 07/04/2021 e a última em 30/11/2026. Na filial 3 as três fontes não tinham registros. Nesse caso não há período a consultar.
+
+Em produção, o gerente da Chevrolet aplicou o filtro `cod_empresa_bi=10041&cod_empresa=2&data_ini=2021-04-07&data_fim=2026-11-30`, com cache HTTP e service worker do navegador desativados. A resposta HTTP 200 identificou exclusivamente a filial 2. As 9.868 linhas por dia e responsável continham exatamente os anos 2021, 2022, 2023, 2024, 2025 e 2026.
+
+| Ação no navegador autenticado | Tempo em uma medição | Meta |
+|---|---:|---:|
+| Aplicar o filtro até exibir os gráficos da Visão geral | 52,058 s | 5 s |
+| Abrir Atividades por dia e responsável com a consulta já carregada | 9,744 s | 5 s |
+
+O navegador registrou 41,890 s do envio HTTP ao primeiro byte e mais 8,796 s de transferência. O corpo tinha 128.157 bytes comprimidos e 4.124.618 bytes descomprimidos. A resposta desse recorte não informou a hora de leitura na origem nem o tempo exclusivo de SQL. Esta medição corresponde à aplicação do filtro no portal já aberto.
+
+### 01/12/2026 — Cotações Abertas
+
+O portal passou a consultar a projeção do primeiro resultado da procedure de cotações diretamente no RSYS, por uma rota autenticada no gateway. O caminho rápido aceita até 32 datas consecutivas. Intervalos maiores mantêm a integração anterior. A consulta de janeiro a dezembro de 2026 excedeu o limite da rota nova durante o ensaio isolado.
+
+A comparação com a procedure na mesma transação, de 01 a 15/11, conferiu as multiplicidades e os campos principais, incluindo a margem. Na Transmissão, as 294 linhas coincidiram e a leitura caiu de 2,424 s para 0,351 s. Na Chevrolet, as 2.791 linhas coincidiram e o tempo caiu de 4,982 s para 1,112 s.
+
+No portal 2.10.12, com cache HTTP e service worker desativados, a Chevrolet abriu o formulário em 0,748, 0,754 e 0,746 s. Depois de selecionar 01 a 30/11 e ativar o botão Aplicar pelo DOM, a tabela ficou visível em 4,655, 3,526 e 4,805 s. As três respostas foram HTTP 200 e transferiram cerca de 227 KB cada. A segunda página mostrou as linhas 51–100 de 5.772. O relógio iniciou no clique para o tempo da consulta e na navegação para o tempo do formulário.
+
+Na versão 2.10.13, o navegador voltou à tela de entrada ao consultar com uma sessão que o servidor já havia encerrado. A rota pública também retornou 401 sem sessão. A verificação de novembro na Transmissão pelo navegador ficou pendente de uma nova sessão. O teste de um mês não comprova a meta de cinco segundos para todo o histórico.

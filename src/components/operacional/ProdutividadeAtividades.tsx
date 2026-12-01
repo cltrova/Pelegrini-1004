@@ -63,6 +63,25 @@ function ActivityRow({ row, byDay }: { row: ProdutividadeLinha; byDay: boolean }
   );
 }
 
+function ActivityBucket({ group, byDay }: { group: { label: string; rows: ProdutividadeLinha[] }; byDay: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(50);
+  return (
+    <details onToggle={e => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }} className="group/bucket operational-table-frame overflow-hidden rounded-sm border bg-card">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 bg-muted/30 px-3 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        {byDay ? <CalendarDays className="h-4 w-4 text-primary" aria-hidden="true" /> : <Users className="h-4 w-4 text-primary" aria-hidden="true" />}
+        {group.label}
+        <span className="ml-auto whitespace-nowrap text-xs font-normal text-muted-foreground">{group.rows.length} {group.rows.length === 1 ? 'registro' : 'registros'}</span>
+        <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open/bucket:rotate-180" aria-hidden="true" />
+      </summary>
+      {open && group.rows.slice(0, limit).map((row, rowIndex) => (
+        <ActivityRow key={[row.data_atividade, row.cod_empresa, row.identificacao_responsavel, rowIndex].join('|')} row={row} byDay={byDay} />
+      ))}
+      {open && limit < group.rows.length && <Button type="button" variant="ghost" onClick={() => setLimit(n => n + 50)}>Mostrar mais registros</Button>}
+    </details>
+  );
+}
+
 export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollaboratorChange, actionsContainer }: {
   rows: ProdutividadeLinha[];
   periodo: ProdutividadePeriodo;
@@ -73,6 +92,7 @@ export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollabo
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState('dia');
   const [exporting, setExporting] = useState(false);
+  const [groupLimit, setGroupLimit] = useState(50);
   const { inicio, fim, filial } = periodo;
   const byDay = groupBy === 'dia';
   const periodRows = useMemo(() => rows.filter(row =>
@@ -205,19 +225,10 @@ export function ProdutividadeAtividades({ rows, periodo, collaborator, onCollabo
           {collaborator ? 'Nenhuma atividade para este responsável nos filtros atuais.' : rows.length ? 'Nenhum responsável encontrado.' : 'Nenhuma atividade no período.'}
         </p>
       )}
-      {results.sorted.map(([key, group]) => (
-        <details key={groupBy + key} className="group/bucket operational-table-frame overflow-hidden rounded-sm border bg-card">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 bg-muted/30 px-3 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-            {byDay ? <CalendarDays className="h-4 w-4 text-primary" aria-hidden="true" /> : <Users className="h-4 w-4 text-primary" aria-hidden="true" />}
-            {group.label}
-            <span className="ml-auto whitespace-nowrap text-xs font-normal text-muted-foreground">{group.rows.length} {group.rows.length === 1 ? 'registro' : 'registros'}</span>
-            <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open/bucket:rotate-180" aria-hidden="true" />
-          </summary>
-          {group.rows.map((row, rowIndex) => (
-            <ActivityRow key={[row.data_atividade, row.cod_empresa, row.identificacao_responsavel, rowIndex].join('|')} row={row} byDay={byDay} />
-          ))}
-        </details>
+      {results.sorted.slice(0, groupLimit).map(([key, group]) => (
+        <ActivityBucket key={groupBy + key} group={group} byDay={byDay} />
       ))}
+      {groupLimit < results.sorted.length && <Button type="button" variant="outline" onClick={() => setGroupLimit(n => n + 50)}>Mostrar mais grupos</Button>}
     </section>
   );
 }

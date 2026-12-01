@@ -23,6 +23,11 @@ import {
 import { giroProductKey, normalizeGiroProducts } from './estoque/normalizeGiroProducts';
 
 interface Props {
+  busy?: boolean;
+  loadError?: string;
+  prepared?: import('@/hooks/estoquePreparado').PreparedGiro;
+  onRequestFull?: () => void;
+  onQueryChange?: (query: import('@/hooks/estoquePreparado').GiroRecorte) => void;
   giroData: GiroRecord[];
   estoqueData: EstoqueRecord[];
   filters: GiroFiltersState;
@@ -113,7 +118,7 @@ function AnalysisEmpty({ children }: { children: string }) {
   return <div className="flex min-h-32 items-center justify-center px-4 text-center text-sm text-muted-foreground" role="status">{children}</div>;
 }
 
-export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent }: Props) {
+export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent, prepared, onRequestFull, onQueryChange, busy, loadError }: Props) {
   const [sortField, setSortField] = useState<keyof GiroProductSummary>('valor_estoque');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [visibleCount, setVisibleCount] = useState(50);
@@ -144,7 +149,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
 
   // Normalize stock and movements before applying presentation filters.
   const managementProducts = useMemo(() => {
-    let summaries = normalizeGiroProducts(
+    let summaries = prepared?.itens ?? normalizeGiroProducts(
       giroData,
       estoqueData,
       activeCompanyCode,
@@ -162,7 +167,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     }
 
     return summaries;
-  }, [activeCompanyCode, estoqueData, filters, giroData, referenceNow]);
+  }, [activeCompanyCode, estoqueData, filters, giroData, referenceNow, prepared]);
 
   const productSummaries = useMemo(() => (
     filters.statusFilter.length > 0
@@ -191,8 +196,8 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   }, [estoqueData, filteredGiro, managementProducts, movementIdentity, productIdentity]);
 
   const managementSummary = useMemo(
-    () => buildGiroManagementSummary(managementProducts),
-    [managementProducts],
+    () => buildGiroManagementSummary(analysisOpen ? managementProducts : []),
+    [analysisOpen, managementProducts],
   );
 
   // Analyze sales trends
@@ -205,6 +210,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
 
   // Sort
   const sorted = useMemo(() => {
+    if (prepared) return prepared.itens;
     return [...productSummaries].sort((a, b) => {
       const va = a[sortField] ?? 0;
       const vb = b[sortField] ?? 0;
@@ -213,9 +219,10 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
       }
       return sortDir === 'asc' ? Number(va) - Number(vb) : Number(vb) - Number(va);
     });
-  }, [productSummaries, sortField, sortDir]);
+  }, [productSummaries, sortField, sortDir, prepared]);
 
   const topGiro = useMemo(() => {
+    if (!analysisOpen) return [];
     return [...productSummaries]
       .sort((a, b) => b.giro - a.giro)
       .slice(0, 10)
@@ -225,9 +232,10 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
         giro: parseFloat(s.giro.toFixed(2)),
         marca: s.marca,
       }));
-  }, [productSummaries]);
+  }, [productSummaries, analysisOpen]);
 
   const topParados = useMemo(() => {
+    if (!analysisOpen) return [];
     return [...productSummaries]
       .filter((s): s is GiroProductSummary & { dias_sem_venda: number } => s.dias_sem_venda !== null)
       .sort((a, b) => b.dias_sem_venda - a.dias_sem_venda)
@@ -238,7 +246,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
         dias: s.dias_sem_venda,
         marca: s.marca,
       }));
-  }, [productSummaries]);
+  }, [productSummaries, analysisOpen]);
 
   // Monthly evolution
   const evolucaoMensal = useMemo(() => {
@@ -265,6 +273,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   ), [evolucaoMensal]);
 
   const toggleSort = (field: keyof GiroProductSummary) => {
+    onQueryChange?.({ ordem: field, dir: sortField === field && sortDir === 'desc' ? 'asc' : 'desc' });
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortField(field); setSortDir('desc'); }
   };
@@ -273,12 +282,15 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
   );
 
+  if (loadError) return <p className="p-4" role="alert">{loadError}</p>;
+  if (busy) return <p className="p-4" role="status">Carregando os dados do giro…</p>;
+  const total = prepared?.total ?? sorted.length;
   return (
     <TooltipProvider delayDuration={0}>
     <section aria-label="Giro de estoque" className="operational-giro flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <EstoqueToolbar aria-label="Comandos do giro de estoque">
         {toolbarContent}
-        <Button aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => setAnalysisOpen(true)} type="button" variant="outline">
+        <Button aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => { onRequestFull?.(); setAnalysisOpen(true); }} type="button" variant="outline">
           <BarChart3 aria-hidden="true" className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Analise de giro</span>
         </Button>
@@ -449,6 +461,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
       <GiroManagementPanel
         activeStatuses={filters.statusFilter}
         onStatusFilterChange={onStatusFilterChange}
+        prepared={prepared?.resumo}
         products={managementProducts}
       />
 
@@ -564,16 +577,21 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
             </Table>
           </div>
           </div>
-          {visibleCount < sorted.length && (
+          {visibleCount < total && (
             <div className="flex h-9 shrink-0 items-center justify-center gap-2 border-t border-border/50 py-1">
               <span className="text-xs text-muted-foreground">
-                Mostrando {Math.min(visibleCount, sorted.length)} de {sorted.length}
+                Mostrando {Math.min(visibleCount, sorted.length)} de {total}
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => setVisibleCount(v => Math.min(v + 50, sorted.length))}
+                onClick={() => {
+                  const limit = Math.min(visibleCount + 50, total);
+                  if (limit <= 500) onQueryChange?.({ limite: limit });
+                  else onRequestFull?.();
+                  setVisibleCount(limit);
+                }}
               >
                 Carregar mais 50
               </Button>
@@ -581,7 +599,11 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => setVisibleCount(sorted.length)}
+                onClick={() => {
+                  if (total <= 500) onQueryChange?.({ limite: total });
+                  else onRequestFull?.();
+                  setVisibleCount(total);
+                }}
               >
                 Ver todos
               </Button>

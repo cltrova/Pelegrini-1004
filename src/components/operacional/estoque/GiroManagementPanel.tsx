@@ -8,14 +8,15 @@ import { buildGiroManagementSummary, GIRO_STATUS_RULES } from './giroIntelligenc
 
 interface Props {
   products: GiroProductSummary[];
+  prepared?: Pick<ReturnType<typeof buildGiroManagementSummary>, 'counts' | 'idleCapital' | 'knownCoverageCount' | 'averageKnownCoverageMonths'>;
   activeStatuses: GiroStatus[];
   onStatusFilterChange: (statuses: GiroStatus[]) => void;
 }
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
-export function GiroManagementPanel({ products, activeStatuses, onStatusFilterChange }: Props) {
-  const summary = useMemo(() => buildGiroManagementSummary(products), [products]);
+export function GiroManagementPanel({ products, prepared, activeStatuses, onStatusFilterChange }: Props) {
+  const summary = useMemo(() => prepared ?? buildGiroManagementSummary(products), [prepared, products]);
   const metrics: EstoqueMetric[] = [
     { key: 'atendendo', label: 'Atendendo', value: String(summary.counts.atendendo), icon: PackageCheck, tone: 'neutral', interactive: true, description: GIRO_STATUS_RULES.atendendo },
     { key: 'alerta', label: 'Alerta', value: String(summary.counts.alerta), icon: AlertTriangle, tone: 'attention', interactive: true, description: GIRO_STATUS_RULES.alerta },

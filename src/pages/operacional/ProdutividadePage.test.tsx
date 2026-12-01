@@ -44,7 +44,23 @@ const resposta = {
   por_dia_responsavel: [linha, { ...linha, data_atividade: '2026-11-10' }, { ...linha, cod_empresa: 3 }],
 };
 function mockResponse(data = resposta) {
-  vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(data), { status: 200 }));
+  vi.mocked(fetch).mockImplementation(async input => {
+    const params = new URL(String(input), 'https://local.test').searchParams;
+    const filial = Number(params.get('cod_empresa'));
+    const rows = data.por_dia_responsavel.filter(r => r.cod_empresa === filial);
+    const common = { cod_empresa_bi: 10041, cod_empresas: [filial], versao: 'v1',
+      origem_dados: new Date().toISOString(), data_ini: params.get('data_ini') || '2026-11-09',
+      data_fim: params.get('data_fim') || '2026-11-30' };
+    const campos = ['data_atividade', 'identificacao_responsavel', 'nome_responsavel', 'pedidos_separados', 'unidades_separadas',
+      'pedidos_conferidos', 'unidades_pedidos_marcados_conferidos', 'pedidos_com_leitura',
+      'unidades_conferidas_registradas','notas_lancadas','unidades_guardadas'];
+    const dias = new Map<string, number>();
+    for (const r of rows) dias.set(r.data_atividade, (dias.get(r.data_atividade) || 0) + r.unidades_guardadas);
+    const payload = params.get('visao') === 'atividades'
+      ? { campos, linhas: rows.map(r => campos.map(k => r[k as keyof typeof r] ?? 0)), total: rows.length }
+      : { por_responsavel: rows, resumo: data.resumo, guarda_por_dia: [...dias] };
+    return new Response(JSON.stringify({ ...common, ...payload }), { status: 200 });
+  });
 }
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,12 +84,13 @@ afterEach(() => {
 });
 
 describe('produtividade Chevrolet', () => {
-  it('abre com o mês inteiro e não mostra o horário da atualização', async () => {
+  it('abre com todo o histórico da filial e não mostra o horário da atualização', async () => {
     renderPage();
     await screen.findByRole('region', { name: 'Gráficos de produtividade' });
     const params = new URL(String(vi.mocked(fetch).mock.lastCall?.[0]), 'https://local.test').searchParams;
-    expect(params.get('data_ini')).toBe('2026-11-01');
-    expect(params.get('data_fim')).toBe('2026-11-30');
+    expect(params.has('data_ini')).toBe(false);
+    expect(params.get('cod_empresa')).toBe('2');
+    expect(params.has('data_fim')).toBe(false);
     expect(screen.queryByText(/Atualizado às/i)).not.toBeInTheDocument();
   });
 
@@ -82,16 +99,31 @@ describe('produtividade Chevrolet', () => {
     await buscarProdutividade(empresa, '2026-11-03', '2026-11-07', '2');
     const [url, options] = vi.mocked(fetch).mock.calls[0];
     const parsed = new URL(String(url), 'https://local.test');
-    expect(parsed.pathname).toBe('/api/produtividade/diario');
+    expect(parsed.pathname).toBe('/api/operacional/preparado/produtividade');
     expect(Object.fromEntries(parsed.searchParams)).toEqual({
       cod_empresa_bi: '10041', cod_empresa: '2', data_ini: '2026-11-03', data_fim: '2026-11-07',
     });
     expect(options?.headers).toMatchObject({ Authorization: 'Bearer test-session' });
   });
 
+  it('alterna entre o mês atual e os anos disponíveis sem trocar de filial', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'Gráficos de produtividade' });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mês atual' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Todo o histórico' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const params = new URL(String(vi.mocked(fetch).mock.lastCall?.[0]), 'https://local.test').searchParams;
+    expect(Object.fromEntries(params)).toEqual({ cod_empresa_bi: '10041', cod_empresa: '2' });
+  });
+
   it('rejeita dados de outra empresa mesmo com HTTP 200', async () => {
-    mockResponse({ ...resposta, por_dia_responsavel: [{ ...linha, cod_empresa: 80 }] });
-    await expect(buscarProdutividade(empresa, '2026-11-03', '2026-11-07', '')).rejects.toThrow('Casa Chevrolet');
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ cod_empresa_bi: 1004, cod_empresas: [2] })));
+    await expect(buscarProdutividade(empresa, '2026-11-03', '2026-11-07', '2')).rejects.toThrow('Casa Chevrolet');
   });
 
   it('mostra a navegação apenas no contexto Chevrolet', () => {
@@ -123,9 +155,9 @@ describe('produtividade Chevrolet', () => {
     fireEvent.change(within(filters).getByLabelText('Filial'), { target: { value: '2' } });
     expect(fetch).toHaveBeenCalledTimes(1);
     fireEvent.click(within(filters).getByRole('button', { name: 'Aplicar' }));
-    await waitFor(() => expect(String(vi.mocked(fetch).mock.lastCall?.[0])).toMatch(/data_ini=2026-09-05&data_fim=2026-11-09&cod_empresa=2/));
+    await waitFor(() => expect(String(vi.mocked(fetch).mock.lastCall?.[0])).toMatch(/cod_empresa=2&data_ini=2026-09-05&data_fim=2026-11-09/));
     expect(screen.queryByRole('dialog', { name: 'Filtros de produtividade' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Filtros (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Limpar' }));
     expect(screen.getByRole('dialog', { name: 'Filtros de produtividade' })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -157,21 +189,21 @@ describe('produtividade Chevrolet', () => {
     expect(pedidos).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(chart).getByRole('button', { name: /ver dados/i }));
     const table = screen.getByRole('dialog', { name: 'Separação por colaborador' });
-    expect(within(table).getByRole('row', { name: 'Colaborador exemplo 2 20 42' })).toBeInTheDocument();
-    expect(within(table).getByRole('row', { name: 'Colaborador exemplo 3 10 21' })).toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: 'Colaborador exemplo 2 30 63' })).toBeInTheDocument();
+    expect(within(table).queryByRole('row', { name: 'Colaborador exemplo 3 10 21' })).not.toBeInTheDocument();
     fireEvent.click(within(table).getByRole('button', { name: 'Close' }));
     const bar = chart.querySelector('.recharts-bar-rectangle path');
     expect(bar).toBeTruthy();
     fireEvent.click(bar!);
-    const activities = screen.getByRole('region', { name: 'Registros de produtividade' });
+    const activities = await screen.findByRole('region', { name: 'Registros de produtividade' });
     const clear = within(activities).getByRole('button', { name: 'Remover filtro de Colaborador exemplo' });
-    expect(within(activities).getByRole('combobox', { name: 'Responsável' })).toHaveValue(JSON.stringify([2, '123']));
+    expect(within(activities).getByRole('combobox', { name: 'Responsável' })).toHaveValue(JSON.stringify([2, 'colaborador exemplo']));
     expect(screen.getByRole('tab', { name: 'Atividades por dia e responsável' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(activities).getByText('3 registros')).toBeInTheDocument();
+    expect(within(activities).getByText('2 registros')).toBeInTheDocument();
     expect(within(activities).queryByText('Filial 2 · 456')).not.toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     fireEvent.click(clear);
-    expect(within(activities).getByText('4 registros')).toBeInTheDocument();
+    expect(within(activities).getByText('2 registros')).toBeInTheDocument();
   });
 
   it('retira lançamentos administrativos pelos identificadores da filial sem alterar a guarda de NF', async () => {
@@ -196,11 +228,11 @@ describe('produtividade Chevrolet', () => {
     expect(within(ranking).queryByRole('button', { name: /^ANDRÉ ·/ })).not.toBeInTheDocument();
     expect(within(ranking).getByRole('button', { name: 'ANDRÉ LIMA · Filial 2 · 5 notas lançadas' })).toBeInTheDocument();
     expect(within(ranking).queryByRole('button', { name: /^Admin exemplo · Filial 2/ })).not.toBeInTheDocument();
-    expect(within(ranking).getByRole('button', { name: 'Admin exemplo · Filial 3 · 2 notas lançadas' })).toBeInTheDocument();
+    expect(within(ranking).queryByRole('button', { name: /Filial 3/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Detalhar notas lançadas' })).toHaveTextContent('7');
     expect(screen.getByRole('button', { name: 'Detalhar guarda concluída' })).toHaveTextContent('69,91%');
     fireEvent.click(screen.getByRole('tab', { name: 'Atividades por dia e responsável' }));
-    const responsible = screen.getByRole('combobox', { name: 'Responsável' });
+    const responsible = await screen.findByRole('combobox', { name: 'Responsável' });
     expect(within(responsible).queryByRole('option', { name: 'ANDRÉ', exact: true })).not.toBeInTheDocument();
   });
 
@@ -216,7 +248,7 @@ describe('produtividade Chevrolet', () => {
     const ranking = screen.getByRole('region', { name: 'Lançamento de NF por colaborador' });
     expect(within(ranking).queryByRole('button', { name: /Operadora de guarda/ })).not.toBeInTheDocument();
     fireEvent.click(within(chart).getByRole('button', { name: 'Ver atividades de Operadora de guarda · Filial 2' }));
-    expect(screen.getByRole('button', { name: 'Remover filtro de Operadora de guarda' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Remover filtro de Operadora de guarda' })).toBeInTheDocument();
   });
 
   it('separa as atividades em uma subaba e permite buscar, agrupar e expandir os registros', async () => {
@@ -226,7 +258,7 @@ describe('produtividade Chevrolet', () => {
     fireEvent.click(tab);
     const activities = await screen.findByRole('region', { name: 'Registros de produtividade' });
     expect(screen.queryByRole('region', { name: 'Gráficos de produtividade' })).not.toBeInTheDocument();
-    expect(within(activities).getByText('3 registros')).toBeInTheDocument();
+    expect(within(activities).getByText('2 registros')).toBeInTheDocument();
     expect(activities.querySelector('details[open]')).toBeNull();
     const groupByDay = within(activities).getByText('10/11/2026').closest('summary')!;
     fireEvent.click(groupByDay);
@@ -238,8 +270,11 @@ describe('produtividade Chevrolet', () => {
     fireEvent.click(within(activities).getByRole('button', { name: 'Por responsável' }));
     expect(activities.querySelector('details[open]')).toBeNull();
     expect(within(activities).getByText('Colaborador exemplo · Filial 2')).toBeInTheDocument();
-    expect(within(activities).getByText('Colaborador exemplo · Filial 3')).toBeInTheDocument();
-    const day = within(activities).getByText('10/11/2026').closest('summary');
+    expect(within(activities).queryByText('Colaborador exemplo · Filial 3')).not.toBeInTheDocument();
+    const bucket = within(activities).getByText('Colaborador exemplo · Filial 2').closest('details')!;
+    expect(bucket.querySelectorAll('details')).toHaveLength(0);
+    fireEvent.click(bucket.querySelector('summary')!);
+    const day = (await within(bucket).findByText('10/11/2026')).closest('summary');
     fireEvent.click(day!);
     expect(day?.parentElement).toHaveAttribute('open');
     fireEvent.click(within(activities).getByRole('button', { name: 'Por dia' }));
@@ -250,14 +285,14 @@ describe('produtividade Chevrolet', () => {
     expect(screen.getByRole('region', { name: 'Registros de produtividade' }).querySelector('details[open]')).toBeNull();
   });
 
-  it('detalha a guarda por dia somando os registros das filiais no período', async () => {
+  it('detalha a guarda por dia somando os registros da filial no período', async () => {
     renderPage();
     const defaultChart = await screen.findByRole('region', { name: 'Unidades guardadas por colaborador' });
     fireEvent.click(within(defaultChart).getByRole('button', { name: 'Por dia', exact: true }));
     const chart = await screen.findByRole('region', { name: 'Unidades guardadas por dia' });
     fireEvent.click(within(chart).getByRole('button', { name: 'Ver dados de unidades guardadas por dia' }));
     const modal = screen.getByRole('dialog', { name: 'Unidades guardadas por dia' });
-    expect(within(modal).getByRole('row', { name: '09/11/2026 18' })).toBeInTheDocument();
+    expect(within(modal).getByRole('row', { name: '09/11/2026 9' })).toBeInTheDocument();
     expect(within(modal).getByRole('row', { name: '10/11/2026 9' })).toBeInTheDocument();
   });
 
@@ -274,8 +309,8 @@ describe('produtividade Chevrolet', () => {
     const ranking = await screen.findByRole('region', { name: 'Lançamento de NF por colaborador' });
     fireEvent.click(within(ranking).getByRole('button', { name: 'Colaborador exemplo · Filial 2 · 5 notas lançadas' }));
     expect(screen.getByText('01/11/2026 a 10/11/2026', { exact: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remover filtro de Colaborador exemplo' })).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('button', { name: 'Remover filtro de Colaborador exemplo' })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it('exporta somente as linhas do colaborador, período e filial selecionados', async () => {
@@ -283,15 +318,9 @@ describe('produtividade Chevrolet', () => {
       linha,
       { ...linha, data_atividade: '2026-11-10' },
       { ...linha, data_atividade: '2026-11-11' },
-      { ...linha, identificacao_responsavel: '456', notas_lancadas: 1 },
+      { ...linha, identificacao_responsavel: '456', nome_responsavel: 'Outra pessoa', notas_lancadas: 1 },
     ];
-    vi.mocked(fetch).mockImplementation(async input => {
-      const selected = new URL(String(input), 'https://local.test').searchParams.has('cod_empresa');
-      return new Response(JSON.stringify({
-        ...resposta, cod_empresas: selected ? [2] : [2, 3],
-        por_dia_responsavel: selected ? branchRows : [...branchRows, { ...linha, cod_empresa: 3 }],
-      }), { status: 200 });
-    });
+    mockResponse({ ...resposta, por_dia_responsavel: branchRows });
     renderPage();
     await screen.findByRole('region', { name: 'Gráficos de produtividade' });
     fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
@@ -302,7 +331,7 @@ describe('produtividade Chevrolet', () => {
     fireEvent.click(within(filters).getByRole('button', { name: 'Aplicar' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Atividades por dia e responsável' }));
     const responsible = await screen.findByRole('combobox', { name: 'Responsável' });
-    const option = within(responsible).getByRole('option', { name: 'Colaborador exemplo · Filial 2 · 123' });
+    const option = within(responsible).getByRole('option', { name: 'Colaborador exemplo' });
     fireEvent.change(responsible, { target: { value: (option as HTMLOptionElement).value } });
     expect(screen.getByText('2 registros')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));

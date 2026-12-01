@@ -68,6 +68,7 @@ export async function authorizePortal(
   requestSignal: AbortSignal,
   branch?: InsightsBranch,
   validarEmpresaDoPerfil = false,
+  consultarEstoqueMatriz?: (origin: URL, apiKey: string, signal: AbortSignal) => Promise<boolean>,
 ): Promise<PortalFailure | undefined> {
   if (authorization?.length !== 1 || authorization[0].length > 8192 + 'Bearer '.length) return 401;
   const bearer = bearerPattern.exec(authorization[0]);
@@ -138,7 +139,17 @@ export async function authorizePortal(
     const companyRows = empresas.filter(row => isRecord(row) && String(row.cod_empresa_bi) === String(profile.cod_empresa_bi));
     const company = singleRow(companyRows);
     if (companyRows.length > 1) return 503;
-    if (validarEmpresaDoPerfil && !company) return 403;
+    if (validarEmpresaDoPerfil && !company) {
+      // O cadastro 10041 pode herdar o módulo da matriz. A sessão do gerente
+      // continua determinando tanto a filial quanto a permissão individual.
+      if (consultarEstoqueMatriz && empresas.length === 0 && branch === 'chevrolet' &&
+          String(profile.cod_empresa_bi) === '10041' && requiredModules.length === 1 &&
+          requiredModules[0] === 'modulo_operacional' && permissions?.modulo_operacional === true &&
+          papeis.some(row => isRecord(row) && row.role === 'gerencial')) {
+        return await consultarEstoqueMatriz(origin, apiKey, signal) ? undefined : 403;
+      }
+      return 403;
+    }
     if (!permissions || !requiredModules.some((module) => permissions[module] === true && (!validarEmpresaDoPerfil || company?.[module] === true))) return 403;
   } catch (error) {
     return error instanceof PortalLookupError ? error.status : 503;
