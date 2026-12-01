@@ -410,7 +410,7 @@ export function AreaVisitas({
           <TabsTrigger value="oficinas" disabled={enviando}>Oficinas</TabsTrigger>
           <TabsTrigger value="historico" disabled={enviando}>Meus relatórios</TabsTrigger>
         </TabsList>
-        <div className={`flex flex-wrap items-center gap-2 ${wizard ? '' : 'ml-auto justify-end'}`}>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <div ref={setAcoesOficinas} className="shrink-0 empty:hidden" />
           {wizard && <Button type="button" variant="outline" size="icon"
             aria-label={escuro ? 'Ativar modo claro' : 'Ativar modo escuro'}
