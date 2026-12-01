@@ -133,7 +133,7 @@ describe('Relatórios de visitas', () => {
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('Oficina Diesel no relatório');
     expect(screen.getByLabelText('CNPJ')).toHaveValue('12.ABC.345/01DE-35');
     expect(screen.getByRole('button', { name: 'Cidade' })).toHaveTextContent('Uberlândia - MG');
-    expect(screen.getByText('Bairro no catálogo · Centro')).toBeVisible();
+    expect(screen.getByLabelText('Bairro')).toHaveValue('Centro');
     expect(screen.getByLabelText('Responsáveis por compras')).toHaveValue('');
     abrirDetalhamento();
     expect(screen.getByLabelText('Ações')).toHaveValue('Falar sobre o orçamento na próxima visita');
@@ -147,7 +147,7 @@ describe('Relatórios de visitas', () => {
       nome_cliente: 'Oficina Diesel no relatório', cnpj: '12.ABC.345/01DE-35', cidade: 'Uberlândia - MG',
       avaliacoes: { Atendimento: ['', 'Falar sobre o orçamento na próxima visita', ''] },
     });
-    expect(JSON.parse(post.body)).not.toHaveProperty('bairro');
+    expect(JSON.parse(post.body).bairro).toBe('Centro');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Novo relatório' }), { button: 0, ctrlKey: false });
     expect(screen.getByLabelText('Nome do cliente')).toHaveValue('');
   });
@@ -169,6 +169,49 @@ describe('Relatórios de visitas', () => {
     });
     expect(campo).toHaveValue('12.ABC.345/01DE-67');
     expect(campo.selectionStart).toBe(3);
+  });
+
+  it('consulta o CEP e envia os dados de endereço com o relatório', async () => {
+    const responderRelatorios = mock.fetch.getMockImplementation()!;
+    mock.fetch.mockImplementation(async (url, init) => String(url).includes('viacep.com.br')
+      ? Response.json({ logradouro: 'Praça da Sé', bairro: 'Sé', localidade: 'São Paulo', uf: 'SP' })
+      : responderRelatorios(url, init));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Oficina Central' } });
+    fireEvent.change(screen.getByLabelText('CEP'), { target: { value: '01001000' } });
+    expect(screen.getByLabelText('CEP')).toHaveValue('01001-000');
+    await waitFor(() => expect(screen.getByLabelText('Bairro')).toHaveValue('Sé'));
+    expect(screen.getByLabelText('Logradouro')).toHaveValue('Praça da Sé');
+    expect(screen.getByRole('button', { name: 'Cidade' })).toHaveTextContent('São Paulo - SP');
+    fireEvent.change(screen.getByLabelText('Número'), { target: { value: '10' } });
+    abrirDetalhamento();
+    abrirRevisao();
+    enviarFormulario();
+    await abrirHistoricoEnviado();
+    const [, post] = mock.fetch.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(post.body)).toEqual(expect.objectContaining({
+      cep: '01001-000', logradouro: 'Praça da Sé', bairro: 'Sé', numero: '10', cidade: 'São Paulo - SP',
+    }));
+  });
+
+  it('permite preencher o endereço quando o CEP não é encontrado', async () => {
+    mock.fetch.mockResolvedValue(Response.json({ erro: true }));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('CEP'), { target: { value: '99999999' } });
+    expect(await screen.findByText(/CEP não encontrado/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Logradouro'), { target: { value: 'Rua informada' } });
+    fireEvent.change(screen.getByLabelText('Bairro'), { target: { value: 'Centro' } });
+    expect(screen.getByLabelText('Logradouro')).toHaveValue('Rua informada');
+    expect(screen.getByLabelText('Bairro')).toHaveValue('Centro');
+  });
+
+  it('exige oito dígitos quando o CEP é informado', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Nome do cliente'), { target: { value: 'Oficina Central' } });
+    fireEvent.change(screen.getByLabelText('CEP'), { target: { value: '12345' } });
+    abrirDetalhamento();
+    expect(screen.getByText('Informe os 8 dígitos do CEP.')).toBeVisible();
+    expect(screen.getByLabelText('CEP')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('busca cidades sem acento, diferencia estados e salva o município com a UF escolhida', async () => {

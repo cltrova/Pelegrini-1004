@@ -32,7 +32,7 @@ const camposComplementares = [
 ] as const;
 
 type CampoTexto = Exclude<keyof RascunhoVisita, 'avaliacoes' | 'cidade'>;
-type CampoObrigatorio = 'nome_cliente' | 'data_visita';
+type CampoObrigatorio = 'nome_cliente' | 'data_visita' | 'cep';
 type ErroCampo = { campo: CampoObrigatorio; mensagem: string };
 
 function CampoVisita({ campo, label, value, onChange, required, erro }: {
@@ -54,7 +54,8 @@ function CampoVisita({ campo, label, value, onChange, required, erro }: {
       </Label>
       <Input id={id} name={campo} value={value} onChange={onChange} required={required}
         type={campo === 'data_visita' ? 'date' : 'text'}
-        maxLength={campo === 'cnpj' ? 24 : 200}
+        maxLength={campo === 'cnpj' ? 24 : campo === 'cep' ? 9 : 200}
+        inputMode={campo === 'cep' ? 'numeric' : undefined}
         autoCapitalize={campo === 'cnpj' ? 'characters' : undefined}
         autoComplete="off"
         placeholder={campo === 'cnpj' ? '00.000.000/0000-00' : undefined}
@@ -71,7 +72,9 @@ function ResumoVisita({ dados, visitador, editar, enviando }: {
   enviando: boolean;
 }) {
   const identificacao = [
-    ['Nome do cliente', dados.nome_cliente], ['CNPJ', dados.cnpj], ['Cidade', dados.cidade],
+    ['Nome do cliente', dados.nome_cliente], ['CNPJ', dados.cnpj], ['CEP', dados.cep],
+    ['Logradouro', dados.logradouro], ['Número', dados.numero], ['Complemento', dados.complemento],
+    ['Bairro', dados.bairro], ['Cidade', dados.cidade],
     ...camposComplementares.map(([campo, label]) => [label, dados[campo]]),
   ];
   const avaliados = itensVisita.filter(item => dados.avaliacoes[item].some(Boolean));
@@ -117,7 +120,6 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
 }) {
   const [base, setBase] = useState(criarRascunhoVisita);
   const [dados, setDados] = useState(() => oficina ? criarRascunhoVisita(oficina) : base);
-  const [referenciaCliente, setReferenciaCliente] = useState(oficina);
   const [etapa, setEtapa] = useState<EtapaVisita>(1);
   const [item, setItem] = useState<ItemVisita>('Atendimento');
   const [buscaAberta, setBuscaAberta] = useState(false);
@@ -125,14 +127,16 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
   const [erro, setErro] = useState<ErroCampo | null>(null);
   const [confirmado, setConfirmado] = useState(false);
   const [direcao, setDirecao] = useState<'avanco' | 'volta'>('avanco');
+  const [estadoCep, setEstadoCep] = useState<'ocioso' | 'buscando' | 'nao-encontrado' | 'erro'>('ocioso');
+  const ultimoEndereco = useRef<Partial<RascunhoVisita>>({});
+  const dadosAtuais = useRef(dados);
+  dadosAtuais.current = dados;
   const titulo = useRef<HTMLHeadingElement>(null);
   const buscaDialog = useRef<HTMLDivElement>(null);
   const foco = useRef<CampoObrigatorio | 'titulo' | null>(null);
   const bloqueioEnvio = useRef(false);
   const transicao = useRef<{ skipTransition: () => void } | null>(null);
   const topoEtapa = etapas[etapa - 1];
-  const bairro = dados.cidade === referenciaCliente?.cidade && dados.cnpj === formatCnpjDisplay(referenciaCliente.cnpj)
-    ? referenciaCliente.bairro : null;
 
   const mutation = useMutation({
     retry: false,
@@ -147,7 +151,8 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
   });
 
   const editado = dados.data_visita !== base.data_visita || Boolean(
-    dados.nome_cliente.trim() || dados.cnpj || dados.cidade.trim() ||
+    dados.nome_cliente.trim() || dados.cnpj || dados.cidade.trim() || dados.cep || dados.logradouro.trim() ||
+    dados.numero.trim() || dados.complemento.trim() || dados.bairro.trim() ||
     camposComplementares.some(([campo]) => dados[campo].trim()) ||
     itensVisita.some(categoria => dados.avaliacoes[categoria].some(texto => texto.trim()))
   );
@@ -155,6 +160,53 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
     const estado = confirmado ? 'limpo' : mutation.isPending ? 'enviando' : editado ? 'editado' : 'limpo';
     onRascunho(estado);
   }, [confirmado, editado, mutation.isPending, onRascunho]);
+
+  useEffect(() => {
+    const cep = dados.cep.replace(/\D/g, '');
+    if (cep.length !== 8) {
+      setEstadoCep('ocioso');
+      return;
+    }
+    const controlador = new AbortController();
+    const anterior = dadosAtuais.current;
+    setEstadoCep('buscando');
+    let timeout = 0;
+    const timer = window.setTimeout(async () => {
+      timeout = window.setTimeout(() => {
+        controlador.abort();
+        setEstadoCep('erro');
+      }, 8000);
+      try {
+        const resposta = await fetch(`https://viacep.com.br/ws/${cep}/json/`, { signal: controlador.signal });
+        if (!resposta.ok) throw new Error('Consulta indisponível');
+        const endereco = await resposta.json();
+        if (controlador.signal.aborted) return;
+        if (endereco.erro || typeof endereco.localidade !== 'string' || typeof endereco.uf !== 'string') {
+          setEstadoCep('nao-encontrado');
+          return;
+        }
+        const preenchido = {
+          logradouro: typeof endereco.logradouro === 'string' ? endereco.logradouro : '',
+          bairro: typeof endereco.bairro === 'string' ? endereco.bairro : '',
+          cidade: `${endereco.localidade} - ${endereco.uf}`,
+        };
+        setDados(atual => {
+          const proximo = { ...atual };
+          for (const campo of ['logradouro', 'bairro', 'cidade'] as const) {
+            if (atual[campo] === anterior[campo] && preenchido[campo]) proximo[campo] = preenchido[campo];
+          }
+          ultimoEndereco.current = preenchido;
+          return proximo;
+        });
+        setEstadoCep('ocioso');
+      } catch {
+        if (!controlador.signal.aborted) setEstadoCep('erro');
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }, 350);
+    return () => { window.clearTimeout(timer); window.clearTimeout(timeout); controlador.abort(); };
+  }, [dados.cep]);
 
   useEffect(() => {
     const destino = foco.current;
@@ -190,8 +242,9 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
 
   function selecionarOficina(selecionada: DadosOficina) {
     const { nome_cliente, cidade, cnpj } = selecionada;
-    setReferenciaCliente(selecionada);
-    setDados(anterior => ({ ...anterior, nome_cliente, cidade, cnpj: formatCnpjDisplay(cnpj) }));
+    ultimoEndereco.current = {};
+    setDados(anterior => ({ ...anterior, nome_cliente, cidade, cnpj: formatCnpjDisplay(cnpj),
+      cep: '', logradouro: '', numero: '', complemento: '', bairro: selecionada.bairro ?? '' }));
     setErro(null);
     setBuscaAberta(false);
   }
@@ -214,10 +267,11 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
 
   function continuar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (bloqueioEnvio.current) return;
+    if (bloqueioEnvio.current || estadoCep === 'buscando') return;
 
     const validados = normalizarRascunho(dados);
     if (!validar('nome_cliente', 1, Boolean(validados.nome_cliente), 'Informe o nome do cliente.')) return;
+    if (!validar('cep', 1, !validados.cep || /^\d{5}-\d{3}$/.test(validados.cep), 'Informe os 8 dígitos do CEP.')) return;
     if (etapa === 1) {
       mudarEtapa(2);
       return;
@@ -238,7 +292,7 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
     const novo = criarRascunhoVisita();
     setBase(novo);
     setDados(novo);
-    setReferenciaCliente(null);
+    ultimoEndereco.current = {};
     setItem('Atendimento');
     setConfirmado(false);
     mutation.reset();
@@ -300,11 +354,37 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
                       erro={erro} required onChange={event => atualizarCampo('nome_cliente', event.target.value)} />
                     <CampoVisita campo="cnpj" label="CNPJ" value={dados.cnpj}
                       onChange={event => atualizarCampo('cnpj', formatarCampoCnpj(event))} />
+                    <CampoVisita campo="cep" label="CEP" value={dados.cep} erro={erro} onChange={event => {
+                      const digitos = event.target.value.replace(/\D/g, '').slice(0, 8);
+                      const cep = digitos.length > 5 ? `${digitos.slice(0, 5)}-${digitos.slice(5)}` : digitos;
+                      if (erro?.campo === 'cep') setErro(null);
+                      setDados(anterior => {
+                        const proximo = { ...anterior, cep };
+                        if (cep !== anterior.cep) {
+                          for (const campo of ['logradouro', 'bairro', 'cidade'] as const) {
+                            if (ultimoEndereco.current[campo] && anterior[campo] === ultimoEndereco.current[campo]) proximo[campo] = '';
+                          }
+                          ultimoEndereco.current = {};
+                        }
+                        return proximo;
+                      });
+                    }} />
+                    <CampoVisita campo="logradouro" label="Logradouro" value={dados.logradouro}
+                      onChange={event => atualizarCampo('logradouro', event.target.value)} />
+                    <CampoVisita campo="numero" label="Número" value={dados.numero}
+                      onChange={event => atualizarCampo('numero', event.target.value)} />
+                    <CampoVisita campo="complemento" label="Complemento" value={dados.complemento}
+                      onChange={event => atualizarCampo('complemento', event.target.value)} />
+                    <CampoVisita campo="bairro" label="Bairro" value={dados.bairro}
+                      onChange={event => atualizarCampo('bairro', event.target.value)} />
                     <div className="visita-wizard__campo" data-campo="cidade">
                       <Label htmlFor="cidade">Cidade{dados.cidade && <Check className="visita-wizard__preenchido" size={14} aria-hidden="true" />}</Label>
                       <CidadeVisitaCampo value={dados.cidade} onValueChange={cidade => atualizarCampo('cidade', cidade)} />
-                      {bairro && <small className="visita-wizard__bairro">Bairro no catálogo · {bairro}</small>}
                     </div>
+                    {estadoCep !== 'ocioso' && <p className="visita-wizard__cep-status" role="status">
+                      {estadoCep === 'buscando' ? 'Consultando CEP…' : estadoCep === 'nao-encontrado'
+                        ? 'CEP não encontrado. Confira o número ou preencha o endereço.' : 'Não foi possível consultar o CEP. Preencha o endereço.'}
+                    </p>}
                     {camposComplementares.map(([campo, label]) => (
                       <CampoVisita key={campo} campo={campo} label={label} value={dados[campo]}
                         onChange={event => atualizarCampo(campo, event.target.value)} />
@@ -349,7 +429,7 @@ export function VisitaWizard({ filial, usuario, visitador, oficina, onRascunho, 
                   <Button type="button" variant="ghost" disabled={mutation.isPending}
                     onClick={() => mudarEtapa(etapa === 3 ? 2 : 1)}><ArrowLeft aria-hidden="true" />Voltar</Button>
                 )}
-                <Button type="submit" className="visita-wizard__continuar" disabled={mutation.isPending}
+                <Button type="submit" className="visita-wizard__continuar" disabled={mutation.isPending || estadoCep === 'buscando'}
                   aria-busy={mutation.isPending || undefined}>
                   {mutation.isPending ? <><LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />Registrando…</>
                     : etapa === 3 ? <>Registrar visita <ClipboardCheck aria-hidden="true" /></>

@@ -14,6 +14,7 @@ CHEVROLET = {"cod_empresa_bi": "10041", "filial_id": "chevrolet"}
 BODY = {
     **CHEVROLET, "nome_cliente": "Oficina de homologação", "data_visita": "2026-11-24",
     "cnpj": "", "cidade": "Uberlândia", "segmento": "", "diesel": "",
+    "cep": "", "logradouro": "", "numero": "", "complemento": "", "bairro": "",
     "responsaveis_compras": "", "funcao": "",
     "avaliacoes": {k: ["Observação", "Ação", "Responsável"] for k in ("Atendimento", "Entrega", "Preço", "Prazo")},
 }
@@ -327,6 +328,48 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.post(PATH, json={**BODY, "cod_empresa_bi": "1004", "filial_id": "transmissao"}).status_code, 403)
         invalid = {**BODY, "avaliacoes": {**BODY["avaliacoes"], "Prazo": ["incompleto"]}}
         self.assertEqual(self.client.post(PATH, json=invalid).status_code, 422)
+
+    def test_address_is_saved_and_returned_for_visitor_and_manager(self):
+        import json
+        from app import COLUNAS, Identity
+
+        payload = {**BODY, "cep": "01001-000", "logradouro": "Praça da Sé",
+                   "numero": "10", "complemento": "Sala 2", "bairro": "Sé", "cidade": "São Paulo - SP"}
+        row_data = {**payload, "data_visita": date(2026, 11, 24),
+                    "avaliacoes": json.dumps(payload["avaliacoes"], ensure_ascii=False)}
+        row = (123, self.user.name, *(row_data[column] for column in COLUNAS))
+        with patch("app.connect") as connect:
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchone.return_value = (123,)
+            response = self.client.post(PATH, json=payload)
+            self.assertEqual(response.status_code, 201, response.text)
+            inserted = cursor.execute.call_args.args[1]
+            self.assertEqual(inserted[2 + COLUNAS.index("bairro")], "Sé")
+            cursor.fetchone.return_value = (1,)
+            cursor.fetchall.return_value = [row]
+            visitor = self.client.get(PATH, params={"escopo": "meus"})
+            self.assertEqual(visitor.status_code, 200, visitor.text)
+            self.assertEqual(visitor.json()["relatorios"][0]["logradouro"], "Praça da Sé")
+            self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
+            manager = self.client.get(PATH, params={**CHEVROLET, "escopo": "gerencia"})
+            self.assertEqual(manager.status_code, 200, manager.text)
+            self.assertEqual(manager.json()["relatorios"][0]["cep"], "01001-000")
+
+    def test_previous_reports_return_empty_address_fields(self):
+        import json
+        from app import COLUNAS
+
+        row_data = {**BODY, "data_visita": date(2026, 11, 24),
+                    "avaliacoes": json.dumps(BODY["avaliacoes"])}
+        for field in ("cep", "logradouro", "numero", "complemento", "bairro"):
+            row_data[field] = None
+        with patch("app.connect") as connect:
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchone.return_value = (1,)
+            cursor.fetchall.return_value = [(123, self.user.name, *(row_data[column] for column in COLUNAS))]
+            response = self.client.get(PATH, params={"escopo": "meus"})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["relatorios"][0]["bairro"], "")
 
     @unittest.skipUnless(os.getenv("VISITAS_SQL_DATABASE") == "PelegriniVisitasHomolog", "SQL isolado requerido")
     def test_commit_history_pagination_and_manager_scope(self):

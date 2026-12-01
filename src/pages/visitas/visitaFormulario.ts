@@ -9,7 +9,13 @@ export type ItemVisita = typeof itensVisita[number];
 export type EtapaVisita = 1 | 2 | 3;
 export type EstadoRascunho = 'limpo' | 'editado' | 'enviando';
 export type FilialVisita = SessaoVisitas['filiais'][number];
-export type RascunhoVisita = Omit<Visita, keyof FilialVisita>;
+export type RascunhoVisita = Omit<Visita, keyof FilialVisita | 'cep' | 'logradouro' | 'numero' | 'complemento' | 'bairro'> & {
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+};
 
 const fuso = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
@@ -36,6 +42,11 @@ export function criarRascunhoVisita(oficina?: DadosOficina | null): RascunhoVisi
     nome_cliente: oficina?.nome_cliente ?? '',
     cnpj: formatCnpjDisplay(oficina?.cnpj),
     cidade: oficina?.cidade ?? '',
+    cep: '',
+    logradouro: '',
+    numero: '',
+    complemento: '',
+    bairro: oficina?.bairro ?? '',
     data_visita: dataDaVisitaHoje(),
     segmento: '',
     diesel: '',
@@ -50,6 +61,11 @@ export function normalizarRascunho(dados: RascunhoVisita): RascunhoVisita {
     nome_cliente: dados.nome_cliente.trim(),
     cnpj: formatCnpjDisplay(dados.cnpj),
     cidade: dados.cidade.trim(),
+    cep: dados.cep.trim(),
+    logradouro: dados.logradouro.trim(),
+    numero: dados.numero.trim(),
+    complemento: dados.complemento.trim(),
+    bairro: dados.bairro.trim(),
     data_visita: dados.data_visita,
     segmento: dados.segmento.trim(),
     diesel: dados.diesel.trim(),

@@ -289,6 +289,15 @@ function Historico({ usuario, filial, carregar = listarVisitas, acoes }: {
                       <dd className="break-words">{(key === 'cnpj' ? formatCnpjDisplay(relatorio.cnpj) : relatorio[key]) || '—'}</dd>
                     </div>
                   ))}
+                  {([
+                    ['cep', 'CEP'], ['logradouro', 'Logradouro'], ['numero', 'Número'],
+                    ['complemento', 'Complemento'], ['bairro', 'Bairro'],
+                  ] as const).map(([campo, label]) => relatorio[campo] && (
+                    <div key={campo} className="min-w-0">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="break-words">{relatorio[campo]}</dd>
+                    </div>
+                  ))}
                 </dl>
                 <div className="grid gap-3 md:grid-cols-2">
                   {itens.map((item) => {

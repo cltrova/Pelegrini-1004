@@ -179,6 +179,8 @@
   gap: .8rem .72rem;
 }
 .visita-wizard__cliente [data-campo="nome_cliente"] { grid-column: span 2; }
+.visita-wizard__cliente [data-campo="logradouro"] { grid-column: span 2; }
+.visita-wizard__cep-status { grid-column: 1 / -1; color: var(--visita-texto-secundario); font-size: .75rem; }
 
 .visita-wizard__campo {
   display: flex;

@@ -5,6 +5,11 @@ export type Visita = {
   data_visita: string;
   cnpj: string;
   cidade: string;
+  cep?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
   segmento: string;
   diesel: string;
   responsaveis_compras: string;

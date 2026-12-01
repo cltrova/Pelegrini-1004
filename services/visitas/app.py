@@ -33,6 +33,11 @@ class Visita(BaseModel):
     data_visita: date
     cnpj: str = Field(max_length=24)
     cidade: Texto
+    cep: Annotated[str, StringConstraints(max_length=9)] = ""
+    logradouro: Texto = ""
+    numero: Texto = ""
+    complemento: Texto = ""
+    bairro: Texto = ""
     segmento: Texto
     diesel: Texto
     responsaveis_compras: Texto
@@ -109,6 +114,7 @@ def filtro_gerencia(user: Identity, company: Empresa | None, branch: Filial | No
 
 COLUNAS = (
     "cod_empresa_bi", "filial_id", "nome_cliente", "data_visita", "cnpj", "cidade",
+    "cep", "logradouro", "numero", "complemento", "bairro",
     "segmento", "diesel", "responsaveis_compras", "funcao", "avaliacoes",
 )
 
@@ -125,7 +131,8 @@ def criar(relatorio: Visita, user: CurrentUser):
             cursor = db.cursor()
             cursor.execute(
                 "INSERT INTO dbo.RelatoriosVisitas (visitador_id, visitador_nome, "
-                + ", ".join(COLUNAS) + ") OUTPUT INSERTED.id VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                + ", ".join(COLUNAS) + ") OUTPUT INSERTED.id VALUES ("
+                + ", ".join(["%s"] * (2 + len(COLUNAS))) + ")",
                 (user.id, user.name, *(dados[key] for key in COLUNAS)),
             )
             id_, = cursor.fetchone()
@@ -189,6 +196,8 @@ def listar(
     reports = []
     for row in rows:
         report = dict(zip(columns, row))
+        for campo in ("cep", "logradouro", "numero", "complemento", "bairro"):
+            report[campo] = report[campo] or ""
         report.update(id=str(report["id"]), data_visita=report["data_visita"].isoformat(),
                       avaliacoes=json.loads(report["avaliacoes"]))
         reports.append(report)

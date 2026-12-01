@@ -25,3 +25,15 @@ BEGIN
     CREATE INDEX IX_RelatoriosVisitas_Autor ON dbo.RelatoriosVisitas (visitador_id, data_visita DESC, id DESC);
     CREATE INDEX IX_RelatoriosVisitas_Filial ON dbo.RelatoriosVisitas (filial_id, data_visita DESC, id DESC);
 END;
+
+-- Colunas opcionais mantêm os relatórios anteriores disponíveis.
+IF COL_LENGTH('dbo.RelatoriosVisitas', 'cep') IS NULL
+    ALTER TABLE dbo.RelatoriosVisitas ADD cep nvarchar(9) NULL;
+IF COL_LENGTH('dbo.RelatoriosVisitas', 'logradouro') IS NULL
+    ALTER TABLE dbo.RelatoriosVisitas ADD logradouro nvarchar(200) NULL;
+IF COL_LENGTH('dbo.RelatoriosVisitas', 'numero') IS NULL
+    ALTER TABLE dbo.RelatoriosVisitas ADD numero nvarchar(200) NULL;
+IF COL_LENGTH('dbo.RelatoriosVisitas', 'complemento') IS NULL
+    ALTER TABLE dbo.RelatoriosVisitas ADD complemento nvarchar(200) NULL;
+IF COL_LENGTH('dbo.RelatoriosVisitas', 'bairro') IS NULL
+    ALTER TABLE dbo.RelatoriosVisitas ADD bairro nvarchar(200) NULL;
