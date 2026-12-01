@@ -278,3 +278,13 @@ Em produção, o gerente da Chevrolet aplicou o filtro `cod_empresa_bi=10041&cod
 | Abrir Atividades por dia e responsável com a consulta já carregada | 9,744 s | 5 s |
 
 O navegador registrou 41,890 s do envio HTTP ao primeiro byte e mais 8,796 s de transferência. O corpo tinha 128.157 bytes comprimidos e 4.124.618 bytes descomprimidos. A resposta desse recorte não informou a hora de leitura na origem nem o tempo exclusivo de SQL. Esta medição corresponde à aplicação do filtro no portal já aberto.
+
+### 01/12/2026 — Cotações Abertas
+
+O portal passou a consultar a projeção do primeiro resultado da procedure de cotações diretamente no RSYS, por uma rota autenticada no gateway. O caminho rápido aceita até 32 datas consecutivas. Intervalos maiores mantêm a integração anterior. A consulta de janeiro a dezembro de 2026 excedeu o limite da rota nova durante o ensaio isolado.
+
+A comparação com a procedure na mesma transação, de 01 a 15/11, conferiu as multiplicidades e os campos principais, incluindo a margem. Na Transmissão, as 294 linhas coincidiram e a leitura caiu de 2,424 s para 0,351 s. Na Chevrolet, as 2.791 linhas coincidiram e o tempo caiu de 4,982 s para 1,112 s.
+
+No portal 2.10.12, com cache HTTP e service worker desativados, a Chevrolet abriu o formulário em 0,748, 0,754 e 0,746 s. Depois de selecionar 01 a 30/11 e ativar o botão Aplicar pelo DOM, a tabela ficou visível em 4,655, 3,526 e 4,805 s. As três respostas foram HTTP 200 e transferiram cerca de 227 KB cada. A segunda página mostrou as linhas 51–100 de 5.772. O relógio iniciou no clique para o tempo da consulta e na navegação para o tempo do formulário.
+
+Na versão 2.10.13, o navegador voltou à tela de entrada ao consultar com uma sessão que o servidor já havia encerrado. A rota pública também retornou 401 sem sessão. A verificação de novembro na Transmissão pelo navegador ficou pendente de uma nova sessão. O teste de um mês não comprova a meta de cinco segundos para todo o histórico.
