@@ -21,21 +21,21 @@
 .visitador-painel-tab {
   align-items: center;
   justify-content: center;
-  padding: .65rem;
+  padding: .75rem;
 }
 .visitador-painel {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   flex-direction: column;
-  width: min(100%, 68rem);
-  max-height: 52rem;
+  width: min(100%, 56rem);
+  max-height: min(66dvh, 42rem);
   min-height: 0;
   overflow: hidden;
   border: 1px solid rgb(138 174 212 / .25);
   border-top-color: rgb(229 188 102 / .5);
   border-radius: 1rem;
-  background: rgb(11 24 41 / .80);
-  backdrop-filter: blur(14px);
+  background: rgb(11 24 41 / .86);
+  backdrop-filter: blur(10px);
   box-shadow: 0 18px 52px rgb(3 14 28 / .18);
   animation: visitas-painel-entrada 500ms ease both;
 }
@@ -44,13 +44,21 @@
   border-top-color: rgb(163 102 9 / .5);
   background: rgb(249 252 255 / .86);
 }
-.visitador-painel:has([data-vazio="true"]) { flex: 0 1 auto; }
-.visitador-painel:has([data-quantidade="1"]) { max-height: 21rem; }
-.visitador-painel:has([data-quantidade="2"]) { max-height: 26rem; }
-.visitador-painel:has([data-quantidade="3"]) { max-height: 31rem; }
-.visitador-painel:has([data-quantidade="4"]) { max-height: 36rem; }
-.visitador-painel:has([data-quantidade="5"]) { max-height: 41rem; }
-.visitador-painel:has(details[open]) { max-height: 52rem; }
+.visitador-painel:has([role="status"]):not(:has([data-quantidade], [data-vazio])) {
+  min-height: min(11rem, 36dvh);
+}
+@media (min-width: 768px) {
+  .visitador-painel-tab {
+    justify-content: flex-start;
+    padding-top: clamp(1rem, 11dvh, 7rem);
+  }
+}
+@media (max-width: 767px) and (orientation: portrait) {
+  .visitador-painel-tab {
+    justify-content: flex-start;
+    padding-top: clamp(.8rem, 9dvh, 5rem);
+  }
+}
 .visitador-painel thead.bg-card,
 .visitador-painel details.pelegrini-panel { background-color: rgb(10 23 40 / .78); }
 .light .visitador-painel thead.bg-card,

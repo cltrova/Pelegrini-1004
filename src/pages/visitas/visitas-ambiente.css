@@ -1,173 +1,91 @@
-[data-visitas-chevrolet="true"] {
-  position: relative;
-  isolation: isolate;
-}
+[data-visitas-chevrolet="true"] { position: relative; isolation: isolate; }
 html:has([data-visitas-chevrolet="true"])::view-transition { pointer-events: none; }
 html:has([data-visitas-chevrolet="true"])::view-transition-group(root) { animation-duration: 500ms; }
-
 .visitas-ambiente {
+  --cena-ceu: #0c192b;
+  --cena-luz: #1b3a53;
+  --cena-piso: #152d45;
+  --cena-frente: #294862;
+  --cena-lado: #1c364f;
+  --cena-topo: #3a5976;
+  --cena-borda: #5a7a96;
+  --cena-vidro: #365b77;
+  --cena-carro: #367ba8;
+  --cena-carro-claro: #76a0b9;
+  --cena-detalhe: #a4c2d8;
+  --cena-sinal: #6bd2ed;
+  --cena-rua: #293f55;
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: -1;
 }
-
+.light .visitas-ambiente {
+  --cena-ceu: #dce9f3;
+  --cena-luz: #b9d3e7;
+  --cena-piso: #a2bed5;
+  --cena-frente: #8faec6;
+  --cena-lado: #6b8fae;
+  --cena-topo: #b4cedf;
+  --cena-borda: #6285a0;
+  --cena-vidro: #c7deec;
+  --cena-carro: #337eae;
+  --cena-carro-claro: #94b9d0;
+  --cena-detalhe: #e8f4fb;
+  --cena-sinal: #187bb2;
+  --cena-rua: #829cac;
+}
 .visitas-ambiente__cena {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  background: radial-gradient(ellipse at 60% 60%, var(--cena-luz), transparent 65%),
+    linear-gradient(180deg, var(--cena-ceu) 59%, var(--cena-piso));
   opacity: 0;
   transition: opacity 500ms ease;
 }
 .visitas-ambiente__cena[data-ativo="true"] { opacity: 1; }
-.visitas-ambiente__cena[data-ativo="false"] * { animation-play-state: paused; }
-.visitas-ambiente__imagem {
-  position: absolute;
-  inset: -2%;
-  background-position: center;
-  background-size: cover;
-  animation: visitas-cenario-respirar 24s ease-in-out infinite alternate;
+.visitas-ambiente__cena[data-ativo="false"] * { animation-play-state: paused !important; }
+.visitas-ambiente__desenho { display: block; width: 100%; height: 100%; }
+.ambiente-elevacao { animation: ambiente-elevador 6.8s ease-in-out -1.3s infinite alternate; }
+.ambiente-elevacao--direita { animation-delay: -4.7s; }
+.ambiente-braco { transform-box: fill-box; transform-origin: 15% 15%; animation: ambiente-braco 2.7s ease-in-out infinite alternate; }
+.ambiente-led, .ambiente-ponto, .ambiente-diagnostico { animation: ambiente-pulsar 3s ease-in-out infinite alternate; }
+.ambiente-ponto--dois { animation-delay: -1.4s; }
+.ambiente-reflexo { animation: ambiente-reflexo 6s ease-in-out infinite alternate; }
+.ambiente-rota { animation: ambiente-rota 1.8s linear infinite; }
+.ambiente-rede { transform: translate(1200px, 184px); }
+.ambiente-veiculo {
+  offset-path: path("M -65 786 C 274 786 475 830 800 830 S 1310 786 1665 786");
+  offset-distance: 16%;
+  offset-rotate: auto;
+  animation: ambiente-veiculo 14s linear -1.8s infinite;
 }
-.visitas-ambiente__cena::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgb(4 13 26 / .28), rgb(5 14 28 / .66) 34%, rgb(5 14 28 / .66) 66%, rgb(4 13 26 / .28)),
-    linear-gradient(0deg, rgb(5 14 26 / .38), transparent 45%, rgb(5 14 26 / .3));
-}
-.light .visitas-ambiente__cena::after {
-  background: linear-gradient(90deg, rgb(211 230 244 / .44), rgb(235 244 251 / .82) 34%, rgb(235 244 251 / .82) 66%, rgb(211 230 244 / .44)),
-    linear-gradient(0deg, rgb(195 216 233 / .38), transparent 55%, rgb(232 242 249 / .45));
-}
-.visitas-ambiente__marca {
-  position: absolute;
-  z-index: 2;
-  left: clamp(.65rem, 1vw, 1rem);
-  bottom: clamp(1rem, 4vh, 3rem);
-  width: clamp(5rem, 8vw, 8rem);
-  height: auto;
-  padding: .6rem .8rem;
-  border: 1px solid rgb(170 202 228 / .3);
-  border-radius: .5rem;
-  background: rgb(7 24 43 / .82);
-  opacity: .84;
-}
-.visitas-ambiente__luz {
-  position: absolute;
-  z-index: 1;
-  width: 28vw;
-  height: 60vh;
-  top: 5%;
-  opacity: .16;
-  background: linear-gradient(110deg, transparent 35%, rgb(136 210 255 / .4) 49%, transparent 60%);
-  animation: visitas-luz 13s ease-in-out infinite alternate;
-}
-.visitas-ambiente__luz--oficina { left: 0; }
-.visitas-ambiente__luz--dados { right: 0; animation-delay: -5s; }
-.visitas-ambiente__detalhe {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 3rem;
-  height: 3rem;
-  border: 1px solid rgb(125 200 243 / .4);
-  border-radius: .75rem;
-  background: rgb(14 43 69 / .42);
-  color: #9cddff;
-  opacity: .52;
-  animation: visitas-flutuar 7s ease-in-out infinite alternate;
-}
-.visitas-ambiente__detalhe svg { width: 1.3rem; height: 1.3rem; }
-.visitas-ambiente__detalhe--ferramenta { left: 5%; top: 27%; }
-.visitas-ambiente__detalhe--grafico { right: 7%; top: 29%; }
-.visitas-ambiente__detalhe--documento { right: 13%; bottom: 24%; animation-delay: -3s; }
-.visitas-ambiente__led {
-  position: absolute;
-  z-index: 2;
-  right: 5%;
-  top: 21%;
-  width: 8rem;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, #6bd5ff, transparent);
-  opacity: .55;
-  animation: visitas-led 4s ease-in-out infinite;
-}
-.visitas-ambiente__elevador {
-  position: absolute;
-  z-index: 2;
-  top: 32%;
-  width: 1px;
-  height: 22%;
-  background: linear-gradient(transparent, rgb(129 203 248 / .4), transparent);
-}
-.visitas-ambiente__elevador::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  top: 18%;
-  width: 7px;
-  height: 1.2rem;
-  border-radius: 1rem;
-  background: rgb(132 216 255 / .6);
-  filter: blur(2px);
-  animation: visitas-elevador 12s ease-in-out infinite alternate;
-}
-.visitas-ambiente__elevador--esquerda { left: 5%; }
-.visitas-ambiente__elevador--direita { right: 5%; }
-.visitas-ambiente__elevador--direita::after { animation-delay: -6s; }
-.visitas-ambiente__rota {
-  position: absolute;
-  z-index: 2;
-  right: 4%;
-  bottom: 10%;
-  width: 23%;
-  height: 4rem;
-  opacity: .65;
-}
-.visitas-ambiente__trajeto {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  border-top: 1px dashed rgb(101 211 242 / .8);
-}
-.visitas-ambiente__ponto { position: absolute; top: calc(50% - .85rem); color: #80d6ff; animation: visitas-led 4s ease-in-out infinite; }
-.visitas-ambiente__ponto svg { width: 1.1rem; height: 1.1rem; }
-.visitas-ambiente__ponto--inicio { left: 0; }
-.visitas-ambiente__ponto--fim { right: 0; animation-delay: -2s; }
-.visitas-ambiente__veiculo {
-  position: absolute;
-  top: calc(50% - 1.1rem);
-  left: 0;
-  color: #f1d38c;
-  animation: visitas-veiculo 16s linear infinite;
-}
-.visitas-ambiente__veiculo svg { width: 1.25rem; height: 1.25rem; }
-
+.ambiente-grafico { animation: ambiente-pulsar 4s ease-in-out infinite alternate; }
 .visitas-ambiente[data-pausado="true"] * { animation-play-state: paused !important; }
-.visitas-ambiente[data-pausado="true"] *::after,
-.visitas-ambiente__cena[data-ativo="false"] *::after { animation-play-state: paused !important; }
-@keyframes visitas-cenario-respirar { from { transform: scale(1.01) translate3d(0, 0, 0); } to { transform: scale(1.04) translate3d(-.5%, 0, 0); } }
-@keyframes visitas-luz { from { transform: translate3d(-18%, 0, 0); opacity: .08; } to { transform: translate3d(18%, 0, 0); opacity: .2; } }
-@keyframes visitas-flutuar { from { transform: translate3d(0, -4px, 0); } to { transform: translate3d(0, 4px, 0); } }
-@keyframes visitas-led { 0%, 100% { opacity: .3; } 50% { opacity: .8; } }
-@keyframes visitas-elevador { from { transform: translateY(0); } to { transform: translateY(3rem); } }
-@keyframes visitas-veiculo { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(calc(23vw - 3rem), 0, 0); } }
-@media (max-width: 767px) {
-  .visitas-ambiente__oficinas .visitas-ambiente__imagem { background-position: 8% center; }
-  .visitas-ambiente__relatorios .visitas-ambiente__imagem { background-position: 88% center; }
-  .light .visitas-ambiente__cena::after {
-    background: linear-gradient(90deg, rgb(215 232 245 / .57), rgb(235 244 251 / .73) 50%, rgb(215 232 245 / .57));
+@keyframes ambiente-elevador {
+  0%, 10% { transform: translateY(0); }
+  90%, 100% { transform: translateY(-105px); }
+}
+@keyframes ambiente-braco { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
+@keyframes ambiente-pulsar { from { opacity: .4; } to { opacity: 1; } }
+@keyframes ambiente-reflexo { from { opacity: .12; } to { opacity: .6; } }
+@keyframes ambiente-rota { to { stroke-dashoffset: -44; } }
+@keyframes ambiente-veiculo { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@media (max-width: 767px) and (orientation: portrait) {
+  .visitas-ambiente__desenho { width: max(100%, 177.778dvh); max-width: none; }
+  .ambiente-rede { transform: translate(52px, 217px) scale(.94); }
+}
+@media (max-width: 540px) and (orientation: portrait) {
+  .ambiente-veiculo {
+    offset-path: path("M -65 786 C 162.1 786 327.3 805.8 509.2 818.7");
+    offset-distance: 42%;
+    animation-duration: 7s;
   }
-  .visitas-ambiente__marca { width: 6.25rem; left: .8rem; bottom: .8rem; }
-  .visitas-ambiente__detalhe { opacity: .32; }
-  .visitas-ambiente__rota { width: 42%; right: 3%; }
-  .visitas-ambiente__veiculo { animation-name: visitas-veiculo-celular; }
-  @keyframes visitas-veiculo-celular { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(calc(42vw - 2rem), 0, 0); } }
 }
 @media (prefers-reduced-motion: reduce) {
   .visitas-ambiente__cena { transition: none; }
-  .visitas-ambiente *, .visitas-ambiente *::after { animation: none !important; }
+  .visitas-ambiente * { animation: none !important; }
+  html:has([data-visitas-chevrolet="true"])::view-transition-group(root) { animation-duration: 0s; }
 }
