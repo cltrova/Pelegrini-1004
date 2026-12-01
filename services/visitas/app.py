@@ -1,6 +1,7 @@
 """API de relatórios de visitas com contas internas no SQL Server."""
 import json
 import logging
+import sqlite3
 from contextlib import closing
 from datetime import date
 from typing import Annotated, Literal
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from auth import Empresa, Filial, Identity, chave_filial, identity, router
 from database import DatabaseError, connect
+from exclusoes import filtrar_excluidos, registrar_exclusao
 from oficinas import FiltroSituacao, PaginaOficinas, carregar_catalogo, catalogo_cobre, pagina_oficinas
 from geografia_api import router as geografia_router
 from visitadores import router as visitadores_router
@@ -178,10 +180,11 @@ def listar(
         if day:
             conditions.append(f"data_visita {op} %s")
             params.append(day)
-    where = " WHERE " + " AND ".join(conditions)
     try:
         with closing(connect()) as db:
             cur = db.cursor()
+            filtrar_excluidos(cur, conditions)
+            where = " WHERE " + " AND ".join(conditions)
             cur.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             cur.execute("SELECT COUNT_BIG(*) FROM dbo.RelatoriosVisitas" + where, tuple(params))
             total, = cur.fetchone()
@@ -195,8 +198,8 @@ def listar(
                 )
                 rows = cur.fetchall()
             db.commit()
-    except DatabaseError:
-        logging.getLogger(__name__).error("Falha ao consultar relatórios de visitas no SQL Server.")
+    except (DatabaseError, sqlite3.Error):
+        logging.getLogger(__name__).error("Falha ao consultar relatórios de visitas.")
         raise HTTPException(503, "Não foi possível consultar os relatórios.") from None
     reports = []
     for row in rows:
@@ -217,17 +220,14 @@ def excluir(relatorio_id: Annotated[int, Path(ge=1, le=9223372036854775807)], us
     try:
         with closing(connect()) as db:
             cursor = db.cursor()
-            cursor.execute(
-                "DELETE FROM dbo.RelatoriosVisitas OUTPUT DELETED.id WHERE id = %s AND visitador_id = %s",
-                (relatorio_id, user.id),
-            )
-            removido = cursor.fetchone()
-            db.commit()
-    except DatabaseError:
-        logging.getLogger(__name__).error("Falha ao excluir relatório de visita no SQL Server.")
+            cursor.execute("SELECT id FROM dbo.RelatoriosVisitas WHERE id = %s AND visitador_id = %s",
+                           (relatorio_id, user.id))
+            if not cursor.fetchone():
+                raise HTTPException(404, "Relatório não encontrado.")
+        registrar_exclusao(relatorio_id, user.id)
+    except (DatabaseError, sqlite3.Error):
+        logging.getLogger(__name__).error("Falha ao registrar exclusão de relatório de visita.")
         raise HTTPException(503, "Não foi possível excluir o relatório.") from None
-    if not removido:
-        raise HTTPException(404, "Relatório não encontrado.")
     return Response(status_code=204)
 
 
@@ -256,10 +256,11 @@ def listar_oficinas(
     try:
         with closing(connect()) as db:
             cur = db.cursor()
+            filtrar_excluidos(cur, conditions)
             cur.execute("SELECT id, cnpj, nome_cliente, cidade, data_visita FROM dbo.RelatoriosVisitas WHERE "
                         + " AND ".join(conditions), tuple(params))
             rows = cur.fetchall()
-    except DatabaseError:
+    except (DatabaseError, sqlite3.Error):
         logging.getLogger(__name__).error("Falha ao cruzar oficinas com o histórico de visitas.")
         raise HTTPException(503, "Não foi possível consultar o histórico das oficinas.") from None
 

@@ -3,6 +3,7 @@ import os
 import unittest
 from contextlib import closing
 from datetime import date
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -32,6 +33,18 @@ CATALOGO_OFICINAS = {
         {"cnpj": "01012345000128", "nome_fantasia": "Oficina Sol", "razao_social": "Pôr do Sol Veículos", "bairro": "Tabajaras"},
     ],
 }
+
+
+def setUpModule():
+    from pathlib import Path
+    from exclusoes import inicializar
+
+    pasta = TemporaryDirectory()
+    unittest.addModuleCleanup(pasta.cleanup)
+    env = patch.dict(os.environ, {"VISITAS_EXCLUSOES_DB": str(Path(pasta.name) / "exclusoes.sqlite3")})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    inicializar()
 
 
 class PortalManagerTest(unittest.TestCase):
@@ -376,6 +389,57 @@ class ApiTest(unittest.TestCase):
             manager = self.client.get(PATH, params={**CHEVROLET, "escopo": "gerencia"})
             self.assertEqual(manager.status_code, 200, manager.text)
             self.assertEqual(manager.json(), visitor.json())
+
+    def test_exclusao_logica_e_restrita_ao_autor_e_filtra_as_consultas(self):
+        from contextlib import closing
+        from exclusoes import conectar
+
+        with patch("app.connect") as connect:
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchone.return_value = None
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 404)
+            self.assertEqual(cursor.execute.call_args.args[1], (123, self.user.id))
+            with closing(conectar()) as store:
+                self.assertEqual(store.execute("SELECT COUNT(*) FROM exclusoes").fetchone(), (0,))
+
+            cursor.fetchone.return_value = (123,)
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
+            with closing(conectar()) as store:
+                self.assertEqual(store.execute("SELECT relatorio_id, visitador_id FROM exclusoes").fetchall(),
+                                 [(123, self.user.id)])
+                store.execute("DELETE FROM exclusoes WHERE relatorio_id=123")
+                store.commit()
+
+    def test_consultas_excluem_marcados_antes_da_paginacao(self):
+        from contextlib import closing
+        from exclusoes import conectar, registrar_exclusao
+        from app import Identity
+
+        registrar_exclusao(123, self.user.id)
+        try:
+            with patch("app.connect") as connect, patch("app.carregar_catalogo", return_value=CATALOGO_OFICINAS):
+                cursor = connect.return_value.cursor.return_value
+                cursor.fetchone.return_value = (1,)
+                cursor.fetchall.return_value = []
+                for scope in ("meus", "gerencia"):
+                    if scope == "gerencia":
+                        self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
+                        self.assertEqual(self.client.delete(PATH + "/123").status_code, 403)
+                    response = self.client.get(PATH, params={**CHEVROLET, "escopo": scope})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    sql, _ = cursor.execute.call_args.args
+                    self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", sql)
+                    self.assertIn("OFFSET", sql)
+                    count_query = next(call.args[0] for call in reversed(cursor.execute.call_args_list)
+                                       if call.args[0].startswith("SELECT COUNT_BIG"))
+                    self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", count_query)
+                    self.assertEqual(cursor.executemany.call_args.args[1], [(123,)])
+                self.assertEqual(self.client.get(OFICINAS, params=CHEVROLET).status_code, 200)
+                self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", cursor.execute.call_args.args[0])
+        finally:
+            with closing(conectar()) as store, store:
+                store.execute("DELETE FROM exclusoes WHERE relatorio_id=123")
 
     def test_previous_reports_return_empty_address_fields(self):
         import json
