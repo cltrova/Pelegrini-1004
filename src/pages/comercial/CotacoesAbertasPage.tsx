@@ -114,7 +114,10 @@ export default function CotacoesAbertasPage() {
     selectedQuoteBranchRef.current = null;
   }, [codigoEmpresaBi]);
 
-  const exibirHistorico = historico && codigoEmpresaBi === "1004";
+  const temHistorico = import.meta.env.VITE_COTACOES_HISTORICO === 'true'
+    && (codigoEmpresaBi === '1004' || (codigoEmpresaBi === '10041'
+      && import.meta.env.VITE_COTACOES_HISTORICO_CHEVROLET === 'true'));
+  const exibirHistorico = historico && temHistorico;
   const consulta = useMemo(() => !exibirHistorico && appliedPeriod ? ({
     dataIni: appliedPeriod.dataIni,
     dataFim: appliedPeriod.dataFim,
@@ -209,7 +212,7 @@ export default function CotacoesAbertasPage() {
         title="Cotacoes abertas"
         actions={(
           <>
-            {codigoEmpresaBi === '1004' && import.meta.env.VITE_COTACOES_HISTORICO === 'true' && (
+            {temHistorico && (
               <Button variant="outline" size="sm" onClick={() => setHistorico(!exibirHistorico)}>
                 {exibirHistorico ? 'Consultar por período' : 'Todo o histórico'}
               </Button>
@@ -225,7 +228,7 @@ export default function CotacoesAbertasPage() {
         )}
       />
 
-      {exibirHistorico ? <CotacoesHistorico empresa="1004" onSelect={selectQuote} /> : <>
+      {exibirHistorico ? <CotacoesHistorico key={codigoEmpresaBi} empresa={codigoEmpresaBi!} onSelect={selectQuote} /> : <>
       <section aria-label="Periodo de cotacoes" className="flex flex-wrap items-end gap-2 border-b border-border pb-2">
         <div className="space-y-1">
           <label htmlFor="cotacoes-data-inicial" className="mb-1 block text-xs text-muted-foreground">Data inicial</label>
