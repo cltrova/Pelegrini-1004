@@ -22,6 +22,7 @@ import { VisaoGeralRapida1004 } from '@/components/comercial/VisaoGeralRapida100
 import { ReceitaDetalheDialog } from '@/components/comercial/ReceitaDetalheDialog';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { useComercialTotaisIdeal } from '@/hooks/useComercialTotais';
+import { paramsReceitaPreparada } from '@/hooks/useProdutosPreparados';
 import {
   aplicarEquipeContextualPelegrini1004AoFiltro,
   criarFiltroTotalizadores1004,
@@ -130,6 +131,9 @@ export default function MetasVendedoresPage() {
     const filtrosComEquipe1004 = aplicarFiltroPadraoPelegrini(appliedFilters);
     return preservarPeriodoExplicito(filtrosComEquipe1004, isPelegriniPage);
   }, [aplicarFiltroPadraoPelegrini, appliedFilters, isPelegriniPage]);
+  const consultaReceitaPreparada = import.meta.env.VITE_DASHBOARD_RECEITA_PREPARADA === 'true' && isPelegriniPage
+    ? paramsReceitaPreparada(isEmpresa10041Page ? '10041' : '1004', filtrosAplicadosParaDados)
+    : undefined;
 
   const filtrosTotalizadores1004 = useMemo(() => {
     if (!isPelegriniPage) return filtrosAplicadosParaDados;
@@ -793,9 +797,11 @@ export default function MetasVendedoresPage() {
 
       {isPelegriniPage && (
         <ReceitaDetalheDialog
+          key={consultaReceitaPreparada}
           open={receitaDetalheOpen}
           onOpenChange={setReceitaDetalheOpen}
-          produtos={produtos1004 || []}
+          produtos={consultaReceitaPreparada ? [] : produtos1004 || []}
+          consultaPreparada={consultaReceitaPreparada}
           totalEsperado={receita1004Totalizada || 0}
           isLoading={isLoadingProdutos1004}
           error={errorProdutos1004}

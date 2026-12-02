@@ -4,7 +4,7 @@ import { getDefaultFilters } from '@/components/comercial/comercialFiltersLogic'
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import type { ComercialFilters } from '@/types/comercial';
-import type { CategoriaAgg, MarcaAgg, ProdutoSemGiro, ResumoVendaLinha, TopProdutoAgg } from '@/types/comercialProdutos';
+import type { CategoriaAgg, MarcaAgg, ProdutoItem, ProdutoSemGiro, ResumoVendaLinha, TopProdutoAgg } from '@/types/comercialProdutos';
 import { getFiltroVendedoresChevrolet10041 } from '@/utils/vendedores1004';
 
 const rota = '/api/comercial/preparado/produtos';
@@ -89,6 +89,42 @@ function paramsDaConsulta(empresa: string | undefined, filtros: ComercialFilters
   const vendedores = empresa === '10041' ? getFiltroVendedoresChevrolet10041(selecionados, empresa) : selecionados;
   if (vendedores?.length) params.set('vendedores', JSON.stringify(vendedores));
   return params;
+}
+
+export type ReceitaLinha = Partial<ProdutoItem> & Pick<ProdutoItem, 'id' | 'tipo' | 'descricao'>;
+
+type ReceitaPagina = {
+  linhas: ReceitaLinha[];
+  total: number;
+  todos: number;
+  pedidos: number;
+  devolucoes: number;
+  receita: number;
+};
+
+export function paramsReceitaPreparada(empresa: '1004' | '10041', filtros: ComercialFilters | undefined) {
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  const tipoBase = params.get('movimento');
+  if (tipoBase) {
+    params.set('tipo_base', tipoBase);
+    params.delete('movimento');
+  }
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  params.set('painel', 'receita');
+  return params.toString();
+}
+
+export async function carregarReceitaPreparada(consulta: string, signal: AbortSignal,
+  usuarioEsperado?: string) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const usuario = usuarioEsperado ?? session?.user.id;
+  if (!usuario) throw new ConsultaProdutosErro(401);
+  const pagina = await carregar<ReceitaPagina>(`${rota}?${consulta}`, usuario, signal);
+  if (!Number.isSafeInteger(pagina.total) || pagina.total < 0 || !Array.isArray(pagina.linhas)) {
+    throw new ConsultaProdutosErro(503);
+  }
+  return { ...pagina, usuario, receita: Number(pagina.receita),
+    linhas: pagina.linhas.map(linha => ({ ...linha, valor_total: Number(linha.valor_total ?? 0) })) };
 }
 
 function consultaVisao(usuario: string | undefined, consulta: string) {

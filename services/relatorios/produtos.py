@@ -287,7 +287,8 @@ class Produtos:
                 db.rollback()
 
     def consultar_painel(self, inicio, fim, offset, limit, *, versao=None, aba, **filtros):
-        if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
+        limite = 5000 if aba == 'receita' else 100
+        if not 1 <= limit <= limite or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
             raise ValueError('Página ou período inválido')
         if not self._painel:
             raise RelatorioVencido('A preparação do painel ainda está em andamento')

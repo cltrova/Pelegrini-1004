@@ -3,12 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReceitaDetalheDialog } from './ReceitaDetalheDialog';
 
 const xlsxMock = vi.hoisted(() => ({
-  aoaToSheet: vi.fn(() => ({})),
+  aoaToSheet: vi.fn<(_linhas: unknown[][]) => object>(() => ({})),
   encodeCell: vi.fn(({ r, c }: { r: number; c: number }) => `${String.fromCharCode(65 + c)}${r + 1}`),
   bookNew: vi.fn(() => ({})),
   bookAppendSheet: vi.fn(),
   writeFile: vi.fn(),
 }));
+const carregarReceita = vi.hoisted(() => vi.fn());
+
+vi.mock('@/hooks/useProdutosPreparados', () => ({ carregarReceitaPreparada: carregarReceita }));
 
 vi.mock('xlsx', () => ({
   utils: {
@@ -21,6 +24,32 @@ vi.mock('xlsx', () => ({
 }));
 
 describe('ReceitaDetalheDialog', () => {
+  it('pagina na versão da VPS e exporta o recorte inteiro', async () => {
+    xlsxMock.aoaToSheet.mockClear();
+    carregarReceita.mockImplementation(async (consulta: string) => {
+      const params = new URLSearchParams(consulta);
+      const offset = Number(params.get('offset'));
+      const limit = Number(params.get('limit'));
+      const linhas = Array.from({ length: Math.min(limit, 51 - offset) }, (_, index) => ({
+        id: String(offset + index + 1), tipo: 'PEDIDO', descricao: `Item ${offset + index + 1}`, valor_total: 10,
+      }));
+      return { linhas, todos: 51, pedidos: 51, devolucoes: 0, total: 51, receita: 510, versao: 'v1', usuario: 'gestor' };
+    });
+    render(<ReceitaDetalheDialog open onOpenChange={vi.fn()} totalEsperado={0} produtos={[]}
+      consultaPreparada="cod_empresa_bi=10041&painel=receita" />);
+
+    expect(await screen.findByText('Página 1 de 2')).toBeInTheDocument();
+    expect(screen.queryByText('Item 51')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    expect(await screen.findByText('Item 51')).toBeInTheDocument();
+    expect(carregarReceita).toHaveBeenCalledWith(expect.stringContaining('offset=50&limit=50&versao=v1'), expect.any(AbortSignal));
+
+    fireEvent.click(screen.getByRole('button', { name: /exportar excel/i }));
+    await waitFor(() => expect(xlsxMock.aoaToSheet).toHaveBeenCalled());
+    expect(carregarReceita).toHaveBeenCalledWith(expect.stringContaining('limit=5000&versao=v1'), expect.any(AbortSignal), 'gestor');
+    expect(xlsxMock.aoaToSheet.mock.calls[0][0]).toHaveLength(52);
+  });
+
   it('usa o carregamento de conteudo sem texto visivel no corpo do dialogo', () => {
     render(
       <ReceitaDetalheDialog

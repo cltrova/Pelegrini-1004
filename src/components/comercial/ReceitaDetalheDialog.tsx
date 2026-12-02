@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Search, Download, Receipt, ArrowUpDown, ArrowUp, ArrowDown, X } from 'lucide-react';
 import {
@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { cn } from '@/lib/utils';
 import type { ProdutoItem } from '@/types/comercialProdutos';
+import { carregarReceitaPreparada, type ReceitaLinha } from '@/hooks/useProdutosPreparados';
 import {
   getVendedorCasaChevrolet10041FromRecord,
   isServicoForaRelatorioChevrolet10041,
@@ -28,6 +29,7 @@ interface Props {
   isLoading?: boolean;
   error?: unknown;
   isContextoChevrolet10041?: boolean;
+  consultaPreparada?: string;
 }
 
 interface Column {
@@ -37,7 +39,7 @@ interface Column {
   width?: string;
   numeric?: boolean;
   currency?: boolean;
-  get: (p: ProdutoItem) => string | number | undefined;
+  get: (p: ReceitaLinha) => string | number | undefined;
 }
 
 const PAGE_SIZE = 50;
@@ -168,12 +170,47 @@ export function ReceitaDetalheDialog({
   isLoading,
   error,
   isContextoChevrolet10041 = false,
+  consultaPreparada,
 }: Props) {
   const [busca, setBusca] = useState('');
   const [tipoFiltro, setTipoFiltro] = useState<TipoFiltro>('todos');
   const [sortKey, setSortKey] = useState<string>('data_faturamento');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
+  const [versaoPagina, setVersaoPagina] = useState<string>();
+  const [tentativa, setTentativa] = useState(0);
+  const [exportando, setExportando] = useState(false);
+  const [erroExportacao, setErroExportacao] = useState(false);
+  const [resposta, setResposta] = useState<{
+    chave: string;
+    pagina?: Awaited<ReturnType<typeof carregarReceitaPreparada>>;
+    erro?: true;
+  }>();
+  const recorteRemoto = useMemo(() => {
+    if (!consultaPreparada) return '';
+    const params = new URLSearchParams(consultaPreparada);
+    params.set('ordem', sortKey);
+    params.set('direcao', sortDir);
+    if (busca.trim()) params.set('busca', busca.trim());
+    if (tipoFiltro !== 'todos') params.set('movimento', tipoFiltro === 'PEDIDO' ? '2' : '1');
+    return params.toString();
+  }, [consultaPreparada, sortKey, sortDir, busca, tipoFiltro]);
+  const chaveRemota = `${recorteRemoto}&offset=${page * PAGE_SIZE}&limit=${PAGE_SIZE}`
+    + (versaoPagina ? `&versao=${encodeURIComponent(versaoPagina)}` : '');
+  const atual = resposta?.chave === chaveRemota ? resposta : undefined;
+  const paginaRemota = atual?.pagina;
+
+  useEffect(() => {
+    if (!open || !recorteRemoto) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      carregarReceitaPreparada(chaveRemota, controller.signal).then(
+        pagina => { if (!controller.signal.aborted) setResposta({ chave: chaveRemota, pagina }); },
+        () => { if (!controller.signal.aborted) setResposta({ chave: chaveRemota, erro: true }); },
+      );
+    }, busca.trim() ? 220 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [open, recorteRemoto, chaveRemota, busca, tentativa]);
 
   const produtosEscopo = useMemo(() => {
     const aplicarEscopoChevrolet10041 = isContextoChevrolet10041
@@ -196,7 +233,7 @@ export function ReceitaDetalheDialog({
     );
   }, [produtosEscopo, busca]);
 
-  const contagemTipo = useMemo(() => {
+  const contagemLocal = useMemo(() => {
     const pedidos = filtradosPorBusca.filter((p) => p.tipo !== 'DEVOLUCAO').length;
     const devolucoes = filtradosPorBusca.filter((p) => p.tipo === 'DEVOLUCAO').length;
     return { todos: filtradosPorBusca.length, pedidos, devolucoes };
@@ -238,46 +275,85 @@ export function ReceitaDetalheDialog({
   }, [filtrados]);
 
 
-  const totalPages = Math.max(1, Math.ceil(ordenados.length / PAGE_SIZE));
+  const contagemTipo = paginaRemota ?? contagemLocal;
+  const totalRegistros = consultaPreparada ? paginaRemota?.total ?? 0 : ordenados.length;
+  const receitaExibida = consultaPreparada ? paginaRemota?.receita ?? 0 : totais.receita;
+  const carregando = consultaPreparada ? !atual : isLoading;
+  const erro = consultaPreparada ? atual?.erro : error;
+  const totalPages = Math.max(1, Math.ceil(totalRegistros / PAGE_SIZE));
   const pageSafe = Math.min(page, totalPages - 1);
-  const pageItems = ordenados.slice(pageSafe * PAGE_SIZE, (pageSafe + 1) * PAGE_SIZE);
+  const pageItems = consultaPreparada ? paginaRemota?.linhas ?? [] : ordenados.slice(pageSafe * PAGE_SIZE, (pageSafe + 1) * PAGE_SIZE);
+
+  const mudarPagina = (proxima: number) => {
+    setVersaoPagina(paginaRemota?.versao);
+    setPage(proxima);
+  };
+  const reiniciarPagina = () => {
+    setVersaoPagina(undefined);
+    setPage(0);
+  };
 
   const handleSort = (key: string) => {
+    reiniciarPagina();
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortKey(key); setSortDir('desc'); }
   };
 
   const exportExcel = async () => {
-    const XLSX = await import('xlsx');
-    const header = TABLE_COLUMNS.map(c => c.label);
-    const rows = ordenados.map(p => TABLE_COLUMNS.map(c => {
-      const v = c.get(p);
-      if (c.currency || c.numeric) return Number(v ?? 0);
-      if (c.key.startsWith('data_')) return v ? String(v).substring(0, 10) : '';
-      return v ?? '';
-    }));
-    const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    ws['!cols'] = TABLE_COLUMNS.map((column) => ({
-      wch: Math.max(10, Math.round(Number.parseInt(column.width || '120', 10) / 9)),
-    }));
-    ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-    const valorColumnIndex = TABLE_COLUMNS.findIndex((column) => column.key === 'valor_total');
-    if (valorColumnIndex >= 0) {
-      for (let rowIndex = 1; rowIndex <= rows.length; rowIndex += 1) {
-        const cellRef = XLSX.utils.encode_cell({ r: rowIndex, c: valorColumnIndex });
-        if (ws[cellRef]) ws[cellRef].z = 'R$ #,##0.00';
+    setExportando(true);
+    setErroExportacao(false);
+    try {
+      let origemLinhas: ReceitaLinha[] = ordenados;
+      if (consultaPreparada) {
+        if (!paginaRemota) return;
+        origemLinhas = [];
+        for (let offset = 0; offset < paginaRemota.total; offset += 5000) {
+          const params = new URLSearchParams(recorteRemoto);
+          params.set('offset', String(offset));
+          params.set('limit', '5000');
+          params.set('versao', paginaRemota.versao);
+          const lote = await carregarReceitaPreparada(params.toString(), AbortSignal.timeout(20_000), paginaRemota.usuario);
+          if (lote.total !== paginaRemota.total || lote.linhas.length !== Math.min(5000, paginaRemota.total - offset)) {
+            throw new Error('A exportação precisa ser iniciada novamente.');
+          }
+          origemLinhas.push(...lote.linhas);
+        }
       }
+      const XLSX = await import('xlsx');
+      const header = TABLE_COLUMNS.map(c => c.label);
+      const rows = origemLinhas.map(p => TABLE_COLUMNS.map(c => {
+        const v = c.get(p);
+        if (c.currency || c.numeric) return Number(v ?? 0);
+        if (c.key.startsWith('data_')) return v ? String(v).substring(0, 10) : '';
+        return v ?? '';
+      }));
+      const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+      ws['!cols'] = TABLE_COLUMNS.map((column) => ({
+        wch: Math.max(10, Math.round(Number.parseInt(column.width || '120', 10) / 9)),
+      }));
+      ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+      const valorColumnIndex = TABLE_COLUMNS.findIndex((column) => column.key === 'valor_total');
+      if (valorColumnIndex >= 0) {
+        for (let rowIndex = 1; rowIndex <= rows.length; rowIndex += 1) {
+          const cellRef = XLSX.utils.encode_cell({ r: rowIndex, c: valorColumnIndex });
+          if (ws[cellRef]) ws[cellRef].z = 'R$ #,##0.00';
+        }
+      }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Receita 1004');
+      const today = new Date().toISOString().substring(0, 10);
+      XLSX.writeFile(wb, `receita-1004-detalhamento-${today}.xlsx`);
+    } catch {
+      setErroExportacao(true);
+    } finally {
+      setExportando(false);
     }
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Receita 1004');
-    const today = new Date().toISOString().substring(0, 10);
-    XLSX.writeFile(wb, `receita-1004-detalhamento-${today}.xlsx`);
   };
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => { onOpenChange(v); if (!v) { setBusca(''); setTipoFiltro('todos'); setPage(0); } }}
+      onOpenChange={(v) => { onOpenChange(v); if (!v) { setBusca(''); setTipoFiltro('todos'); setResposta(undefined); reiniciarPagina(); } }}
     >
       <DialogContent className="flex h-[88vh] w-[92vw] max-w-[1280px] flex-col gap-4 border-border/60 bg-card p-4 text-foreground sm:rounded-lg [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-primary/35 hover:[&::-webkit-scrollbar-thumb]:bg-primary/50">
         <DialogHeader className="border-b border-border/60 pb-3 [&>p]:hidden">
@@ -291,8 +367,8 @@ export function ReceitaDetalheDialog({
         </DialogHeader>
 
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <ResumoCard label="Receita bruta" value={formatCurrency(totais.receita)} destaque />
-          <ResumoCard label="Registros" value={formatInteger(ordenados.length)} />
+          <ResumoCard label="Receita bruta" value={formatCurrency(receitaExibida)} destaque />
+          <ResumoCard label="Registros" value={formatInteger(totalRegistros)} />
           <ResumoCard label="Pedidos" value={formatInteger(contagemTipo.pedidos)} />
           <ResumoCard label="Devolucoes" value={formatInteger(contagemTipo.devolucoes)} />
         </div>
@@ -318,7 +394,7 @@ export function ReceitaDetalheDialog({
                     ? 'border-primary/30 bg-primary/15 text-primary shadow-none hover:bg-primary/20'
                     : 'text-muted-foreground hover:bg-background/45 hover:text-foreground',
                 )}
-                onClick={() => { setTipoFiltro(item.key as TipoFiltro); setPage(0); }}
+                onClick={() => { setTipoFiltro(item.key as TipoFiltro); reiniciarPagina(); }}
               >
                 {item.label}
                 <span className={cn(
@@ -335,7 +411,7 @@ export function ReceitaDetalheDialog({
             <Input
               placeholder="Buscar por pedido, NF, cliente, vendedor, produto ou marca..."
               value={busca}
-              onChange={(e) => { setBusca(e.target.value); setPage(0); }}
+              onChange={(e) => { setBusca(e.target.value); reiniciarPagina(); }}
               className="h-8 rounded-full border-border/50 bg-background/45 pl-9 pr-9 text-xs"
             />
             {busca && (
@@ -345,26 +421,31 @@ export function ReceitaDetalheDialog({
                 variant="ghost"
                 aria-label="Limpar busca"
                 className="absolute right-1 top-1 h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
-                onClick={() => { setBusca(''); setPage(0); }}
+                onClick={() => { setBusca(''); reiniciarPagina(); }}
               >
                 <X className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
-          <Button size="sm" variant="outline" className="h-8 rounded-full border-border/50 bg-background/45 px-3 text-xs" onClick={exportExcel} disabled={ordenados.length === 0}>
-            <Download className="h-4 w-4 mr-2" /> Exportar Excel
+          <Button size="sm" variant="outline" className="h-8 rounded-full border-border/50 bg-background/45 px-3 text-xs" onClick={exportExcel} disabled={!totalRegistros || exportando}>
+            <Download className="h-4 w-4 mr-2" /> {exportando ? 'Exportando…' : 'Exportar Excel'}
           </Button>
+          {erroExportacao && <span role="alert" className="text-xs text-destructive">Erro ao exportar. Tente novamente.</span>}
         </div>
 
         <div
           data-testid="receita-tabela-scroll"
           className="flex-1 min-h-0 overflow-auto rounded-lg border border-border/50 bg-background/25 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-primary/35 hover:[&::-webkit-scrollbar-thumb]:bg-primary/50"
         >
-          {isLoading ? (
+          {carregando ? (
             <LoadingState message="Carregando itens da receita" variant="content" />
-          ) : error ? (
-            <ErrorState message="Erro ao carregar itens." />
-          ) : ordenados.length === 0 ? (
+          ) : erro ? (
+            <ErrorState message="Erro ao carregar itens." onRetry={consultaPreparada ? () => {
+              reiniciarPagina();
+              setResposta(undefined);
+              setTentativa(t => t + 1);
+            } : undefined} />
+          ) : totalRegistros === 0 ? (
             <EmptyState
               title="Nenhum item encontrado"
               message={busca ? 'Nenhum resultado para a busca.' : 'Não há itens no período/filtros selecionados.'}
@@ -455,14 +536,14 @@ export function ReceitaDetalheDialog({
                 <tr className="text-xs">
                   {TABLE_COLUMNS.map((c) => {
                     let content: ReactNode = '';
-                    if (c.key === 'cod_pedido') content = `TOTAL (${formatInteger(ordenados.length)})`;
+                    if (c.key === 'cod_pedido') content = `TOTAL (${formatInteger(totalRegistros)})`;
                     else if (c.key === 'quantidade') content = formatNumber(totais.qtd, 0);
                     else if (c.key === 'valor_venda_item') content = formatCurrency(totais.venda);
                     else if (c.key === 'valor_desconto') content = formatCurrency(totais.desconto);
                     else if (c.key === 'valor_devolucao_item') content = formatCurrency(totais.devolucao);
                     else if (c.key === 'valor_liquido_final_item') content = formatCurrency(totais.liqFinal);
                     else if (c.key === 'valor_bruto_item') content = formatCurrency(totais.bruto);
-                    else if (c.key === 'valor_total') content = formatCurrency(totais.liquido);
+                    else if (c.key === 'valor_total') content = formatCurrency(receitaExibida);
                     else if (c.key === 'valor_custo') content = formatCurrency(totais.custo);
                     return (
                       <td
@@ -488,10 +569,10 @@ export function ReceitaDetalheDialog({
           <div className="flex items-center justify-between rounded-lg border border-border/60 bg-background/35 px-3 py-2 text-xs text-muted-foreground">
             <span>Página {pageSafe + 1} de {totalPages}</span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" className="h-8 rounded-lg border-border/60 bg-background/50" onClick={() => setPage(p => Math.max(0, p - 1))} disabled={pageSafe === 0}>
+              <Button variant="outline" size="sm" className="h-8 rounded-lg border-border/60 bg-background/50" onClick={() => mudarPagina(pageSafe - 1)} disabled={pageSafe === 0}>
                 Anterior
               </Button>
-              <Button variant="outline" size="sm" className="h-8 rounded-lg border-border/60 bg-background/50" onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={pageSafe >= totalPages - 1}>
+              <Button variant="outline" size="sm" className="h-8 rounded-lg border-border/60 bg-background/50" onClick={() => mudarPagina(pageSafe + 1)} disabled={pageSafe >= totalPages - 1}>
                 Próxima
               </Button>
             </div>
