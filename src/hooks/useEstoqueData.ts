@@ -490,8 +490,8 @@ export function useEstoqueData(
     enabled: carregarBase && !!empresa && !!empresa.modulo_operacional && activeTab !== 'overview'
       && !waitingForStockVersion && (!isServerPagedStock || podeConsultarCentral && viewMode === 'consolidado')
       && stockSearchSettled,
-    refetchInterval: q => isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
-    staleTime: 5 * 60 * 1000,
+    refetchInterval: q => centralPreparada || isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
+    staleTime: centralPreparada ? 5_000 : 5 * 60 * 1000,
     retry: false,
   });
 
@@ -505,8 +505,8 @@ export function useEstoqueData(
     placeholderData: (previous, previousQuery) => isServerPagedStock && previousQuery?.queryKey[0] === paginaEstoqueKey && previousQuery.queryKey[1] === estoqueCompanyCode && previousQuery.queryKey[2] === 'detalhado' && previousQuery.queryKey[3] === usuarioId ? previous : undefined,
     enabled: !!empresa && !!empresa.modulo_operacional && activeTab === 'central' && !waitingForStockVersion
       && (!isServerPagedStock || podeConsultarCentral && viewMode === 'detalhado') && stockSearchSettled,
-    refetchInterval: q => isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
-    staleTime: 5 * 60 * 1000,
+    refetchInterval: q => centralPreparada || isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
+    staleTime: centralPreparada ? 5_000 : 5 * 60 * 1000,
     retry: false,
   });
 
@@ -535,11 +535,11 @@ export function useEstoqueData(
     retry: false,
   });
 
-  const paginaCentral = isServerPagedStock
-    ? ((viewMode === 'detalhado' ? detalhadoQuery.data : consolidadoQuery.data) as PelegriniStockPage | undefined)
-    : undefined;
+  const consultaCentral = viewMode === 'detalhado' ? detalhadoQuery : consolidadoQuery;
+  const paginaCentral = isServerPagedStock ? consultaCentral.data as PelegriniStockPage | undefined : undefined;
   const centralVigente = useOrigemVigente(paginaCentral?.origem_dados);
-  const activeStockPage = centralVigente ? paginaCentral : undefined;
+  const centralNegada = consultaCentral.error instanceof PreparedStockError && [401, 403].includes(consultaCentral.error.status);
+  const activeStockPage = centralVigente && !centralNegada ? paginaCentral : undefined;
   const consolidadoRows = useMemo(() => isServerPagedStock
     ? viewMode === 'consolidado' && activeStockPage ? normalizeStockPageRows(activeStockPage, 'consolidado') : []
     : consolidadoQuery.data || [], [consolidadoQuery.data, isServerPagedStock, activeStockPage, viewMode]);

@@ -89,7 +89,8 @@ it('loads and refreshes Central through the replica without calling the old API 
     totais: {}, opcoes: { marcas: [], grupos: [], linhas: [] }, itens: [] };
   const fetcher = vi.fn<(url: string) => Promise<Response>>()
     .mockResolvedValueOnce(new Response(JSON.stringify(payload), { headers: { 'X-Data-As-Of': origem } }))
-    .mockImplementation(async () => json({}, 503));
+    .mockResolvedValueOnce(json({}, 503))
+    .mockResolvedValue(json({}, 403));
   vi.stubGlobal('fetch', fetcher);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const { result } = renderHook(() => useEstoqueData(3, 'central', undefined, 'detalhado'),
@@ -101,7 +102,9 @@ it('loads and refreshes Central through the replica without calling the old API 
     String(result.current.sourceErrors.detalhado)).toBe(origem));
   await act(async () => { await result.current.refetch(); });
   await waitFor(() => expect(result.current.sourceErrors.detalhado).toBeTruthy());
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.stockPage).toBeUndefined());
+  expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/operacional/preparado/estoque?')
     && url.includes('painel=central') && url.includes('modo=detalhado'))).toBe(true);
 });
