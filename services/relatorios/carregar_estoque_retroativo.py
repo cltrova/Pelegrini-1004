@@ -1,6 +1,6 @@
 """Copia os movimentos brutos do Estoque Retroativo em lotes retomáveis."""
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime
 from decimal import Decimal
 import json
@@ -82,15 +82,35 @@ def gravar_lote(destino, inicio, fim, linhas):
         destino.executemany(INSERIR, _serializar(linhas))
 
 
-def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoque',), projecao=PROJECAO):
+class SessaoMovimentos:
+    def __init__(self, conectar):
+        self.conectar = conectar
+        self.conexao = None
+
+    def abrir(self):
+        if self.conexao is None:
+            self.conexao = self.conectar()
+        return self.conexao
+
+    def close(self):
+        conexao, self.conexao = self.conexao, None
+        if conexao is not None:
+            conexao.close()
+
+
+def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoque',), projecao=PROJECAO,
+                sessao=None):
     for tentativa in range(3):
         try:
-            with closing(abrir_origem()) as con, closing(con.cursor()) as cur:
+            conexao = nullcontext(sessao.abrir()) if sessao else closing(abrir_origem())
+            with conexao as con, closing(con.cursor()) as cur:
                 dados = iniciar_leitura(cur, empresa, anterior, dependencias=dependencias, projecao=projecao)
                 linhas = ler(cur)
                 cur.execute('ROLLBACK TRANSACTION')
                 return dados, linhas
         except OperationalError as erro:
+            if sessao:
+                sessao.close()
             codigo = erro.args[0] if erro.args else None
             if codigo not in (20002, 20003, 20017, 20047) or tentativa == 2:
                 raise
@@ -118,18 +138,20 @@ def carregar(destino, empresa, abrir_origem, *, lote=5000, pausa=8, max_lotes=No
 
     anterior = {'identidade': identidade, 'watermark': watermark}
     numero = 0
-    while inicio < ultimo:
-        instante = perf_counter()
-        fim = min(inicio + lote, ultimo)
-        _, linhas = _ler_origem(abrir_origem, empresa, anterior, lambda cur: movimentos(cur, empresa, inicio, fim))
-        gravar_lote(destino, inicio, fim, linhas)
-        print(empresa, inicio, fim, len(linhas), round(1000 * (perf_counter() - instante)), flush=True)
-        inicio = fim
-        numero += 1
-        if numero == max_lotes:
-            return
-        if inicio < ultimo:
-            sleep(pausa)
+    with closing(SessaoMovimentos(abrir_origem)) as sessao:
+        while inicio < ultimo:
+            instante = perf_counter()
+            fim = min(inicio + lote, ultimo)
+            _, linhas = _ler_origem(abrir_origem, empresa, anterior,
+                                    lambda cur: movimentos(cur, empresa, inicio, fim), sessao=sessao)
+            gravar_lote(destino, inicio, fim, linhas)
+            print(empresa, inicio, fim, len(linhas), round(1000 * (perf_counter() - instante)), flush=True)
+            inicio = fim
+            numero += 1
+            if numero == max_lotes:
+                return
+            if inicio < ultimo:
+                sleep(pausa)
     print(f'Estoque Retroativo {empresa}: captura inicial concluída, aguardando reconciliação.', flush=True)
 
 
