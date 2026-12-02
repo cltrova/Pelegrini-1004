@@ -21,6 +21,7 @@ CAMPOS_MOVIMENTO = (
 )
 MAX_LINHAS_LOTE = 2_000
 MAX_ALTERACOES = 10_000
+LOTE_NOTAS = 256
 CHAVES = {'Duplicatas': CHAVE_TITULO, 'MovDuplicata': CHAVE_MOVIMENTO}
 
 
@@ -74,6 +75,50 @@ def referencias_fluxo(cursor):
     cursor.execute('SELECT Data FROM dbo.Feriados OPTION (MAXDOP 1)')
     feriados = frozenset(data for data, in cursor.fetchall())
     return liberacao, feriados
+
+
+def documentos_vinculados(cursor, empresa, chaves):
+    """Lê o vínculo natural da nota com pedido e operação, pela chave fiscal inteira."""
+    escopo = ESCOPOS.get(empresa)
+    if not escopo:
+        raise ValueError('Empresa fora do escopo dos documentos de duplicatas')
+    chaves = sorted(set(chaves))
+    if any(filial not in escopo.filiais or not 1 <= tipo <= 2 or controle <= 0
+           for filial, tipo, controle in chaves):
+        raise ValueError('Documento fora do escopo dos títulos')
+    resultado = {}
+    for i in range(0, len(chaves), LOTE_NOTAS):
+        lote = chaves[i:i + LOTE_NOTAS]
+        valores = ','.join('(%s,%s,%s)' for _ in lote)
+        cursor.execute(f'''SELECT N.Empresa,N.TipoControle,N.CodControle,N.CodPedido,N.CodOperacao
+            FROM (VALUES {valores}) AS D(Empresa,TipoControle,CodControle)
+            JOIN dbo.NotasFiscais N ON N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle
+                AND N.CodControle=D.CodControle OPTION (MAXDOP 1)''',
+            tuple(valor for chave in lote for valor in chave))
+        validas = set(lote)
+        for filial, tipo, controle, pedido, operacao in cursor.fetchall():
+            chave = int(filial), int(tipo), int(controle)
+            if chave not in validas or chave in resultado:
+                raise ValueError('Nota repetida ou fora dos títulos consultados')
+            resultado[chave] = (int(pedido) if pedido else None, int(operacao) if operacao is not None else None)
+    return resultado
+
+
+def documentos_alterados(cursor, empresa, anterior, atual):
+    escopo = ESCOPOS.get(empresa)
+    if not escopo or type(anterior) is not int or type(atual) is not int or not 0 <= anterior <= atual:
+        raise ValueError('Escopo ou versões dos documentos inválidos')
+    if anterior == atual:
+        return set()
+    filiais = ','.join(str(filial) for filial in escopo.filiais)
+    cursor.execute(f'''SELECT TOP ({MAX_ALTERACOES + 1}) T.Empresa,T.TipoControle,T.CodControle
+        FROM CHANGETABLE(CHANGES dbo.NotasFiscais,%s) T
+        WHERE T.SYS_CHANGE_VERSION<=%s AND T.Empresa IN ({filiais})
+            AND T.TipoControle IN (1,2) AND T.CodControle>0 OPTION (MAXDOP 1)''', (anterior, atual))
+    linhas = cursor.fetchall()
+    if len(linhas) > MAX_ALTERACOES:
+        raise ValueError('Volume de mudanças nas notas exige nova captura de duplicatas')
+    return {tuple(map(int, linha)) for linha in linhas}
 
 
 def alteracoes(cursor, empresa, anterior, atual):

@@ -4,10 +4,24 @@ import unittest
 from unittest.mock import Mock
 
 from duplicatas_calculo import DATA_ZERO_RSYS, atraso, data_fluxo, saldo_atual
-from duplicatas_rsys import CAMPOS_MOVIMENTO, CAMPOS_TITULO, alteracoes, movimentos, titulos
+from duplicatas_rsys import CAMPOS_MOVIMENTO, CAMPOS_TITULO, alteracoes, documentos_vinculados, movimentos, titulos
 
 
 class DuplicatasRsysTest(unittest.TestCase):
+    def test_busca_pedido_na_nota_com_a_chave_completa_e_limite_de_parametros(self):
+        cursor = Mock()
+        cursor.fetchall.side_effect = [[(Decimal(2), Decimal(2), 1, 91, 12)], [(3, 2, 257, None, 0)]]
+        chaves = [(2, 2, n) for n in range(1, 257)] + [(3, 2, 257), (2, 2, 1)]
+        self.assertEqual(documentos_vinculados(cursor, '10041', chaves), {(2, 2, 1): (91, 12), (3, 2, 257): (None, 0)})
+        primeiro, ultimo = cursor.execute.call_args_list
+        self.assertEqual(len(primeiro.args[1]), 768)
+        self.assertEqual(ultimo.args[1], (3, 2, 257))
+        self.assertIn('N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle', primeiro.args[0])
+        cursor.reset_mock()
+        with self.assertRaises(ValueError):
+            documentos_vinculados(cursor, '1004', [(2, 2, 1)])
+        cursor.execute.assert_not_called()
+
     def test_retoma_titulos_com_os_tres_campos_da_chave(self):
         cursor = Mock()
         cursor.fetchall.return_value = [('DOC', 2, 2) + (None,) * (len(CAMPOS_TITULO) - 3)]

@@ -7,13 +7,15 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_duplicatas import carregar, main, preparar, sincronizar
+from carregar_duplicatas import _gravar, carregar, main, preparar, sincronizar
 from duplicatas_rsys import CAMPOS_TITULO
 
 
-def titulo(codigo, valor):
+def titulo(codigo, valor, controle=None):
     campos = {'CodDuplicata': codigo, 'Empresa': Decimal(2), 'TipoDuplicata': Decimal(2),
               'ValorDuplicata': Decimal(valor), 'DataDocumento': datetime(2026, 12, 1)}
+    if controle:
+        campos.update(TipoControle=2, CodControle=controle)
     return tuple(campos.get(campo) for campo in CAMPOS_TITULO)
 
 
@@ -70,6 +72,7 @@ class CarregarDuplicatasTest(unittest.TestCase):
             mudancas = {'Duplicatas': ([a[:3]], [titulo('B', '12.34')]), 'MovDuplicata': ([], [])}
             with (
                 patch('carregar_duplicatas.alteracoes', return_value=mudancas) as ler_alteracoes,
+                patch('carregar_duplicatas.documentos_alterados', return_value=set()),
                 patch('carregar_duplicatas.referencias_fluxo', return_value=({}, set())),
             ):
                 self.assertEqual(sincronizar(db, '10041', conexao)['Duplicatas'], (1, 1))
@@ -77,3 +80,33 @@ class CarregarDuplicatasTest(unittest.TestCase):
             self.assertEqual(db.execute('SELECT CodDuplicata,ValorDuplicata FROM Duplicatas').fetchall(),
                              [('B', 1234)])
             self.assertEqual(db.execute('SELECT watermark,reconciliada FROM replica').fetchone(), (167, 1))
+
+    def test_reconcilia_vinculo_existente_e_nota_excluida_sem_alterar_o_titulo(self):
+        cursor = Mock()
+        origem = datetime(2026, 12, 2, tzinfo=timezone.utc)
+
+        @contextmanager
+        def ler(*_):
+            yield cursor, ('id-origem', 165, origem)
+
+        with closing(sqlite3.connect(':memory:')) as db:
+            preparar(db)
+            with db:
+                db.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', ('10041', 'id-origem', 161, origem.isoformat()))
+                db.executemany('INSERT INTO carga(tabela,concluida) VALUES (?,1)', [('Duplicatas',), ('MovDuplicata',)])
+                _gravar(db, 'Duplicatas', CAMPOS_TITULO, [titulo('A', '100', 98)])
+            alteracoes = {'Duplicatas': ([], []), 'MovDuplicata': ([], [])}
+            chave = (2, 2, 98)
+            with (
+                patch('carregar_duplicatas._leitura', ler),
+                patch('carregar_duplicatas.alteracoes', return_value=alteracoes),
+                patch('carregar_duplicatas.documentos_alterados', return_value={chave, (3, 2, 1)}),
+                patch('carregar_duplicatas.documentos_vinculados', side_effect=[{chave: (841, 12)}, {}]) as notas,
+                patch('carregar_duplicatas.referencias_fluxo', return_value=({}, set())),
+            ):
+                sincronizar(db, '10041', Mock())
+                self.assertEqual(notas.call_args_list[0].args[2], [chave])
+                self.assertEqual(notas.call_args_list[1].args[2], {chave})
+            self.assertEqual(db.execute('SELECT * FROM notas_duplicatas').fetchall(), [(*chave, None, None)])
+            self.assertEqual(db.execute('SELECT CodDuplicata,ValorDuplicata FROM Duplicatas').fetchall(), [('A', 10000)])
+            self.assertEqual(db.execute('SELECT watermark,reconciliada FROM replica').fetchone(), (165, 1))
