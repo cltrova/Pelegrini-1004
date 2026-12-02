@@ -119,6 +119,7 @@ export function useCobrancaIntervencoes() {
     intervencoes: query.data ?? [],
     pendentes: (query.data ?? []).filter(i => i.status === 'pendente'),
     isLoading: query.isLoading,
+    refetch: query.refetch,
     respond,
     uploadAttachment,
   };

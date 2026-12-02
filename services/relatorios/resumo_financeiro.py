@@ -26,6 +26,54 @@ ORDENS = {
     'documento': 'documento', 'vencimento': 'vencimento', 'cliente': "casefold(COALESCE(nome_cliente,cliente,''))",
     'valor': 'CASE WHEN pagamento IS NULL THEN saldo ELSE recebido END', 'situacao': 'situacao',
 }
+GATILHOS = ('atrasado', 'd0', 'd1', 'd3')
+VISOES_COBRANCA = ('cobranca', 'simulador')
+
+
+def _fila_cobranca(db, filiais, params, gatilhos):
+    totais = dict.fromkeys(GATILHOS, 0)
+    if not gatilhos:
+        return dict(gatilhos=totais, itens=[])
+    hoje = date.fromisoformat(params['hoje'])
+    datas = tuple((hoje + timedelta(days=d)).isoformat() for d in range(5))
+    faixas = {
+        'atrasado': ('1901-01-01', datas[0]), 'd0': (datas[0], datas[1]),
+        'd1': (datas[1], datas[2]), 'd3': (datas[3], datas[4]),
+    }
+    filtros = []
+    params = dict(params)
+    for g in GATILHOS:
+        if g not in gatilhos:
+            continue
+        filtros.append(f'(DataVencimento>=:{g}_inicio AND DataVencimento<:{g}_fim)')
+        params[f'{g}_inicio'], params[f'{g}_fim'] = faixas[g]
+    lista = ','.join(map(str, filiais))
+    cte = f'''WITH C AS (
+        SELECT Empresa filial,CodDuplicata codigo,trim(CodEntidade) cliente,DataVencimento vencimento,
+            DataDocumento documento,ValorDuplicata+ValorJuros-ValorDesconto-ValorRecebido saldo,
+            CASE WHEN DataVencimento<:hoje THEN 'atrasado'
+                 WHEN DataVencimento<:amanha THEN 'd0'
+                 WHEN DataVencimento<:depois THEN 'd1' ELSE 'd3' END gatilho
+        FROM Duplicatas WHERE Empresa IN ({lista}) AND TipoDuplicata={RECEBER}
+            AND (DataPagamento IS NULL OR DataPagamento<'1901-01-01') AND ({' OR '.join(filtros)}))'''
+    params.update(amanha=datas[1], depois=datas[2])
+    totais.update(db.execute(f'{cte} SELECT gatilho, COUNT(*) FROM C GROUP BY gatilho', params))
+    itens = [dict(linha) for linha in db.execute(f'''{cte}, P AS (SELECT * FROM C
+        ORDER BY CASE gatilho WHEN 'atrasado' THEN 0 WHEN 'd0' THEN 1 WHEN 'd1' THEN 2 ELSE 3 END,
+            saldo DESC,filial,codigo LIMIT :limite OFFSET :inicio_pagina)
+        SELECT P.*, N.nome nome_cliente,
+            CASE gatilho WHEN 'atrasado' THEN 'vencida' WHEN 'd0' THEN 'vence_hoje' ELSE 'a_vencer' END situacao
+        FROM P LEFT JOIN clientes_duplicatas N ON N.codigo=P.cliente
+        ORDER BY CASE gatilho WHEN 'atrasado' THEN 0 WHEN 'd0' THEN 1 WHEN 'd1' THEN 2 ELSE 3 END,
+            saldo DESC,filial,P.codigo''', params)]
+    return dict(gatilhos=totais, itens=itens)
+
+
+def _amostra_cobranca(db, filiais, params):
+    por_filial = ' UNION ALL '.join(f'''SELECT * FROM (SELECT * FROM ({_titulos((f,), None, None)})
+        ORDER BY documento DESC,codigo DESC LIMIT :limite)''' for f in filiais)
+    return dict(itens=[dict(linha) for linha in db.execute(f'''SELECT * FROM ({por_filial})
+        ORDER BY documento DESC,filial,codigo DESC LIMIT :limite''', params)])
 
 
 def _centavos(valor):
@@ -114,11 +162,11 @@ def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
               limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
               venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc', desde_versao=None,
-              derivar_filial=False, cliente='', incluir_carteira=False, recorte_carteira=None):
+              derivar_filial=False, cliente='', incluir_carteira=False, recorte_carteira=None, gatilhos=GATILHOS):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
-            or visao not in ('resumo','diagnostico','duplicatas','pedidos','perfil-cliente')
+            or visao not in ('resumo','diagnostico','duplicatas','pedidos','perfil-cliente',*VISOES_COBRANCA)
             or type(limite) is not int or not 1 <= limite <= 500
             or type(inicio_pagina) is not int or not 0 <= inicio_pagina <= 2_147_483_647):
         raise ValueError('Escopo, intervalo ou página financeira inválidos')
@@ -130,7 +178,10 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             or len(meses) > 12 or any(not re.fullmatch(r'0[1-9]|1[0-2]', mes) for mes in meses)
             or (visao == 'pedidos' and ordem != 'documento')
             or (cliente and (len(cliente) > 32 or not cliente.isprintable()))
-            or (visao == 'perfil-cliente' and not cliente)):
+            or (visao == 'perfil-cliente' and not cliente)
+            or (visao in VISOES_COBRANCA and limite > 100)
+            or (visao == 'simulador' and inicio_pagina != 0)
+            or (visao == 'cobranca' and (len(gatilhos) != len(set(gatilhos)) or any(g not in GATILHOS for g in gatilhos)))):
         raise ValueError('Filtro ou ordenação financeira inválidos')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
     filiais_consulta = filiais
@@ -167,12 +218,13 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
         pendentes = f'''SELECT * FROM ({pendentes}) WHERE
             instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0'''
     arquivo = duplicatas / f'duplicatas-{empresa}.sqlite'
+    filiais_pedidos = () if visao in VISOES_COBRANCA else filiais
     try:
         with closing(sqlite3.connect(arquivo.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
             db.row_factory = sqlite3.Row
             db.create_function('centavos', 1, _centavos, deterministic=True)
             db.create_function('casefold', 1, str.casefold, deterministic=True)
-            for f in filiais:
+            for f in filiais_pedidos:
                 origem = pedidos / f'pedidos-{empresa}-{f}.sqlite'
                 db.execute(f'ATTACH DATABASE ? AS p{f}', (origem.resolve().as_uri() + '?mode=ro',))
             db.execute('BEGIN')
@@ -180,7 +232,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             if db.execute('PRAGMA main.user_version').fetchone()[0] < 2:
                 raise RelatorioVencido('Notas e clientes ainda aguardam conciliação')
             origens = [_fechamento(tuple(financeiro) if financeiro else None, empresa, None, agora)]
-            for f in filiais:
+            for f in filiais_pedidos:
                 estado = db.execute(f'SELECT empresa,filial,watermark,origem,reconciliada FROM p{f}.estado WHERE id=1').fetchone()
                 origens.append(_fechamento(tuple(estado) if estado else None, empresa, f, agora))
             dados_em = min(d for d, _ in origens)
@@ -191,6 +243,11 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 raise VersaoTrocada('A versão do Resumo Financeiro mudou')
             if recorte_carteira is not None:
                 return preparar_carteira(db, titulos, pendentes, params, recorte=True)
+            if visao in VISOES_COBRANCA:
+                dados = (_fila_cobranca(db, filiais, params, gatilhos) if visao == 'cobranca'
+                         else _amostra_cobranca(db, filiais, params))
+                dados.update(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'])
+                return dict(dados=dados, origem=dados_em, versao=versao_atual)
             totais_titulos = dict(db.execute(f'''WITH T AS ({titulos}) SELECT COUNT(*) titulos,
                 COUNT(*) FILTER (WHERE pagamento IS NULL) titulos_abertos,
                 COUNT(*) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje) titulos_vencidos,

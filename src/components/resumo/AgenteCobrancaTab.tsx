@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,12 +20,16 @@ import { supabase } from '@/integrations/supabase/client';
 import { postAiJson } from '@/lib/aiApi';
 import { useToast } from '@/hooks/use-toast';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
+import { COBRANCAS_POR_PAGINA, useFilaCobrancaPreparada, useTitulosSimulador, type FontePerfilFinanceiro,
+  type GatilhoCobranca as Gatilho } from './ResumoDetalhesPreparados';
 
 interface Props {
   duplicatas: DuplicataAgregada[];
+  fonte?: FontePerfilFinanceiro;
+  atualizacao?: number;
 }
 
-type Gatilho = 'd3' | 'd1' | 'd0' | 'atrasado';
 
 type SimuladorResponse = {
   error?: string;
@@ -75,13 +79,22 @@ const GATILHO_COLOR: Record<Gatilho, string> = {
   atrasado: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
 };
 
-export function AgenteCobrancaTab({ duplicatas }: Props) {
+export function AgenteCobrancaTab({ duplicatas, fonte, atualizacao = 0 }: Props) {
   const { config, isLoading: cfgLoading, save } = useCobrancaConfig();
   const { telefones, upsert: upsertTel } = useCobrancaTelefones();
   const enviar = useEnviarCobranca();
 
   const [draft, setDraft] = useState<CobrancaConfig | null>(null);
   const cfg = draft ?? config;
+  const [aba, setAba] = useState('fila');
+  const ativos = (Object.keys(GATILHO_LABEL) as Gatilho[]).filter(g => cfg?.[`enviar_${g}`]);
+  const chave = `${ativos.join(',')}:${atualizacao}`;
+  const [navegacao, setNavegacao] = useState({ chave, pagina: 0, versao: '' });
+  const pagina = navegacao.chave === chave ? navegacao.pagina : 0;
+  const versao = navegacao.chave === chave ? navegacao.versao || undefined : undefined;
+  const fila = useFilaCobrancaPreparada(cfg && aba === 'fila' && ativos.length > 0 ? fonte : undefined,
+    ativos, pagina, versao, atualizacao);
+  const simulador = useTitulosSimulador(aba === 'simulador' ? fonte : undefined, atualizacao);
 
   const [previewItem, setPreviewItem] = useState<{ d: DuplicataAgregada; gatilho: Gatilho } | null>(null);
   const [previewContent, setPreviewContent] = useState('');
@@ -90,7 +103,7 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
   const [phoneEditId, setPhoneEditId] = useState<string | null>(null);
   const [phoneEditValue, setPhoneEditValue] = useState('');
 
-  const itens = useMemo(() => {
+  const itensLocais = useMemo(() => {
     const list: { d: DuplicataAgregada; gatilho: Gatilho }[] = [];
     for (const d of duplicatas) {
       const g = classifyGatilho(d);
@@ -107,11 +120,22 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
     return list.sort((a, b) => ord[a.gatilho] - ord[b.gatilho] || (b.d.valor - a.d.valor));
   }, [duplicatas, cfg]);
 
-  const counts = useMemo(() => {
+  const countsLocais = useMemo(() => {
     const c = { d3: 0, d1: 0, d0: 0, atrasado: 0 };
-    itens.forEach(i => { c[i.gatilho]++; });
+    itensLocais.forEach(i => { c[i.gatilho]++; });
     return c;
-  }, [itens]);
+  }, [itensLocais]);
+  const itens = fila.data?.itens ?? itensLocais;
+  const counts = fila.data?.counts ?? countsLocais;
+  const total = Object.values(counts).reduce((soma, n) => soma + n, 0);
+  const paginas = Math.max(1, Math.ceil(total / COBRANCAS_POR_PAGINA));
+  useEffect(() => {
+    if (fila.data && pagina >= paginas) setNavegacao({ chave, pagina: paginas - 1, versao: fila.data.versao });
+  }, [chave, fila.data, pagina, paginas]);
+  const carregarFila = Boolean(fonte && ativos.length && !fila.data && !fila.error);
+  const navegar = (destino: number) => {
+    if (fila.data) setNavegacao({ chave, pagina: destino, versao: fila.data.versao });
+  };
 
   if (cfgLoading || !cfg) {
     return <LoadingState message="Carregando agente de cobrança" variant="content" className="min-h-40" />;
@@ -169,10 +193,10 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
         </div>
       </Card>
 
-      <Tabs defaultValue="fila" className="w-full">
+      <Tabs value={aba} onValueChange={setAba} className="w-full">
         <TabsList>
           <TabsTrigger value="fila">
-            Fila de cobranças ({itens.length})
+            Fila de cobranças{(!fonte || fila.data || !ativos.length) && ` (${total})`}
           </TabsTrigger>
           <TabsTrigger value="config">Configuração do agente</TabsTrigger>
           <TabsTrigger value="simulador">
@@ -181,6 +205,10 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
         </TabsList>
 
         <TabsContent value="fila" className="space-y-4 mt-4">
+          {fonte && fila.error && <ErrorState title="Fila de cobranças indisponível" message={fila.error.message}
+            onRetry={() => fila.refetch()} />}
+          {carregarFila && <LoadingState message="Carregando fila de cobranças" variant="content" />}
+          {!carregarFila && !fila.error && <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <SummaryCard label="Atrasados" value={counts.atrasado} color="text-rose-500" icon={<AlertTriangle className="size-4" />} />
             <SummaryCard label="Vencem hoje" value={counts.d0} color="text-orange-500" icon={<Calendar className="size-4" />} />
@@ -209,7 +237,7 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
                     const tel = telefones[d.codCliente];
                     const editing = phoneEditId === d.codCliente;
                     return (
-                      <tr key={d.id} className="border-t border-border hover:bg-muted/30">
+                      <tr key={`${d.empresas[0]}:${d.id}`} className="border-t border-border hover:bg-muted/30">
                         <td className="px-3 py-2">
                           <div className="font-medium">{d.cliente}</div>
                           <div className="text-xs text-muted-foreground">#{d.codCliente}</div>
@@ -264,6 +292,14 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
               </table>
             </div>
           </Card>
+          {fila.data && paginas > 1 && <div className="flex items-center justify-end gap-2">
+            <Button size="sm" variant="outline" disabled={pagina <= 0 || fila.isFetching}
+              onClick={() => navegar(pagina - 1)}>Anterior</Button>
+            <span className="text-sm text-muted-foreground">Página {pagina + 1} de {paginas}</span>
+            <Button size="sm" variant="outline" disabled={pagina + 1 >= paginas || fila.isFetching}
+              onClick={() => navegar(pagina + 1)}>Próxima</Button>
+          </div>}
+          </>}
         </TabsContent>
 
         <TabsContent value="config" className="space-y-4 mt-4">
@@ -328,7 +364,9 @@ export function AgenteCobrancaTab({ duplicatas }: Props) {
         </TabsContent>
 
         <TabsContent value="simulador" className="mt-4">
-          <SimuladorPanel cfg={cfg} duplicatas={duplicatas} />
+          {fonte && simulador.error && <ErrorState title="Títulos para simulação indisponíveis" message={simulador.error.message}
+            onRetry={() => simulador.refetch()} />}
+          <SimuladorPanel cfg={cfg} duplicatas={simulador.data?.itens ?? duplicatas} />
         </TabsContent>
       </Tabs>
 
@@ -418,11 +456,11 @@ function SimuladorPanel({ cfg, duplicatas }: { cfg: CobrancaConfig; duplicatas: 
   const [loading, setLoading] = useState(false);
 
   const aplicarDuplicata = (id: string) => {
-    const d = duplicatas.find(x => x.id === id);
+    const d = duplicatas.find(x => `${x.empresas[0]}:${x.id}` === id);
     if (!d) return;
     setCliente(d.cliente || '');
     setValor(String(d.valor || 0));
-    setVencimento(d.dataVencimento || '');
+    setVencimento(d.dataVencimento?.slice(0, 10) || '');
     setDiasAtraso(String(d.diasAtraso || 0));
     if (d.situacao === 'vencida') setGatilho('atrasado');
     else if (d.situacao === 'vence_hoje') setGatilho('d0');
@@ -545,7 +583,7 @@ function SimuladorPanel({ cfg, duplicatas }: { cfg: CobrancaConfig; duplicatas: 
             >
               <option value="">Selecione…</option>
               {duplicatas.slice(0, 100).map(d => (
-                <option key={d.id} value={d.id}>{d.cliente} — {formatCurrency(d.valor)}</option>
+                <option key={`${d.empresas[0]}:${d.id}`} value={`${d.empresas[0]}:${d.id}`}>{d.cliente} — {formatCurrency(d.valor)}</option>
               ))}
             </select>
           </div>

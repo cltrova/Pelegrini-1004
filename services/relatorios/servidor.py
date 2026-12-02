@@ -30,10 +30,12 @@ FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
-                             'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte'}
+                             'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte',
+                             'gatilhos'}
 RECORTE_CARTEIRA = {'status', 'atraso', 'venc_inicio', 'venc_fim', 'filial_recorte'}
 FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | RECORTE_CARTEIRA | {
     'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
+FILTROS_COBRANCA = (PARAMETROS - {'inicio', 'fim'}) | {'cod_empresa', 'visao', 'gatilhos'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
@@ -317,8 +319,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 elif url.path == ROTA_COMISSOES:
                     resultado = consultar_comissoes(base, empresa, inicio, fim, params)
                 elif url.path == ROTA_RESUMO:
-                    from resumo_financeiro import consultar as consultar_resumo
+                    from resumo_financeiro import GATILHOS, VISOES_COBRANCA, consultar as consultar_resumo
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
+                    visao = params.get('visao', 'resumo')
                     if diagnostico_pronto:
                         resultado = diagnosticos.obter(empresa, filial, versao=versao)
                     elif carteira_pronta:
@@ -333,14 +336,18 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     else:
                         if params.keys() & {'classificacao', 'atraso', 'filial_recorte'}:
                             raise ValueError('Filtro exclusivo da carteira')
+                        if ((visao in VISOES_COBRANCA and params.keys() - FILTROS_COBRANCA)
+                                or ('gatilhos' in params and visao != 'cobranca')):
+                            raise ValueError('Filtro exclusivo da fila de cobranças')
                         resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
-                            visao=params.get('visao', 'resumo'), limite=limit, inicio_pagina=offset, versao=versao,
+                            visao=visao, limite=limit, inicio_pagina=offset, versao=versao,
                             busca=params.get('busca', ''), status=params.get('status', 'todos'),
                             anos=params['anos'].split(',') if 'anos' in params else (),
                             meses=params['meses'].split(',') if 'meses' in params else (),
                             venc_inicio=data(params.get('venc_inicio')), venc_fim=data(params.get('venc_fim')),
                             ordem=params.get('ordem', 'documento'), direcao=params.get('direcao', 'desc'),
-                            cliente=params.get('cliente', ''))
+                            cliente=params.get('cliente', ''), gatilhos=(params['gatilhos'].split(',') if params['gatilhos'] else ())
+                                if 'gatilhos' in params else GATILHOS)
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)

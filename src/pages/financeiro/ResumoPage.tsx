@@ -60,9 +60,11 @@ export default function ResumoPage() {
   const visaoPreparada = detalhesPreparados && (activeTab === 'duplicatas' || activeTab === 'pedidos') ? activeTab : null;
   const diagnosticoPreparado = detalhesPreparados && activeTab === 'diagnostico';
   const carteiraPreparada = detalhesPreparados && activeTab === 'clientes';
-  const visaoLegada = !visaoPreparada && !diagnosticoPreparado && !carteiraPreparada;
+  const agentePreparado = detalhesPreparados && activeTab === 'agente';
+  const acompanhamentoDireto = detalhesPreparados && activeTab === 'acompanhamento';
+  const visaoLegada = !visaoPreparada && !diagnosticoPreparado && !carteiraPreparada && !agentePreparado && !acompanhamentoDireto;
   const diagnostico = useResumoDiagnosticoPreparado(codigo, usuarioId ?? '', aplicados.empresa, diagnosticoPreparado && hasSearched);
-  const { pendentes } = useCobrancaIntervencoes();
+  const { pendentes, refetch: atualizarIntervencoes } = useCobrancaIntervencoes();
   const {
     duplicatas,
     pedidos,
@@ -101,7 +103,8 @@ export default function ResumoPage() {
   const atualizando = diagnosticoPreparado ? diagnostico.isFetching : visaoLegada && isFetching;
   const atualizar = () => {
     if (diagnosticoPreparado) void diagnostico.refetch();
-    else if (visaoPreparada || carteiraPreparada) setAtualizacao(n => n + 1);
+    else if (visaoPreparada || carteiraPreparada || agentePreparado) setAtualizacao(n => n + 1);
+    else if (acompanhamentoDireto) void atualizarIntervencoes();
     else void refetch();
   };
   const hasActiveFilters = Boolean(
@@ -215,6 +218,19 @@ export default function ResumoPage() {
         </TabsContent>
       )}
 
+      {hasSearched && agentePreparado && usuarioId && (
+        <TabsContent value="agente" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          <AgenteCobrancaTab key={`${codigo}:${usuarioId}`} duplicatas={[]} atualizacao={atualizacao}
+            fonte={{ empresa: codigo, usuario: usuarioId }} />
+        </TabsContent>
+      )}
+
+      {hasSearched && acompanhamentoDireto && (
+        <TabsContent value="acompanhamento" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          <AcompanhamentoTab />
+        </TabsContent>
+      )}
+
       {showPanels && painel && (
         <>
           <div className="financial-metric-strip min-w-0">
@@ -249,13 +265,13 @@ export default function ResumoPage() {
             <PedidosAbertosTable pedidos={pedidos} />
           </TabsContent>
 
-          <TabsContent value="agente" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          {!agentePreparado && <TabsContent value="agente" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
             <AgenteCobrancaTab duplicatas={duplicatas} />
-          </TabsContent>
+          </TabsContent>}
 
-          <TabsContent value="acompanhamento" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          {!acompanhamentoDireto && <TabsContent value="acompanhamento" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
             <AcompanhamentoTab />
-          </TabsContent>
+          </TabsContent>}
         </>
       )}
     </Tabs>

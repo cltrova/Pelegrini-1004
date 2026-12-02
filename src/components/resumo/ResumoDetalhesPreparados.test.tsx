@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ResumoDetalhesPreparados, useResumoPerfilPreparado } from './ResumoDetalhesPreparados';
+import { ResumoDetalhesPreparados, useFilaCobrancaPreparada, useResumoPerfilPreparado } from './ResumoDetalhesPreparados';
 import { AnaliseClienteTab } from './AnaliseClienteTab';
 import type { ResumoFilters } from '@/types/resumo';
 
@@ -14,6 +14,32 @@ const filtros: ResumoFilters = { search: 'Metal', status: 'vencida', empresa: 'C
   anos: ['2026'], meses: ['11'], dataInicio: '2026-11-01', dataFim: '2026-11-30' };
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('pede somente os gatilhos ativos e conserva o total da fila entre páginas', async () => {
+  const resposta = (codigo: string) => Response.json({ cod_empresa_bi: '10041', filiais: [2, 3], hoje: '2026-12-02',
+    gatilhos: { atrasado: 70, d0: 0, d1: 1, d3: 0 }, itens: [{ filial: 2, codigo, cliente: '001',
+      nome_cliente: 'Cliente de Cobrança', vencimento: '2026-11-30', saldo: 12500, situacao: 'vencida',
+      pagamento: null, gatilho: 'atrasado' }],
+  }, { headers: { 'X-Data-As-Of': new Date().toISOString(), 'X-Data-Version': 'c1' } });
+  const fetcher = vi.fn().mockResolvedValueOnce(resposta('001')).mockResolvedValueOnce(resposta('051'));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient();
+  const { result, rerender, unmount } = renderHook(({ pagina, versao }: { pagina: number; versao?: string }) =>
+    useFilaCobrancaPreparada({ empresa: '10041', usuario: 'usuario' }, ['atrasado', 'd1'], pagina, versao, 0), {
+    initialProps: { pagina: 0 },
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.data?.itens[0].d.valor).toBe(125));
+  expect(result.current.data?.counts.atrasado).toBe(70);
+  rerender({ pagina: 1, versao: 'c1' });
+  await waitFor(() => expect(result.current.data?.itens[0].d.id).toBe('051'));
+  expect(result.current.data?.counts.atrasado).toBe(70);
+  const params = new URL(String(fetcher.mock.calls[1][0]), 'https://portal.test').searchParams;
+  expect([params.get('visao'), params.get('gatilhos'), params.get('offset'), params.get('versao')])
+    .toEqual(['cobranca', 'atrasado,d1', '50', 'c1']);
+  unmount();
+  client.clear();
+});
 
 it('consulta filtros na VPS e mantém o total do recorte ao trocar de página', async () => {
   const resposta = (codigo: string, versao: string) => Response.json({

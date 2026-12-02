@@ -184,6 +184,29 @@ class ResumoFinanceiroTest(TestCase):
                                                        {'hoje': '2026-12-02', 'cliente': '002'})]
         self.assertTrue(any('duplicatas_por_cliente' in passo and '<expr>=?' in passo for passo in plano), plano)
 
+    def test_fila_pagina_gatilhos_do_historico_sem_incluir_titulos_pagos(self):
+        with closing(sqlite3.connect(self.arquivo)) as db, db:
+            gravar_titulos(db, 'Duplicatas', CAMPOS_TITULO, [
+                self.titulo(f'DIA-{dia}', 2, vencimento=datetime(2026,12,dia,14)) for dia in (2,3,4,5,6)
+            ])
+        primeira = self.ler(2, visao='cobranca', limite=2)
+        dados = primeira['dados']
+        self.assertEqual(dados['gatilhos'], {'atrasado': 2, 'd0': 1, 'd1': 1, 'd3': 1})
+        self.assertEqual([(i['codigo'], i['gatilho']) for i in dados['itens']], [('ANTIGO','atrasado'), ('A','atrasado')])
+        pagina = self.ler(2, visao='cobranca', limite=2, inicio_pagina=2, versao=primeira['versao'])['dados']
+        self.assertEqual(pagina['gatilhos'], dados['gatilhos'])
+        self.assertEqual([i['codigo'] for i in pagina['itens']], ['DIA-2','DIA-3'])
+        self.assertEqual(self.ler(3, visao='cobranca')['dados']['itens'], [])
+        ativos = self.ler(2, visao='cobranca', gatilhos=('d3',))['dados']
+        self.assertEqual([i['codigo'] for i in ativos['itens']], ['DIA-5'])
+        self.assertEqual(ativos['gatilhos'], {'atrasado': 0, 'd0': 0, 'd1': 0, 'd3': 1})
+        with self.assertRaises(ValueError):
+            self.ler(2, visao='cobranca', gatilhos=('invalido',))
+        (self.pasta / 'pedidos-10041-2.sqlite').unlink()
+        amostra = self.ler(visao='simulador', limite=3)['dados']
+        self.assertEqual([(i['filial'],i['codigo']) for i in amostra['itens']], [(2,'DIA-6'),(2,'DIA-5'),(2,'DIA-4')])
+        self.assertEqual(self.ler(2, visao='cobranca', gatilhos=('d0',))['dados']['gatilhos']['d0'], 1)
+
     def test_diagnostico_pronto_expira_por_idade_e_isola_as_filiais(self):
         agora = datetime.now(timezone.utc)
         bloco = dict(origem=agora, versao='2', dados=dict(hoje=agora.astimezone(BRASIL).date().isoformat(),

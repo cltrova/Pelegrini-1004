@@ -95,9 +95,7 @@ async function solicitar(consulta: URLSearchParams, usuario: string, versao: str
 async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
     signal: AbortSignal): Promise<Resposta> {
   const { body, permitidas, origem, versaoAtual } = await solicitar(consulta, usuario, versao, signal);
-  if (body.itens.some((item: Linha) => !item || !permitidas.includes(item.filial) ||
-        (typeof item.codigo !== 'string' && !Number.isSafeInteger(item.codigo)) ||
-        [item.documento, item.vencimento, item.pagamento].some(d => d != null && typeof d !== 'string')) ||
+  if (!titulosValidos(body.itens, permitidas) ||
       !TOTALIZADORES.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
     throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
   }
@@ -124,6 +122,12 @@ async function carregar(consulta: URLSearchParams, usuario: string, pagina: numb
     perfil = body.perfil;
   }
   return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico, perfil };
+}
+
+function titulosValidos(itens: Linha[], permitidas: number[]) {
+  return itens.every(item => item && permitidas.includes(item.filial) &&
+    (typeof item.codigo === 'string' || Number.isSafeInteger(item.codigo)) &&
+    [item.documento, item.vencimento, item.pagamento].every(d => d == null || typeof d === 'string'));
 }
 
 export function useResumoDiagnosticoPreparado(empresa: string, usuario: string, filial: string, habilitado: boolean) {
@@ -195,6 +199,53 @@ function tituloDaCarteira(item: Linha, hoje: string): DuplicataAgregada {
     dataPagamento: item.pagamento ?? null, diasAtraso: item.pagamento ? 0 : diasCorridos(hoje, item.vencimento),
     pedidosVinculados: item.pedido ? [String(item.pedido)] : [], situacao: item.situacao ?? 'a_vencer',
   };
+}
+
+const GATILHOS = ['atrasado', 'd0', 'd1', 'd3'] as const;
+export type GatilhoCobranca = typeof GATILHOS[number];
+export const COBRANCAS_POR_PAGINA = 50;
+
+export function useFilaCobrancaPreparada(fonte: FontePerfilFinanceiro | undefined, gatilhos: readonly GatilhoCobranca[],
+    pagina: number, versao: string | undefined, atualizacao: number) {
+  const consulta = useQuery({
+    queryKey: ['resumo-fila-cobranca-vps', fonte, gatilhos, pagina, versao, atualizacao],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ cod_empresa_bi: fonte!.empresa, visao: 'cobranca',
+        limit: String(COBRANCAS_POR_PAGINA), offset: String(pagina * COBRANCAS_POR_PAGINA), gatilhos: gatilhos.join(',') });
+      const { body, permitidas, origem, versaoAtual } = await solicitar(params, fonte!.usuario, versao, signal);
+      if (!GATILHOS.every(g => Number.isSafeInteger(body.gatilhos?.[g]) && body.gatilhos[g] >= 0) ||
+          body.itens.some((item: Linha & { gatilho: GatilhoCobranca }) => !item || !permitidas.includes(item.filial) ||
+            !gatilhos.includes(item.gatilho) || typeof item.vencimento !== 'string' || item.pagamento != null ||
+            (typeof item.codigo !== 'string' && !Number.isSafeInteger(item.codigo)))) {
+        throw new Error('Dados da fila de cobranças indisponíveis.');
+      }
+      return { itens: (body.itens as (Linha & { gatilho: GatilhoCobranca })[]).map(item => ({
+        d: tituloDaCarteira(item, body.hoje), gatilho: item.gatilho,
+      })), counts: body.gatilhos as Record<GatilhoCobranca, number>, origem, versao: versaoAtual };
+    },
+    enabled: !!fonte, retry: false, staleTime: 15_000, refetchInterval: 30_000,
+  });
+  const vigente = useOrigemVigente(consulta.data?.origem);
+  return { ...consulta, data: vigente && !consulta.isError ? consulta.data : undefined,
+    error: consulta.error ?? (!vigente ? new Error('A fila de cobranças aguarda atualização.') : null) };
+}
+
+export function useTitulosSimulador(fonte: FontePerfilFinanceiro | undefined, atualizacao: number) {
+  const consulta = useQuery({
+    queryKey: ['resumo-simulador-vps', fonte, atualizacao],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ cod_empresa_bi: fonte!.empresa, visao: 'simulador', limit: '100' });
+      const { body, origem, permitidas } = await solicitar(params, fonte!.usuario, undefined, signal);
+      const itens = body.itens as Linha[];
+      if (!titulosValidos(itens, permitidas)) throw new Error('Títulos para simulação indisponíveis.');
+      return { itens: itens.map(item => ({ ...tituloDaCarteira(item, body.hoje),
+        valor: centavos(item.pagamento ? item.original : item.saldo) })), origem };
+    },
+    enabled: !!fonte, retry: false, staleTime: 15_000, refetchInterval: 30_000,
+  });
+  const vigente = useOrigemVigente(consulta.data?.origem);
+  return { ...consulta, data: vigente && !consulta.isError ? consulta.data : undefined,
+    error: consulta.error ?? (!vigente ? new Error('Os títulos para simulação aguardam atualização.') : null) };
 }
 
 export function useResumoPerfilPreparado(fonte: FontePerfilFinanceiro | undefined, cliente: string, pagina: number, versao?: string) {
