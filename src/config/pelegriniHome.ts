@@ -36,7 +36,7 @@ export const pelegriniModules: PelegriniHomeModule[] = [
   },
   {
     title: 'Comercial',
-    description: 'Pedidos, clientes, produtos e cotacoes para decisao rapida no balcao.',
+    description: 'Vendas, metas, clientes e cotações.',
     path: '/comercial/dashboard',
     features: ['Metas', 'Clientes', 'Produtos'],
     moduloKey: 'comercial',
@@ -44,7 +44,7 @@ export const pelegriniModules: PelegriniHomeModule[] = [
   },
   {
     title: 'Operacional',
-    description: 'Estoque, giro e disponibilidade de pecas para acompanhar a execucao.',
+    description: 'Estoque, disponibilidade e giro de peças.',
     path: '/operacional/estoque',
     features: ['Estoque', 'Giro', 'Alertas'],
     moduloKey: 'operacional',
@@ -52,7 +52,7 @@ export const pelegriniModules: PelegriniHomeModule[] = [
   },
   {
     title: 'Financeiro',
-    description: 'Resumo, DRE, variacoes, duplicatas e cobranca em uma leitura gerencial.',
+    description: 'DRE, resultados e contas a receber.',
     path: '/financeiro',
     features: ['Resumo', 'DRE', 'Cobranca'],
     moduloKey: 'financeiro',
@@ -60,7 +60,7 @@ export const pelegriniModules: PelegriniHomeModule[] = [
   },
   {
     title: 'E-Commerce',
-    description: 'Preparacao para anuncios, pedidos e integracao com o Mercado Livre na Casa do Chevrolet.',
+    description: 'Anúncios e pedidos do Mercado Livre.',
     path: '/ecommerce',
     features: ['Anuncios', 'Pedidos', 'Integracao'],
     moduloKey: 'ecommerce',

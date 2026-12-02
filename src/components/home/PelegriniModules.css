@@ -1,0 +1,562 @@
+@font-face {
+  font-family: "Pelegrini Manrope";
+  src: url("/fonts/geografia/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.pelegrini-home[data-view="modules"] {
+  --modules-page: #edf3fa;
+  --modules-panel: #f8fbff;
+  --modules-card: #fcfdff;
+  --modules-text: #112741;
+  --modules-muted: #435975;
+  --modules-line: #cfdae8;
+  --modules-ink: #164e88;
+  --modules-blueprint: #2f5c8b;
+  --modules-ambient-opacity: .13;
+  --modules-logo-filter: brightness(0) saturate(100%) invert(21%) sepia(41%) saturate(1551%) hue-rotate(176deg) brightness(91%) contrast(93%);
+  --modules-glint: var(--pelegrini-accent);
+  --modules-ease: cubic-bezier(.22, 1, .36, 1);
+  max-height: none;
+  overflow: clip;
+  background: var(--modules-page);
+  color: var(--modules-text);
+  font-family: "Pelegrini Manrope", Inter, system-ui, sans-serif;
+}
+
+.dark .pelegrini-home[data-view="modules"] {
+  --modules-page: #081323;
+  --modules-panel: #0c192a;
+  --modules-card: #0f1e31;
+  --modules-text: #f0f5fd;
+  --modules-muted: #a6b8cf;
+  --modules-line: #243b55;
+  --modules-ink: #93c7ff;
+  --modules-blueprint: #a8cdef;
+  --modules-ambient-opacity: .25;
+  --modules-logo-filter: brightness(0) invert(1) drop-shadow(0 3px 14px #041122a0);
+}
+
+.pelegrini-home[data-view="modules"]::before {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(84dvh, 790px);
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(ellipse at 50% 39%, color-mix(in srgb, var(--modules-ink) 19%, transparent), transparent 57%),
+    radial-gradient(ellipse at 14% 0%, color-mix(in srgb, var(--modules-ink) 12%, transparent), transparent 57%);
+  animation: pelegriniModulesBackdrop 840ms var(--modules-ease) both;
+}
+
+.pelegrini-home[data-view="modules"]::after {
+  --modules-backdrop-opacity: .32;
+  --modules-grid-line: color-mix(in srgb, var(--modules-ink) 11%, transparent);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background-image:
+    linear-gradient(var(--modules-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--modules-grid-line) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: linear-gradient(transparent 25%, black);
+  opacity: var(--modules-backdrop-opacity);
+  animation: pelegriniModulesBackdrop 840ms var(--modules-ease) both;
+}
+
+.pelegrini-modules-ambient {
+  --modules-backdrop-opacity: var(--modules-ambient-opacity);
+  position: absolute;
+  inset-block-start: clamp(105px, 18dvh, 190px);
+  inset-inline-end: -5vw;
+  z-index: -1;
+  width: clamp(430px, 62vw, 1040px);
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  mask-image: radial-gradient(ellipse at 64% 48%, black 14%, transparent 74%);
+  opacity: var(--modules-backdrop-opacity);
+  animation: pelegriniModulesBackdrop 1020ms var(--modules-ease) both;
+}
+
+.pelegrini-home-modules-shell {
+  display: grid;
+  width: min(calc(100% - clamp(24px, 6vw, 104px)), 1380px);
+  min-height: 100dvh;
+  grid-template-rows: auto 1fr;
+  gap: clamp(14px, 3dvh, 30px);
+  margin-inline: auto;
+  padding-block: clamp(14px, 3dvh, 30px) clamp(24px, 8dvh, 82px);
+}
+
+.pelegrini-modules-content {
+  width: min(100%, 1120px);
+  min-width: 0;
+  align-self: center;
+  justify-self: center;
+}
+
+.pelegrini-home-modules-toolbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-home-account-actions,
+.pelegrini-home-modules-toolbar .pelegrini-home-account {
+  flex-wrap: nowrap;
+  gap: clamp(4px, .7vw, 10px);
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-home-account > span {
+  display: block;
+  min-width: 0;
+  max-width: clamp(110px, 16vw, 230px);
+  overflow: hidden;
+  color: var(--modules-muted);
+  font-size: .78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.pelegrini-home-modules-toolbar .pelegrini-home-account > span svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 6px;
+  vertical-align: -.16em;
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-modules-control {
+  display: inline-flex;
+  width: auto;
+  min-width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-inline: 12px;
+  border: 1px solid var(--modules-line);
+  border-radius: 9px;
+  background: var(--modules-panel);
+  color: var(--modules-text);
+  font-size: .79rem;
+  font-weight: 720;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 200ms var(--modules-ease);
+}
+
+.pelegrini-modules-control svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 210ms var(--modules-ease);
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-modules-branch {
+  border-color: color-mix(in srgb, var(--modules-ink) 32%, var(--modules-line));
+  color: var(--modules-ink);
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-modules-theme {
+  width: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-modules-control:active {
+  transform: scale(.97);
+}
+
+.pelegrini-home-modules-toolbar .pelegrini-modules-control:focus-visible,
+.pelegrini-home-module-card:focus-visible {
+  outline: 2px solid var(--modules-ink);
+  outline-offset: 3px;
+}
+
+.pelegrini-modules-hero {
+  position: relative;
+  display: grid;
+  min-height: clamp(218px, 39dvh, 340px);
+  isolation: isolate;
+}
+
+.pelegrini-modules-art {
+  position: relative;
+  display: grid;
+  min-height: 100%;
+  min-width: 0;
+  width: min(100%, 690px);
+  justify-self: center;
+  place-items: center;
+}
+
+.pelegrini-modules-art::before,
+.pelegrini-modules-art::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+}
+
+.pelegrini-modules-art::before {
+  --modules-art-grid-line: color-mix(in srgb, var(--modules-blueprint) 17%, transparent);
+  background-image:
+    linear-gradient(to right, var(--modules-art-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--modules-art-grid-line) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse at center, black 5%, transparent 71%);
+}
+
+.pelegrini-modules-art::after {
+  inset: 0 -13%;
+  background: linear-gradient(110deg, transparent 43%, color-mix(in srgb, var(--modules-blueprint) 11%, transparent) 50%, transparent 57%);
+  mask-image: radial-gradient(ellipse, black, transparent 68%);
+  animation: pelegriniModulesSweep 1180ms var(--modules-ease) both;
+}
+
+.pelegrini-modules-drawing {
+  --rotor-size: clamp(188px, min(33vw, 33dvh), 310px);
+  --drawing-rotation: -19deg;
+  --rotor-line: color-mix(in srgb, var(--modules-blueprint) 50%, transparent);
+  --rotor-line-light: color-mix(in srgb, var(--modules-blueprint) 28%, transparent);
+  position: absolute;
+  display: grid;
+  width: var(--rotor-size);
+  aspect-ratio: 1;
+  place-items: center;
+  opacity: .72;
+  animation: pelegriniModulesDrawing 1050ms var(--modules-ease) both;
+}
+
+.pelegrini-home[data-branch="transmissao"] .pelegrini-modules-drawing {
+  --drawing-rotation: 19deg;
+}
+
+.pelegrini-modules-axis {
+  --axis-line: linear-gradient(90deg, transparent, var(--rotor-line-light) 27% 73%, transparent);
+  position: absolute;
+  inset: -5% -13%;
+  background:
+    linear-gradient(0deg, transparent, var(--rotor-line-light) 27% 73%, transparent) center / 1px 100% no-repeat,
+    var(--axis-line) center / 100% 1px no-repeat;
+}
+
+.pelegrini-modules-rotor {
+  position: absolute;
+  inset: 3%;
+  border: 1px solid var(--rotor-line);
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 31%, var(--rotor-line-light) 31.4% 31.8%, transparent 32.1% 40%, var(--rotor-line-light) 40.3% 40.7%, transparent 41% 56%, var(--rotor-line-light) 56.4% 56.8%, transparent 57% 63%, var(--rotor-line) 63.4% 63.8%, transparent 64.1%);
+  transition: transform 700ms var(--modules-ease);
+}
+
+.pelegrini-modules-rotor::before {
+  position: absolute;
+  inset: 5%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--rotor-line) 0deg 1.1deg, transparent 1.3deg 12deg);
+  mask-image: radial-gradient(circle, transparent 61%, black 61.5% 67%, transparent 67.5%);
+  content: "";
+}
+
+.pelegrini-home[data-branch="transmissao"] .pelegrini-modules-rotor::before {
+  inset: 0;
+  background: repeating-conic-gradient(var(--rotor-line) 0deg 4deg, transparent 4.2deg 10deg);
+  mask-image: radial-gradient(circle, transparent 62%, black 62.5% 69%, transparent 69.5%);
+}
+
+.pelegrini-modules-rotor::after {
+  position: absolute;
+  inset: 19%;
+  border: 1px dashed var(--rotor-line);
+  border-radius: 50%;
+  content: "";
+}
+
+.pelegrini-modules-orbit {
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  animation: pelegriniModulesOrbit 2300ms var(--modules-ease) both;
+}
+
+.pelegrini-modules-orbit::before {
+  position: absolute;
+  top: -3px;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--modules-glint);
+  box-shadow: 0 0 18px var(--modules-glint);
+  content: "";
+}
+
+.pelegrini-modules-art .pelegrini-modules-signature {
+  position: relative;
+  z-index: 1;
+  width: min(56%, 342px);
+  height: auto;
+  padding-block: 6px;
+  animation: pelegriniModulesLogo 790ms var(--modules-ease) 150ms both;
+}
+
+.pelegrini-modules-art .pelegrini-modules-signature.transmissao {
+  width: min(68%, 390px);
+}
+
+.pelegrini-home[data-view="modules"] .pelegrini-modules-art .pelegrini-modules-signature img {
+  filter: var(--modules-logo-filter);
+}
+
+.pelegrini-home-modules {
+  margin-top: clamp(7px, 1.5dvh, 15px);
+}
+
+.pelegrini-home-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr));
+  gap: clamp(10px, 1.4vw, 18px);
+}
+
+.pelegrini-modules-card-entry {
+  min-width: 0;
+  animation: pelegriniModulesEntry 420ms var(--modules-ease) both;
+  animation-delay: calc(var(--module-order, 0) * 45ms + 100ms);
+}
+
+.pelegrini-home-module-card {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: clamp(126px, 20dvh, 162px);
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  gap: 7px 12px;
+  padding: clamp(14px, 2vw, 23px);
+  border: 1px solid var(--modules-line);
+  border-radius: 10px;
+  background-color: var(--modules-card);
+  background-image: linear-gradient(150deg, color-mix(in srgb, var(--modules-ink) 9%, transparent), transparent 48%);
+  color: var(--modules-text);
+  text-align: start;
+  transition: border-color 180ms ease, background-color 180ms ease, transform 230ms var(--modules-ease);
+}
+
+.pelegrini-home-module-card::after {
+  position: absolute;
+  right: 18px;
+  bottom: 0;
+  left: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--modules-ink), transparent);
+  opacity: 0;
+  pointer-events: none;
+  content: "";
+  transition: opacity 180ms ease;
+}
+
+.pelegrini-home-module-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--modules-ink) 20%, var(--modules-line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--modules-ink) 9%, transparent);
+  color: var(--modules-ink);
+  transition: transform 220ms var(--modules-ease);
+}
+
+.pelegrini-home-module-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.pelegrini-home-module-arrow {
+  width: 19px;
+  height: 19px;
+  align-self: center;
+  color: var(--modules-muted);
+  transition: transform 220ms var(--modules-ease), color 180ms ease;
+}
+
+.pelegrini-home-module-title,
+.pelegrini-home-module-description {
+  grid-column: 1 / -1;
+}
+
+.pelegrini-home-module-title {
+  font-size: clamp(1.025rem, 1.7vw, 1.33rem);
+  font-weight: 790;
+  line-height: 1.2;
+  letter-spacing: -.028em;
+}
+
+.pelegrini-home-module-description,
+.pelegrini-modules-status {
+  color: var(--modules-muted);
+  font-size: .85rem;
+  line-height: 1.5;
+}
+
+.pelegrini-modules-status {
+  padding: 16px;
+  border: 1px solid var(--modules-line);
+  border-radius: 8px;
+  background: var(--modules-card);
+}
+
+.pelegrini-home-module-card:focus-visible,
+.pelegrini-home-modules-toolbar .pelegrini-modules-control:focus-visible {
+  border-color: var(--modules-ink);
+  background-color: color-mix(in srgb, var(--modules-ink) 7%, var(--modules-card));
+}
+
+.pelegrini-home-module-card:focus-visible::after {
+  opacity: .8;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pelegrini-home-modules-toolbar .pelegrini-modules-control:hover {
+    border-color: color-mix(in srgb, var(--modules-ink) 48%, var(--modules-line));
+    background: color-mix(in srgb, var(--modules-ink) 8%, var(--modules-panel));
+    color: var(--modules-ink);
+  }
+
+  .pelegrini-modules-control:hover svg { transform: translateY(-1px); }
+  .pelegrini-modules-art:hover .pelegrini-modules-rotor { transform: rotate(12deg) scale(1.025); }
+
+  .pelegrini-home-module-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--modules-ink) 53%, var(--modules-line));
+    background-color: color-mix(in srgb, var(--modules-ink) 5%, var(--modules-card));
+  }
+
+  .pelegrini-home-module-card:hover::after { opacity: .8; }
+  .pelegrini-home-module-card:hover .pelegrini-home-module-arrow { transform: translateX(4px); color: var(--modules-ink); }
+  .pelegrini-home-module-card:hover .pelegrini-home-module-icon { transform: translateY(-2px); }
+}
+
+.pelegrini-home-module-card:active { transform: translateY(1px); }
+
+@media (max-width: 920px) {
+  .pelegrini-home-modules-toolbar .pelegrini-home-account > span { display: none; }
+}
+
+@media (max-width: 760px) {
+  .pelegrini-home-module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 570px) {
+  .pelegrini-modules-control-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+  }
+
+  .pelegrini-home-modules-toolbar .pelegrini-modules-control { padding-inline: 10px; }
+  .pelegrini-home-modules-toolbar .pelegrini-modules-theme { padding-inline: 0; }
+  .pelegrini-home-modules-toolbar .pelegrini-modules-branch { padding-inline: 11px; }
+
+  .pelegrini-modules-content { align-self: start; }
+
+  .pelegrini-home[data-view="modules"]::before {
+    background: radial-gradient(ellipse at 50% 25%, color-mix(in srgb, var(--modules-ink) 16%, transparent), transparent 65%);
+  }
+
+  .pelegrini-modules-ambient {
+    --modules-backdrop-opacity: calc(var(--modules-ambient-opacity) * .6);
+    inset-block-start: 40px;
+    inset-inline-end: -18vw;
+    width: 130vw;
+  }
+
+  .pelegrini-modules-hero {
+    min-height: clamp(166px, 50vw, 220px);
+  }
+
+  .pelegrini-modules-art {
+    min-height: 0;
+  }
+
+  .pelegrini-modules-drawing { --rotor-size: clamp(140px, 42vw, 186px); }
+  .pelegrini-modules-art .pelegrini-modules-signature { width: min(64%, 232px); }
+  .pelegrini-modules-art .pelegrini-modules-signature.transmissao { width: min(76%, 274px); }
+  .pelegrini-home-module-grid { grid-template-columns: minmax(0, 1fr); }
+
+  .pelegrini-home-module-card {
+    min-height: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 3px 12px;
+  }
+
+  .pelegrini-home-module-icon { grid-column: 1; grid-row: 1 / 3; align-self: center; margin: 0; }
+  .pelegrini-home-module-title { grid-column: 2; grid-row: 1; }
+  .pelegrini-home-module-description { grid-column: 2; grid-row: 2; }
+  .pelegrini-home-module-arrow { grid-column: 3; grid-row: 1 / 3; width: 17px; height: 17px; }
+}
+
+@keyframes pelegriniModulesBackdrop {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: var(--modules-backdrop-opacity, 1); transform: translateY(0); }
+}
+
+@keyframes pelegriniModulesEntry {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pelegriniModulesLogo {
+  from { opacity: 0; transform: translateY(9px) scale(.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pelegriniModulesDrawing {
+  from { opacity: 0; transform: rotate(var(--drawing-rotation)) scale(.92); }
+  to { opacity: .72; transform: rotate(0) scale(1); }
+}
+
+@keyframes pelegriniModulesSweep {
+  from { opacity: 0; transform: translateX(-37%); }
+  33% { opacity: .9; }
+  to { opacity: 0; transform: translateX(40%); }
+}
+
+@keyframes pelegriniModulesOrbit {
+  from { transform: rotate(-85deg); }
+  to { transform: rotate(52deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pelegrini-home[data-view="modules"]::before,
+  .pelegrini-home[data-view="modules"]::after,
+  .pelegrini-modules-ambient,
+  .pelegrini-home-modules-shell *,
+  .pelegrini-home-modules-shell *::before,
+  .pelegrini-home-modules-shell *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .pelegrini-modules-art::after { opacity: 0; }
+  .pelegrini-modules-orbit { rotate: 52deg; }
+}

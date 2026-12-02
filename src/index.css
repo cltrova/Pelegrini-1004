@@ -2183,80 +2183,8 @@
 .pelegrini-home-branch-name svg { width: 17px; height: 17px; color: #1779db; transition: transform 300ms ease; }
 .pelegrini-home-branch-card:hover .pelegrini-home-branch-name svg { transform: translateX(3px); }
 
-.pelegrini-home-modules-shell { width: min(100% - 2rem, 1540px); margin: 0 auto; padding: clamp(14px, 2.4dvh, 22px) 0 clamp(18px, 3dvh, 34px); }
-.pelegrini-home-modules-toolbar { display: flex; min-height: 44px; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 14px; }
-.pelegrini-home-modules-toolbar > span { color: hsl(var(--muted-foreground)); font-size: 0.75rem; }
-.pelegrini-home-back-button { display: inline-flex; min-height: 40px; align-items: center; gap: 0.5rem; padding: 0 0.85rem; border: 1px solid hsl(var(--border)); border-radius: 6px; font-size: 0.84rem; font-weight: 650; transition: border-color 260ms ease, color 260ms ease, background-color 260ms ease; }
-.pelegrini-home-back-button:hover { border-color: var(--pelegrini-primary); color: var(--pelegrini-primary); background: hsl(var(--muted) / 0.35); }
-.pelegrini-home-back-button svg { width: 17px; height: 17px; }
-
-.pelegrini-home-carousel {
-  position: relative;
-  display: grid;
-  min-height: clamp(190px, 31dvh, 250px);
-  overflow: hidden;
-  grid-template-columns: 55% 45%;
-  border: 1px solid var(--home-border);
-  border-radius: 8px;
-  background: var(--pelegrini-primary);
-  color: white;
-  box-shadow: 0 18px 44px -34px rgb(5 45 88 / 0.7);
-}
-.pelegrini-home-carousel-copy { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; padding: clamp(22px, 3.2dvh, 32px) 34px; background: var(--pelegrini-primary); }
-.pelegrini-home-carousel-copy > span { font-size: 0.68rem; font-weight: 750; text-transform: uppercase; }
-.pelegrini-home-carousel-copy h1 { max-width: 680px; margin: 0.45rem 0 0; font-size: 1.7rem; line-height: 1.15; }
-.pelegrini-home-carousel-copy p { max-width: 680px; margin: 0.75rem 0 0; color: rgb(255 255 255 / 0.78); font-size: 0.82rem; line-height: 1.6; }
-.pelegrini-home-carousel-meta { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
-.pelegrini-home-carousel-meta span { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.68rem; font-weight: 650; }
-.pelegrini-home-carousel-meta svg { width: 16px; height: 16px; }
-.pelegrini-home-carousel-photos { position: relative; min-height: clamp(190px, 31dvh, 250px); overflow: hidden; }
-.pelegrini-home-carousel-photos::after { content: ''; position: absolute; inset: 0; z-index: 1; box-shadow: inset 18px 0 24px -20px rgb(2 25 50 / 0.8); }
-.pelegrini-home-carousel-photos > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.035); transition: opacity 1300ms cubic-bezier(.22,.7,.18,1), transform 6s ease-out; }
-.pelegrini-home-carousel-photos > img[data-active='true'] { opacity: 1; transform: scale(1); }
-.pelegrini-home-carousel-dots { position: absolute; z-index: 2; left: 50%; bottom: 14px; display: flex; transform: translateX(-50%); gap: 6px; }
-.pelegrini-home-carousel-dots span { width: 7px; height: 7px; border: 1px solid rgb(255 255 255 / 0.65); border-radius: 50%; background: transparent; transition: background-color 500ms ease, transform 500ms ease; }
-.pelegrini-home-carousel-dots span[data-active='true'] { background: white; transform: scale(1.18); }
-
-.pelegrini-home-modules { margin-top: clamp(14px, 2.4dvh, 22px); }
-.pelegrini-home-modules > h2 { margin: 0 0 14px; font-size: 1.22rem; font-weight: 760; }
-.pelegrini-home-module-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-.pelegrini-home-module-card {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: clamp(154px, 24dvh, 194px);
-  flex: 1 1 280px;
-  max-width: calc((100% - 28px) / 3);
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 18px;
-  overflow: hidden;
-  border: 1px solid var(--home-border);
-  border-top: 3px solid var(--pelegrini-secondary);
-  border-radius: 8px;
-  background: var(--home-surface);
-  text-align: left;
-  transition: transform 360ms cubic-bezier(.22,.7,.18,1), border-color 360ms ease, box-shadow 420ms ease;
-}
-.pelegrini-home-module-card:hover { transform: translateY(-3px); border-color: var(--pelegrini-secondary); box-shadow: 0 16px 34px -28px rgb(5 45 88 / 0.7); }
-.pelegrini-home-module-card:focus-visible { outline: 2px solid var(--pelegrini-secondary); outline-offset: 2px; }
-.pelegrini-home-module-icon { display: grid; width: 42px; height: 42px; margin-bottom: 16px; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--pelegrini-primary) 9%, hsl(var(--card))); color: var(--pelegrini-secondary); }
-.pelegrini-home-module-icon svg { width: 20px; height: 20px; }
-.pelegrini-home-module-arrow { position: absolute; top: 20px; right: 18px; width: 17px; height: 17px; color: hsl(var(--muted-foreground)); transition: transform 300ms ease, color 300ms ease; }
-.pelegrini-home-module-card:hover .pelegrini-home-module-arrow { transform: translateX(3px); color: var(--pelegrini-secondary); }
-.pelegrini-home-module-title { color: var(--pelegrini-secondary); font-size: 0.68rem; font-weight: 750; text-transform: uppercase; }
-.pelegrini-home-module-card strong { margin-top: 0.3rem; font-size: 0.94rem; }
-.pelegrini-home-module-card > p { margin: 0.55rem 0 0; color: hsl(var(--muted-foreground)); font-size: 0.73rem; line-height: 1.55; }
-.pelegrini-home-module-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: auto; padding-top: 0.85rem; }
-.pelegrini-home-module-tags > span { padding: 0.17rem 0.42rem; border: 1px solid hsl(var(--border)); border-radius: 4px; color: hsl(var(--muted-foreground)); font-size: 0.62rem; }
-
 @keyframes pelegriniHomeBlueprint { from { transform: scale(0.994) translateY(2px); } to { transform: scale(1.012) translateY(-2px); } }
 @keyframes pelegriniHomeFlow { to { stroke-dashoffset: -110; } }
-
-@media (max-width: 980px) {
-  .pelegrini-home-module-card { max-width: calc((100% - 14px) / 2); }
-  .pelegrini-home-carousel { grid-template-columns: 58% 42%; }
-}
 
 @media (max-width: 680px) {
   .pelegrini-home { max-height: none; overflow-y: auto; }
@@ -2285,14 +2213,7 @@
   .pelegrini-home-blueprint.transmissao { right: -28%; }
   .pelegrini-home-links { opacity: 0.14; }
   .pelegrini-home-cursor-glow { display: none; }
-  .pelegrini-home-modules-shell { width: min(100% - 1.25rem, 1540px); padding-top: 16px; }
-  .pelegrini-home-modules-toolbar > span { display: none; }
-  .pelegrini-home-carousel { grid-template-columns: 1fr; }
-  .pelegrini-home-carousel-copy { padding: 24px 22px; }
-  .pelegrini-home-carousel-copy h1 { font-size: 1.35rem; }
-  .pelegrini-home-carousel-photos { min-height: 210px; order: -1; }
-  .pelegrini-home-carousel-photos::after { box-shadow: inset 0 -18px 24px -20px rgb(2 25 50 / 0.8); }
-  .pelegrini-home-module-card { min-height: 190px; max-width: 100%; flex-basis: 100%; }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

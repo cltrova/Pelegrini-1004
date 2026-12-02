@@ -180,22 +180,21 @@ describe('Pelegrini visual foundation', () => {
     expect(screen.queryByText('Cotacoes')).not.toBeInTheDocument();
   });
 
-  it('composes desktop Home directly as the technical module grid for the active branch', () => {
+  it('composes desktop Home directly with the active branch mark and its modules', () => {
     const { container } = render(<MemoryRouter><HomePage /></MemoryRouter>);
 
     expect(screen.queryByRole('heading', { level: 1, name: 'Escolha a filial' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: /^M[oó]dulos$/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Módulos' })).toHaveClass('sr-only');
+    expect(screen.getByRole('img', { name: 'Casa da Transmissão' })).toBeInTheDocument();
     expect(container.querySelector('[data-home-modules]')).toHaveClass('pelegrini-home-module-grid');
     expect(container.querySelectorAll('.pelegrini-home-module-card')).toHaveLength(3);
     expect(screen.queryByText('WhatsApp')).not.toBeInTheDocument();
-    const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8');
-    expect(css).toContain('justify-content: center');
-    expect(screen.getByRole('button', { name: /Configuracoes/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Lovable|BI Reports/i);
     expect(container.querySelector('[class*="gradient"]')).not.toBeInTheDocument();
   });
 
-  it('composes mobile Home as one contained column with 44 px controls', () => {
+  it('composes mobile Home with a contained grid and labelled controls', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
 
     const { container } = render(<MemoryRouter><HomeMobilePage /></MemoryRouter>);
@@ -212,7 +211,7 @@ describe('Pelegrini visual foundation', () => {
       expect(card).toHaveClass('pelegrini-home-module-card');
     });
     expect(container.querySelector('[class*="w-screen"]')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Configuracoes/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Lovable|BI Reports/i);
   });
 
@@ -243,8 +242,9 @@ describe('Pelegrini visual foundation', () => {
     expect(cchHome.style.getPropertyValue('--pelegrini-secondary')).toBe('#0A67BF');
     expect(cchHome.style.getPropertyValue('--pelegrini-accent')).toBe('#E8B923');
     expect(cchHome.style.getPropertyValue('--pelegrini-accent')).not.toBe(ctHome.style.getPropertyValue('--pelegrini-accent'));
-    expect(screen.getByText('Filial selecionada: Casa do Chevrolet')).toBeInTheDocument();
-    expect(cchHome.querySelector('header')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Casa do Chevrolet' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Filial selecionada/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ações da filial' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Trocar filial/i })).toBeInTheDocument();
 
     cchDesktop.unmount();

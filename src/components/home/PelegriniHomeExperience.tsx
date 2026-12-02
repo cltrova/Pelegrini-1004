@@ -1,23 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
-  Clock3,
   LogOut,
-  MapPin,
   MessageSquare,
   Settings,
-  ShieldCheck,
   ShoppingCart,
   Store,
   TrendingUp,
-  Truck,
+  UserRound,
+  Warehouse,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { ModuleDetailsDialog } from '@/components/common/ModuleDetailsDialog';
 import { Button } from '@/components/ui/button';
-import { getPelegriniModuleIdentity, type PelegriniModuleKey } from '@/config/pelegriniIdentity';
 import { getPelegriniVisibleModules, pelegriniAdminEntry, type PelegriniHomeModule } from '@/config/pelegriniHome';
 import { PELEGRINI_THEMES } from '@/config/pelegriniTheme';
 import { getFilialAccessState } from '@/utils/filialAccess';
@@ -27,6 +24,7 @@ import { useEmpresaSelecionada } from '@/contexts/EmpresaSelecionadaContext';
 import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import { useUserModulePermissions } from '@/hooks/useUserModulePermissions';
 import { TransmissionFullLogo } from '@/components/pelegrini/TransmissionFullLogo';
+import './PelegriniModules.css';
 
 type HomeBranch = 'transmissao' | 'chevrolet';
 
@@ -42,54 +40,25 @@ interface PelegriniHomeExperienceProps {
 const moduleIcons: Record<PelegriniHomeModule['accent'], ModuleItem['icon']> = {
   emerald: MessageSquare,
   purple: ShoppingCart,
-  orange: Truck,
+  orange: Warehouse,
   blue: TrendingUp,
   cyan: Store,
 };
 
 const branchPresentation: Record<HomeBranch, {
   name: string;
-  subtitle: string;
   logo: string;
   blueprint: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  metaOne: string;
-  metaTwo: string;
-  photos: string[];
 }> = {
   chevrolet: {
     name: 'Casa do Chevrolet',
-    subtitle: 'Peças originais, agilidade e confiança desde 1992',
     logo: '/brand/casa-chevrolet-wordmark.png',
     blueprint: '/brand/home/blueprint-chevrolet.png',
-    eyebrow: 'Central Casa do Chevrolet',
-    title: 'Sua operação Chevrolet em um só lugar',
-    description: 'Atendimento, pedidos, estoque e resultados conectados com a agilidade de quem entende de peças originais.',
-    metaOne: 'Peças originais',
-    metaTwo: 'Desde 1992',
-    photos: [
-      '/brand/home/chevrolet-fachada.jpg',
-      '/brand/home/chevrolet-balcao-pecas.png',
-      '/brand/home/chevrolet-componentes.png',
-    ],
   },
   transmissao: {
     name: 'Casa da Transmissão',
-    subtitle: 'Câmbio, diferencial e motor com especialização técnica',
     logo: '/brand/home/transmissao-transparent.png',
     blueprint: '/brand/home/blueprint-transmissao.png',
-    eyebrow: 'Central Casa da Transmissão',
-    title: 'Precisão técnica para mover toda a operação',
-    description: 'Atendimento, pedidos, estoque e resultados conectados à experiência em transmissão, motor e veículos pesados.',
-    metaOne: 'Distribuidora ZF',
-    metaTwo: 'Especialização técnica',
-    photos: [
-      '/brand/home/transmissao-fachada.png',
-      '/brand/home/transmissao-cambio-pesado.png',
-      '/brand/home/transmissao-estoque-tecnico.png',
-    ],
   },
 };
 
@@ -131,6 +100,8 @@ function TechnicalBackdrop({ focusedBranch }: { focusedBranch: HomeBranch | null
 export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperienceProps) {
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusNextView = useRef(false);
   const { isAuthenticated, user, logout, isVendedor, isGerencial, canAccessSettings, codEmpresa: codEmpresaUsuario, profile } = useAuth();
   const { hasModulo, isMaster, isLoading: empresaLoading } = useEmpresaConfig();
   const { permissions, hasUserModuleAccess, isLoading: permissionsLoading } = useUserModulePermissions();
@@ -140,7 +111,6 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
     filialAtiva === 'transmissao' || filialAtiva === 'chevrolet' ? filialAtiva : null
   ));
   const [focusedBranch, setFocusedBranch] = useState<HomeBranch | null>(null);
-  const [slideIndex, setSlideIndex] = useState(0);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [selectedModuleForDetails, setSelectedModuleForDetails] = useState<ModuleItem | null>(null);
   const codEmpresaParaFilial = isMaster ? '1004' : codEmpresaUsuario;
@@ -172,47 +142,38 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
   }, [empresaLoading, isAuthenticated, isGerencial, isMaster, isVendedor, navigate, permissionsLoading, sellerGeographyOnly, sellerHasMarketplaceAccess]);
 
   useEffect(() => {
-    if (!selectedBranch) return undefined;
-    const timer = window.setInterval(() => {
-      setSlideIndex((current) => (current + 1) % branchPresentation[selectedBranch].photos.length);
-    }, 5600);
-    return () => window.clearInterval(timer);
+    if (!focusNextView.current) return;
+    focusNextView.current = false;
+    headingRef.current?.focus();
   }, [selectedBranch]);
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
-    let frame = 0;
-    let targetX = window.innerWidth / 2;
-    let targetY = window.innerHeight / 2;
-    let currentX = targetX;
-    let currentY = targetY;
+    if (!root || selectedBranch || !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const trackPointer = (event: PointerEvent) => {
-      targetX = event.clientX;
-      targetY = event.clientY;
-      const ambientX = ((event.clientX / window.innerWidth) - 0.5) * 10;
-      const ambientY = ((event.clientY / window.innerHeight) - 0.5) * 8;
-      root.style.setProperty('--home-ambient-x', `${ambientX}px`);
-      root.style.setProperty('--home-ambient-y', `${ambientY}px`);
-      root.style.setProperty('--home-ambient-x-reverse', `${ambientX * -0.5}px`);
-      root.style.setProperty('--home-ambient-y-reverse', `${ambientY * -0.5}px`);
-    };
-    const animate = () => {
-      currentX += (targetX - currentX) * 0.085;
-      currentY += (targetY - currentY) * 0.085;
-      root.style.setProperty('--home-glow-x', `${currentX}px`);
-      root.style.setProperty('--home-glow-y', `${currentY}px`);
-      frame = window.requestAnimationFrame(animate);
+    let frame = 0;
+    const trackPointer = ({ clientX, clientY }: PointerEvent) => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const x = (clientX / window.innerWidth - 0.5) * 10;
+        const y = (clientY / window.innerHeight - 0.5) * 8;
+        root.style.setProperty('--home-glow-x', `${clientX}px`);
+        root.style.setProperty('--home-glow-y', `${clientY}px`);
+        root.style.setProperty('--home-ambient-x', `${x}px`);
+        root.style.setProperty('--home-ambient-y', `${y}px`);
+        root.style.setProperty('--home-ambient-x-reverse', `${-x / 2}px`);
+        root.style.setProperty('--home-ambient-y-reverse', `${-y / 2}px`);
+        frame = 0;
+      });
     };
 
     window.addEventListener('pointermove', trackPointer, { passive: true });
-    frame = window.requestAnimationFrame(animate);
     return () => {
       window.removeEventListener('pointermove', trackPointer);
       window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [selectedBranch]);
 
   const getFinanceiroEntryPath = () => {
     if ((permissions?.modulo_resumo || isMaster) && hasModulo('resumo')) return '/financeiro/resumo';
@@ -225,7 +186,7 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
     if (!filialAccess.available.some((filial) => filial.id === branch)) return;
     if (isMaster) setEmpresaSelecionada('1004');
     setFilialAtivaForEmpresa(codEmpresaParaFilial, branch);
-    setSlideIndex(0);
+    focusNextView.current = true;
     setFocusedBranch(null);
     setSelectedBranch(branch);
   };
@@ -250,19 +211,33 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
     '--pelegrini-accent': theme.accent,
   } as CSSProperties;
 
+  function changeBranch() {
+    focusNextView.current = true;
+    setSelectedBranch(null);
+  }
+
   const accountActions = (
     <div className="pelegrini-home-account-actions">
       {canAccessSettings && (
-        <button type="button" className="pelegrini-home-icon-button" aria-label="Configuracoes" title="Configurações" onClick={() => navigate(pelegriniAdminEntry.path)}>
-          <Settings />
+        <button type="button" className={selectedBranch ? 'pelegrini-modules-control' : 'pelegrini-home-icon-button'}
+          aria-label="Configurações" title="Configurações" onClick={() => navigate(pelegriniAdminEntry.path)}>
+          <Settings aria-hidden="true" />
+          {selectedBranch && <span className="pelegrini-modules-control-label">Configurações</span>}
         </button>
       )}
-      <ThemeToggle />
+      <ThemeToggle className={selectedBranch ? 'pelegrini-modules-control pelegrini-modules-theme' : undefined} />
       {isAuthenticated && (
         <div className="pelegrini-home-account">
-          <span>{user?.email}</span>
-          <Button variant="outline" size={mobile ? 'icon' : 'sm'} onClick={logout} aria-label="Sair" className="gap-2">
-            <LogOut className="h-4 w-4" />{!mobile && <span>Sair</span>}
+          {user?.email && (
+            <span title={user.email}>
+              {selectedBranch && <UserRound aria-hidden="true" />}
+              {user.email}
+            </span>
+          )}
+          <Button variant="outline" size={mobile ? 'icon' : 'sm'} onClick={logout} aria-label="Sair"
+            className={selectedBranch ? 'pelegrini-modules-control' : 'gap-2'}>
+            <LogOut aria-hidden="true" className="size-4" />
+            {(selectedBranch || !mobile) && <span className={selectedBranch ? 'pelegrini-modules-control-label' : undefined}>Sair</span>}
           </Button>
         </div>
       )}
@@ -279,12 +254,16 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
       data-view={selectedBranch ? 'modules' : 'selection'}
       style={rootStyle}
     >
-      {!selectedBranch && <TechnicalBackdrop focusedBranch={focusedBranch} />}
+      {selectedBranch ? (
+        <img className="pelegrini-modules-ambient" src={branchPresentation[selectedBranch].blueprint} alt="" decoding="async" />
+      ) : (
+        <TechnicalBackdrop focusedBranch={focusedBranch} />
+      )}
 
       {!selectedBranch ? (
         <main className="pelegrini-home-selection">
           {accountActions}
-          <h1>Escolha a filial</h1>
+          <h1 ref={headingRef} tabIndex={-1}>Escolha a filial</h1>
           <section className="pelegrini-home-branch-grid" aria-label="Filiais disponíveis">
             {(filialAccess.items.filter((item) => item.id === 'chevrolet' || item.id === 'transmissao') as Array<typeof filialAccess.items[number] & { id: HomeBranch }>).map((filial) => (
               <button
@@ -307,53 +286,54 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
           </section>
         </main>
       ) : (
-        <main className="pelegrini-home-modules-shell">
-          <div className="pelegrini-home-modules-toolbar">
-            <button type="button" className="pelegrini-home-back-button" onClick={() => setSelectedBranch(null)}><ArrowLeft />Trocar filial</button>
-            <span>Filial selecionada: {branchPresentation[selectedBranch].name}</span>
+        <main className="pelegrini-home-modules-shell" key={selectedBranch}>
+          <header className="pelegrini-home-modules-toolbar" role="group" aria-label="Ações da filial">
+            <button type="button" className="pelegrini-modules-control pelegrini-modules-branch" onClick={changeBranch}>
+              <ArrowLeftRight aria-hidden="true" />
+              <span>Trocar filial</span>
+            </button>
             {accountActions}
+          </header>
+
+          <div className="pelegrini-modules-content">
+            <section className="pelegrini-modules-hero" aria-labelledby="home-modules-title">
+              <h1 id="home-modules-title" className="sr-only" ref={headingRef} tabIndex={-1}>Módulos</h1>
+              <div className="pelegrini-modules-art">
+                <div className="pelegrini-modules-drawing" aria-hidden="true">
+                  <span className="pelegrini-modules-axis" />
+                  <span className="pelegrini-modules-rotor" />
+                  <span className="pelegrini-modules-orbit" />
+                </div>
+                <LayeredBrandLogo branch={selectedBranch} fullWhite className="pelegrini-modules-signature" />
+              </div>
+            </section>
+
+            <section className="pelegrini-home-modules" aria-label="Módulos disponíveis">
+              {visibleModules.length > 0 ? (
+                <div className="pelegrini-home-module-grid" data-home-modules>
+                  {visibleModules.map((module, index) => {
+                    const Icon = module.icon;
+                    return (
+                      <div className="pelegrini-modules-card-entry" key={module.moduloKey}
+                        style={{ '--module-order': index } as CSSProperties}>
+                        <button type="button" className="pelegrini-home-module-card" onClick={() => handleModuleClick(module)}
+                          disabled={module.disabled}>
+                          <span className="pelegrini-home-module-icon"><Icon aria-hidden="true" /></span>
+                          <ArrowRight className="pelegrini-home-module-arrow" aria-hidden="true" />
+                          <span className="pelegrini-home-module-title">{module.title}</span>
+                          <span className="pelegrini-home-module-description">{module.description}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="pelegrini-modules-status" role="status">
+                  {empresaLoading || permissionsLoading ? 'Carregando módulos…' : 'Nenhum módulo disponível para este perfil.'}
+                </p>
+              )}
+            </section>
           </div>
-
-          <section className="pelegrini-home-carousel" aria-label={`Imagens da ${branchPresentation[selectedBranch].name}`}>
-            <div className="pelegrini-home-carousel-copy">
-              <span>{branchPresentation[selectedBranch].eyebrow}</span>
-              <h1>{branchPresentation[selectedBranch].title}</h1>
-              <p>{branchPresentation[selectedBranch].description}</p>
-              <div className="pelegrini-home-carousel-meta">
-                <span><ShieldCheck />{branchPresentation[selectedBranch].metaOne}</span>
-                <span><Clock3 />{branchPresentation[selectedBranch].metaTwo}</span>
-                <span><MapPin />Uberlândia · MG</span>
-              </div>
-            </div>
-            <div className="pelegrini-home-carousel-photos">
-              {branchPresentation[selectedBranch].photos.map((photo, index) => (
-                <img key={photo} src={photo} alt="" aria-hidden="true" data-active={index === slideIndex ? 'true' : 'false'} />
-              ))}
-              <div className="pelegrini-home-carousel-dots" aria-hidden="true">
-                {branchPresentation[selectedBranch].photos.map((photo, index) => <span key={photo} data-active={index === slideIndex ? 'true' : 'false'} />)}
-              </div>
-            </div>
-          </section>
-
-          <section className="pelegrini-home-modules" aria-labelledby="home-modules-title">
-            <h2 id="home-modules-title">Módulos</h2>
-            <div className="pelegrini-home-module-grid" data-home-modules>
-              {visibleModules.map((module) => {
-                const identity = getPelegriniModuleIdentity(module.moduloKey as PelegriniModuleKey);
-                const Icon = module.icon;
-                return (
-                  <button key={module.title} type="button" className="pelegrini-home-module-card" onClick={() => handleModuleClick(module)} disabled={module.disabled}>
-                    <span className="pelegrini-home-module-icon"><Icon /></span>
-                    <ArrowRight className="pelegrini-home-module-arrow" />
-                    <span className="pelegrini-home-module-title">{module.title}</span>
-                    <strong>{identity.operationalLabel}</strong>
-                    <p>{module.description}</p>
-                    <span className="pelegrini-home-module-tags">{identity.tags.slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
         </main>
       )}
 

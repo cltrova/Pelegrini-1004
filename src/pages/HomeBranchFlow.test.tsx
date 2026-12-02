@@ -1,6 +1,4 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import HomePage from './HomePage';
@@ -27,6 +25,7 @@ const testState = vi.hoisted(() => ({
   userModules: new Set(['whatsapp', 'comercial', 'operacional', 'financeiro', 'resumo', 'dre', 'variacao']),
   setFilialAtivaForEmpresa: vi.fn(),
   setEmpresaSelecionada: vi.fn(),
+  setTheme: vi.fn(),
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -68,7 +67,7 @@ vi.mock('@/hooks/useUserModulePermissions', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => testState.isMobile }));
-vi.mock('@/components/common/ThemeToggle', () => ({ ThemeToggle: () => null }));
+vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark', setTheme: testState.setTheme }) }));
 vi.mock('@/components/auth/LoginDialog', () => ({ LoginDialog: () => null }));
 
 function RouteDestination() {
@@ -119,7 +118,8 @@ describe('Home branch flow', () => {
     renderHome(<HomePage />);
 
     expect(screen.getByRole('heading', { name: 'Módulos' })).toBeInTheDocument();
-    expect(screen.getByText('Filial selecionada: Casa do Chevrolet')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Casa do Chevrolet' })).toHaveAttribute('src', '/brand/casa-chevrolet-wordmark.png');
+    expect(screen.queryByText(/Filial selecionada/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Escolha a filial' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Comercial/i })).toBeInTheDocument();
   });
@@ -147,24 +147,30 @@ describe('Home branch flow', () => {
     expect(screen.queryByRole('button', { name: /E-Commerce/i })).not.toBeInTheDocument();
   });
 
-  it('keeps the module header text-free and uses the full transmission logo in both themes', () => {
+  it('identifies the branch by its full logo and keeps the tools together at the top', () => {
     testState.filialAtiva = 'transmissao';
     renderHome(<HomePage />);
 
-    const header = screen.getByRole('banner');
-    expect(within(header).queryByText('Casa da Transmissão')).not.toBeInTheDocument();
-    expect(within(header).queryByText('Câmbio, diferencial e motor com especialização técnica')).not.toBeInTheDocument();
+    const controls = screen.getByRole('group', { name: 'Ações da filial' });
+    expect(within(controls).getByRole('button', { name: 'Trocar filial' })).toBeInTheDocument();
+    expect(within(controls).getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
+    fireEvent.click(within(controls).getByRole('button', { name: 'Alternar tema' }));
+    expect(testState.setTheme).toHaveBeenCalledWith('light');
 
-    const logo = within(header).getByRole('img', { name: 'Casa da Transmissão' });
+    const hero = screen.getByRole('region', { name: 'Módulos' });
+    const logo = within(hero).getByRole('img', { name: 'Casa da Transmissão' });
     expect(logo).toHaveAttribute('src', '/brand/home/transmissao-full-white.png');
     expect(logo).toHaveAttribute('data-transmission-full-logo');
+    expect(within(hero).getAllByRole('img')).toHaveLength(1);
+    expect(screen.queryByText(/Filial selecionada/i)).not.toBeInTheDocument();
+  });
 
-    const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8');
-    expect(css).toContain('.pelegrini-home-logo-stack.header-logo.transmissao.full-white');
-    expect(css).toContain('.pelegrini-home-logo-stack.header-logo.transmissao.full-white { width: 170px; height: 44px; }');
-    expect(css).toContain('.pelegrini-home-logo-stack.header-logo.transmissao.full-white { width: 118px; height: 34px; }');
-    expect(css).toContain('.dark .pelegrini-home-logo-stack.header-logo.transmissao.full-white img');
-    expect(css).toContain(':not(.dark) .pelegrini-home-logo-stack.header-logo.transmissao.full-white img');
+  it('moves focus into the modules and returns it when switching branches', () => {
+    renderHome(<HomePage />);
+    fireEvent.click(screen.getByRole('button', { name: /Casa do Chevrolet/i }));
+    expect(screen.getByRole('heading', { name: 'Módulos' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Trocar filial' }));
+    expect(screen.getByRole('heading', { name: 'Escolha a filial' })).toHaveFocus();
   });
 
   it('stores the desktop branch before showing modules and then navigates directly', () => {
@@ -224,7 +230,7 @@ describe('Home branch flow', () => {
     renderHome(<HomePage />);
 
     const actions = screen.getByRole('main').firstElementChild as HTMLElement;
-    const settings = within(actions).getByRole('button', { name: /Configuracoes/i });
+    const settings = within(actions).getByRole('button', { name: 'Configurações' });
     expect(within(actions).getByRole('button', { name: 'Sair' })).toBeInTheDocument();
 
     fireEvent.click(settings);
