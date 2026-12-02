@@ -48,16 +48,20 @@ def grupo_contabil(empresa, codigo, descricao):
     return 'Outras contas de resultado'
 
 
-def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None, somente_resultado=False):
+def _livros(diretorio, empresa, filial):
     if empresa not in ESCOPOS or (filial is not None and filial not in ESCOPOS[empresa].filiais):
         raise ValueError('Filial fora do escopo financeiro')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
     arquivos = [(f, arquivo) for f in filiais for arquivo in sorted(diretorio.glob(f'livro-{empresa}-{f}-*.sqlite'))]
     if not arquivos:
         raise RelatorioVencido('O livro da filial ainda não está disponível')
+    return arquivos
+
+
+def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None, somente_resultado=False):
     instante = instante or datetime.now(timezone.utc)
     livros = [(f, consultar_livro(arquivo, empresa, f, inicio=inicio, fim=fim, instante=instante))
-              for f, arquivo in arquivos]
+              for f, arquivo in _livros(diretorio, empresa, filial)]
     dados = []
     if somente_resultado:
         totais = defaultdict(int)
@@ -83,6 +87,19 @@ def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instant
             'versao': '|'.join(livro['versao'] for _, livro in livros)}
 
 
+def consultar_patrimonio(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None):
+    instante = instante or datetime.now(timezone.utc)
+    livros = [(f, consultar_livro(arquivo, empresa, f, inicio=inicio, fim=fim, instante=instante, patrimonio=True))
+              for f, arquivo in _livros(diretorio, empresa, filial)]
+    dados = [dict(cod_empresa_bi=empresa, filial=f, ano_mes=mes, tradutor=tradutor, codigo=codigo,
+                  nivel=nivel, descricao=(descricao or '').rstrip(), tipo=tipo, gravacao=gravacao,
+                  centavos=centavos, quantidade=quantidade, com_valor=com_valor)
+             for f, livro in livros for (mes, tradutor, codigo, nivel, descricao, tipo, gravacao,
+                                        centavos, quantidade, com_valor) in livro['dados']]
+    return {'dados': dados, 'origem': min(livro['origem'] for _, livro in livros),
+            'versao': '|'.join(livro['versao'] for _, livro in livros)}
+
+
 def fechamentos_livro(destino):
     """O RSYS separa os zeramentos anuais das duas casas no lote de encerramento."""
     chaves = []
@@ -95,7 +112,7 @@ def fechamentos_livro(destino):
     return chaves
 
 
-def consultar_livro(arquivo, empresa, filial, *, inicio=None, fim=None, instante=None):
+def consultar_livro(arquivo, empresa, filial, *, inicio=None, fim=None, instante=None, patrimonio=False):
     if empresa not in ESCOPOS or filial not in ESCOPOS[empresa].filiais:
         raise ValueError('Filial fora do escopo financeiro')
     instante = instante or datetime.now(timezone.utc)
@@ -108,24 +125,39 @@ def consultar_livro(arquivo, empresa, filial, *, inicio=None, fim=None, instante
             origem = datetime.fromisoformat(estado[6])
             if not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
                 raise RelatorioVencido('O livro contábil está desatualizado')
-            dados = apurar_livro(db, fechamentos_livro(db), inicio=inicio, fim=fim)
+            if patrimonio:
+                dados = apurar_patrimonio(db, inicio=inicio, fim=fim)
+            else:
+                dados = apurar_livro(db, fechamentos_livro(db), inicio=inicio, fim=fim)
     except sqlite3.Error as erro:
         raise RelatorioVencido('O livro contábil está indisponível') from erro
     return {'dados': dados, 'origem': origem, 'versao': f'{estado[4]}:{estado[5]}'}
 
 
-def apurar_livro(destino, fechamentos, *, inicio=None, fim=None):
-    """Subtrai apenas os lançamentos de encerramento confirmados na origem."""
+def _meses(inicio, fim):
     if ((inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)):
-        raise ValueError('Período de DRE inválido')
+        raise ValueError('Período contábil inválido')
+    return (inicio.isoformat()[:7] if inicio else '0001-01', fim.isoformat()[:7] if fim else '9999-12')
+
+
+def apurar_patrimonio(destino, *, inicio=None, fim=None):
+    """Conserva os movimentos de ativo e passivo por mês, conta e tipo de gravação."""
+    return destino.execute('''SELECT S.mes,S.conta,P.codigo,P.nivel,P.descricao,S.tipo,NULLIF(S.gravacao,-32768),
+            CASE WHEN S.valores>0 THEN S.centavos END,S.total,S.valores
+        FROM saldos S JOIN plano P ON P.tradutor=S.conta
+        WHERE S.mes BETWEEN ? AND ? AND S.total>0 AND substr(P.codigo,1,2) IN ('1.','2.')
+        ORDER BY S.mes,P.codigo,S.conta,S.tipo,S.gravacao''', _meses(inicio, fim)).fetchall()
+
+
+def apurar_livro(destino, fechamentos, *, inicio=None, fim=None):
+    """Subtrai apenas os lançamentos de encerramento confirmados na origem."""
+    a_partir, ate = _meses(inicio, fim)
     chaves = set()
     for chave in fechamentos:
         if not isinstance(chave, (tuple, list)) or len(chave) != 2 or any(type(valor) is not int for valor in chave):
             raise ValueError('Chave de encerramento contábil inválida')
         chaves.add(tuple(chave))
-    a_partir = inicio.isoformat()[:7] if inicio else '0001-01'
-    ate = fim.isoformat()[:7] if fim else '9999-12'
     return destino.execute('''WITH ajustes_encerramento AS (
         SELECT substr(L.data,1,7) mes,L.conta,
             SUM(CASE WHEN L.tipo='C' THEN -L.centavos ELSE L.centavos END) centavos,

@@ -412,6 +412,10 @@ A rota `/api/financeiro/preparado/resultado-dfc` está disponível na VPS para o
 
 O portal `2.12.7`, revisão `31bd51e201bca2156890eb44b996cfd88996ceef`, usa o resultado local nas duas casas. O navegador com sessão Master registrou HTTP 200 em 935 ms na Transmissão e 723 ms na Chevrolet nessa chamada. O site foi compilado sobre a versão `2.12.6`, preservando a busca de Produtos publicada nessa revisão. Os tempos medem a chamada do resultado e o aceite da tela inteira segue pendente da composição patrimonial.
 
+A base patrimonial candidata usa os acumulados da réplica contábil e conserva mês, filial, conta, débito, crédito e tipo de gravação. A consulta independente ao razão, no mesmo instante da réplica, coincidiu em todas as chaves, valores em centavos e contagens. A Transmissão retornou 33.645 linhas em 324 meses, a partir de 1.747.290 lançamentos. A Chevrolet filial 2 retornou 29.312 linhas em 312 meses, a partir de 4.403.629 lançamentos. A rota isolada na VPS entregou os históricos reais em 277 e 251 ms, respectivamente, e retornou 503 na filial 3 da Chevrolet, que ainda não tem livro.
+
+Na sessão Master, a Variação publicada exibiu “Dados insuficientes” na Transmissão. A rota patrimonial candidata ainda precisa da conferência das contas que compõem cada linha da DFC, incluindo saldos iniciais e convenção de sinal. O teste da base não comprova os valores da demonstração nem o tempo de abertura da tela.
+
 #### Duplicatas
 
 A captura privada lê `Duplicatas` e `MovDuplicata` em até 2.000 linhas por lote. Cada consulta retoma a chave primária inteira. A filial é a do título, inclusive quando outra filial registrou a baixa. O SQL Server envia campos brutos pelo túnel SQL. A VPS grava valores em centavos e calcula saldo, atraso e data de fluxo. As duas casas usam a mesma regra do RSYS para finais de semana, feriados e prazo de liberação bancária.

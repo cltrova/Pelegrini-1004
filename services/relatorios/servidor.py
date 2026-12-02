@@ -19,6 +19,7 @@ ROTA_ESTOQUE = '/interno/relatorios/estoque'
 ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
 ROTA_DRE = '/interno/relatorios/dre'
 ROTA_RESULTADO_DFC = '/interno/relatorios/resultado-dfc'
+ROTA_PATRIMONIO_DFC = '/interno/relatorios/patrimonio-dfc'
 ROTA_PEDIDOS_ABERTOS = '/interno/relatorios/pedidos-abertos'
 ROTA_COMISSOES = '/interno/relatorios/comissoes'
 ROTA_RESUMO = '/interno/relatorios/resumo-financeiro'
@@ -174,6 +175,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     if dre is not None:
         rotas[ROTA_DRE] = dict.fromkeys(ESCOPOS, dre)
         rotas[ROTA_RESULTADO_DFC] = rotas[ROTA_DRE]
+        rotas[ROTA_PATRIMONIO_DFC] = rotas[ROTA_DRE]
     if pedidos_abertos is not None:
         rotas[ROTA_PEDIDOS_ABERTOS] = dict.fromkeys(ESCOPOS, pedidos_abertos)
     if comissoes is not None:
@@ -230,7 +232,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                            FILTROS_PEDIDOS_ABERTOS if url.path == ROTA_PEDIDOS_ABERTOS else
                            FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else
-                           FILTROS_DRE if url.path in (ROTA_DRE, ROTA_RESULTADO_DFC) else
+                           FILTROS_DRE if url.path in (ROTA_DRE, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC) else
                            PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 aceita_central = url.path == ROTA_ESTOQUE and central is not None
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=256 if aceita_central else len(filtros))
@@ -311,6 +313,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     resultado = consultar_dre(base, empresa, filial, inicio=inicio, fim=fim,
                                                somente_resultado=url.path == ROTA_RESULTADO_DFC)
+                elif url.path == ROTA_PATRIMONIO_DFC:
+                    from dre_contabil import consultar_patrimonio
+                    filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
+                    resultado = consultar_patrimonio(base, empresa, filial, inicio=inicio, fim=fim)
                 elif url.path == ROTA_PEDIDOS_ABERTOS:
                     from consulta_pedidos_abertos import totais_por_vendedor
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
@@ -375,7 +381,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             else:
                 self.enviar(200, resultado['dados'] if url.path in (
                             ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
-                            ROTA_PEDIDOS_ABERTOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC, ROTA_RESUMO) else resultado,
+                            ROTA_PEDIDOS_ABERTOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 limite_consulta.release()

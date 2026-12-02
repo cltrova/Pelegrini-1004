@@ -6,11 +6,36 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from carregar_financeiro import ESQUEMA, gravar_lote
-from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar, consultar_livro, grupo_contabil
+from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar, consultar_livro, consultar_patrimonio, grupo_contabil
 from historico import RelatorioVencido
 
 
 class DreContabilTest(unittest.TestCase):
+    def test_patrimonio_conserva_conta_filial_debitos_creditos_e_saldos_sem_valor(self):
+        diretorio = Path(self.enterContext(TemporaryDirectory()))
+        origem = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        plano = [(1, '1.1.1.01', 4, 'Caixa'), (2, '2.1.1.01', 4, 'Fornecedores'),
+                 (3, '3.1.1.01', 4, 'Receitas')]
+        for f in (2, 3):
+            data = '2025-12-31T00:00:00'
+            linhas = [(150, 1, 1, 'C', 2, 1, data, 1, 100*f),
+                      (1, 1, 2, 'D', 1, 2, data, 0, 100*f),
+                      (1, 1, 3, 'D', 1, 2, data, None, None),
+                      (1, 1, 4, 'C', 3, 1, data, 0, 500*f),
+                      (1, 1, 5, 'C', 2, 1, '2025-11-30', 0, 500*f)]
+            arquivo = diretorio / f'livro-10041-{f}-2015.sqlite'
+            with closing(sqlite3.connect(arquivo)) as db:
+                db.executescript(ESQUEMA)
+                gravar_lote(db, None, ('10041', f, '2015'), ('origem', 1, origem), plano, linhas)
+                with db:
+                    db.execute('UPDATE estado SET carregado=1,reconciliado=1')
+        dados = consultar_patrimonio(diretorio, '10041', 2, inicio=date(2025, 12, 1), instante=origem)['dados']
+        self.assertEqual([(d['filial'],d['codigo'],d['tipo'],d['gravacao'],d['centavos'],d['quantidade'],d['com_valor'])
+                          for d in dados], [(2,'1.1.1.01','D',None,None,1,0), (2,'1.1.1.01','D',0,200,1,1),
+                                           (2,'2.1.1.01','C',1,200,1,1)])
+        with self.assertRaises(RelatorioVencido):
+            consultar_patrimonio(diretorio, '10041', 2, instante=origem+timedelta(seconds=60))
+
     def test_classifica_o_mesmo_prefixo_pelos_planos_de_cada_casa(self):
         codigo = '3.1.1.01.03.00100'
         self.assertEqual(grupo_contabil('1004', codigo, 'Venda de veículos'), 'Receitas')
