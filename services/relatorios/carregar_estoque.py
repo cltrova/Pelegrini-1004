@@ -27,6 +27,11 @@ def iniciar_leitura(cursor, empresa, anterior=None, *, dependencias=DEPENDENCIAS
     if banco != ESCOPOS[empresa].banco or versao is None or not guid or not fork:
         raise ValueError('Banco ou Change Tracking de estoque indisponível')
     identidade = f'{guid}:{fork}:{projecao}'
+    validar_ancora(cursor, identidade, versao, anterior, dependencias)
+    return identidade, versao, observado_em
+
+
+def validar_ancora(cursor, identidade, versao, anterior, dependencias):
     nomes = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{nome}'))" for nome in dependencias)
     cursor.execute('SELECT ' + nomes)
     minimos = cursor.fetchone()
@@ -35,7 +40,6 @@ def iniciar_leitura(cursor, empresa, anterior=None, *, dependencias=DEPENDENCIAS
         minimo is None or not 0 <= minimo <= ancora <= versao for minimo in minimos
     ):
         raise ValueError('A origem ou a retenção do Change Tracking mudou durante a captura')
-    return identidade, versao, observado_em
 
 
 def carregar(empresa, diretorio, credencial, porta_tunel, *, pausa=2.0, max_lotes=None):

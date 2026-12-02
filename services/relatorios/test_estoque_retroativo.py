@@ -3,9 +3,10 @@ from decimal import Decimal as D
 import sqlite3
 import unittest
 
-from carregar_estoque_retroativo import ESQUEMA, gravar_lote
+from carregar_estoque_retroativo import ESQUEMA, ESQUEMA_CATALOGO, gravar_catalogo, gravar_dimensoes, gravar_lote
 from estoque_retroativo import EstoqueAtual, MovimentoCusto, MovimentoSaldo, Regras, calcular, preco_venda
-from sincronizar_estoque_retroativo import aplicar
+from estoque_retroativo_saldos import preparar_saldos, saldo_posterior
+from sincronizar_estoque_retroativo import Catalogo, aplicar
 
 
 DATA = datetime(2026, 11, 30)
@@ -107,3 +108,65 @@ class EstoqueRetroativoTest(unittest.TestCase):
                          [(2, 2, 207, 208)])
         self.assertEqual(db.execute('SELECT c.watermark,k.watermark FROM captura c JOIN conciliacao k ON c.id=k.id').fetchone(),
                          (6, 6))
+
+    def test_catalogo_e_movimentos_confirmam_o_mesmo_snapshot(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript(ESQUEMA + ESQUEMA_CATALOGO)
+        momento = DATA.replace(tzinfo=timezone.utc)
+        movimentos = ('10041', 'movimentos', 6, momento.isoformat(), 10, 10)
+        anterior = (1, '10041', 'catalogo', 5, momento.isoformat(), 2, 1)
+        with db:
+            db.execute('INSERT INTO captura VALUES (1,?,?,?,?,?,?)', movimentos)
+            db.execute('INSERT INTO captura_catalogo VALUES (?,?,?,?,?,?,?)', anterior)
+            gravar_catalogo(db, [(1, 'Item', None, None, None, None, 20, 0, 0)],
+                            [(1, 2, D(3), None, None)], [(1, 2, 1, None, D(9), D(1))])
+            gravar_dimensoes(db, {'operacoes': [(4, 0)]})
+        pagina = ([(2, 'Novo', None, None, None, None, 25, 0, 0)],
+                  [(2, 3, D(4), None, None)], [(2, 3, 1, None, D('3.25'), D(1))])
+        catalogo = Catalogo(anterior, {'operacoes': [(4, 1)]}, [([1, 2], pagina)])
+
+        def interrompido():
+            yield []
+            raise RuntimeError('Movimentos incompletos')
+
+        with self.assertRaises(RuntimeError):
+            aplicar(db, movimentos, interrompido(), 7, momento + timedelta(seconds=1), catalogo=catalogo)
+        self.assertEqual(db.execute('SELECT watermark FROM captura_catalogo').fetchone(), (5,))
+        self.assertEqual(db.execute('SELECT produto,filial,custo FROM precos').fetchall(), [(1, 2, '9')])
+        self.assertEqual(db.execute('SELECT registros FROM dimensoes').fetchone(), ('[[4, 0]]',))
+        aplicar(db, movimentos, [], 7, momento + timedelta(seconds=1), catalogo=catalogo)
+        self.assertEqual(db.execute('SELECT produto,filial,custo FROM precos').fetchall(), [(2, 3, '3.25')])
+        self.assertEqual(db.execute('SELECT registros FROM dimensoes').fetchone(), ('[[4, 1]]',))
+        self.assertEqual(db.execute('''SELECT M.watermark,M.origem,C.watermark,C.origem
+            FROM captura M JOIN captura_catalogo C ON C.id=M.id''').fetchone(),
+                         (7, '2026-11-30T00:00:01+00:00', 7, '2026-11-30T00:00:01+00:00'))
+
+    def test_acumulados_mensais_respeitam_a_meia_noite_e_corrigem_movimento_transferido(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript(ESQUEMA)
+        instante = DATA.replace(tzinfo=timezone.utc)
+        anterior = ('10041', 'origem', 5, instante.isoformat(), 20, 20)
+        with db:
+            db.execute('INSERT INTO captura VALUES (1,?,?,?,?,?,?)', (*anterior[:4], 0, anterior[5]))
+
+        def movimento(id, filial, data, tipo, flag, quantidade):
+            return (2, id, filial, 107, 200, data, tipo, flag, D(quantidade), 0, 0, 1,
+                    *([None] * 8))
+
+        gravar_lote(db, 0, 20, [movimento(1, 2, DATA, 1, 1, '1.002'),
+                              movimento(2, 2, DATA + timedelta(seconds=1), 2, 1, '2.004'),
+                              movimento(3, 2, AMANHA, 1, 1, '3.006'),
+                              movimento(4, 2, AMANHA, 1, 0, '99.999')])
+        preparar_saldos(db)
+        preparar_saldos(db)
+        self.assertEqual(saldo_posterior(db, 2, DATA), {107: D('1.002')})
+        self.assertEqual(saldo_posterior(db, 2, AMANHA), {107: D(0)})
+        self.assertEqual(saldo_posterior(db, 3, DATA), {})
+        transferido = movimento(3, 3, AMANHA + timedelta(days=31), 1, 1, '3.006')
+        apagar = (1, 2, *([None] * 20))
+        aplicar(db, anterior, [[(3, 2, *transferido), apagar]], 6, instante)
+        self.assertEqual(saldo_posterior(db, 2, DATA), {107: D('-2.004')})
+        self.assertEqual(saldo_posterior(db, 2, AMANHA), {107: D(0)})
+        self.assertEqual(saldo_posterior(db, 3, DATA), {107: D('3.006')})

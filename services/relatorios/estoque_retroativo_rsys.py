@@ -89,6 +89,24 @@ def cadastro_dos_produtos(cursor, empresa, codigos):
     return _saldos_e_listas(cursor, empresa, cursor.fetchall())
 
 
+def produtos_alterados(cursor, empresa, anterior, atual):
+    if (empresa not in ESCOPOS or type(anterior) is not int or type(atual) is not int
+            or not 0 <= anterior <= atual):
+        raise ValueError('Janela de alterações do catálogo retroativo inválida')
+    if anterior == atual:
+        return []
+    cursor.execute('''DECLARE @anterior bigint=%(anterior)s, @atual bigint=%(atual)s;
+        SELECT T.Codigo FROM CHANGETABLE(CHANGES dbo.Produtos,@anterior) T WHERE T.SYS_CHANGE_VERSION<=@atual
+        UNION ALL
+        SELECT T.CodProduto FROM CHANGETABLE(CHANGES dbo.EstoqueProduto,@anterior) T
+            WHERE T.SYS_CHANGE_VERSION<=@atual AND T.Empresa IN %(filiais)s
+        UNION ALL
+        SELECT T.CodProduto FROM CHANGETABLE(CHANGES dbo.ItemListaPreco,@anterior) T
+            WHERE T.SYS_CHANGE_VERSION<=@atual AND T.Empresa IN %(filiais)s
+        OPTION(MAXDOP 1)''', dict(anterior=anterior, atual=atual, filiais=ESCOPOS[empresa].filiais))
+    return sorted({int(codigo) for codigo, in cursor})
+
+
 def _saldos_e_listas(cursor, empresa, produtos):
     if not produtos:
         return [], [], []

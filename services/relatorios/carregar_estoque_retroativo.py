@@ -13,6 +13,7 @@ from pymssql import OperationalError
 
 from carregar_estoque import iniciar_leitura
 from estoque_retroativo_rsys import MAX_CHAVES, cadastro, dimensoes, limites_movimentos, movimentos
+from estoque_retroativo_saldos import preparar_saldos
 from estoque_rsys import ESCOPOS
 from sincronizar_produtos import conectar
 
@@ -138,10 +139,20 @@ def _gravar_pagina_catalogo(destino, ultimo, produtos, saldos, precos):
             WHERE id=1 AND ultimo IS ? AND concluido=0''', (proximo, int(not produtos), ultimo)).rowcount
         if alteracoes != 1:
             raise ValueError('O catálogo retroativo avançou durante a leitura')
-        destino.executemany('INSERT INTO produtos VALUES (?,?,?,?,?,?,?,?,?)', _serializar(produtos, {0, 6, 7, 8}))
-        destino.executemany('INSERT INTO saldos VALUES (?,?,?,?,?)', _serializar(saldos, {0, 1}))
-        destino.executemany('INSERT INTO precos VALUES (?,?,?,?,?,?)', _serializar(precos, {0, 1, 2}))
+        gravar_catalogo(destino, produtos, saldos, precos)
     return proximo
+
+
+def gravar_catalogo(destino, produtos, saldos, precos):
+    destino.executemany('INSERT INTO produtos VALUES (?,?,?,?,?,?,?,?,?)', _serializar(produtos, {0, 6, 7, 8}))
+    destino.executemany('INSERT INTO saldos VALUES (?,?,?,?,?)', _serializar(saldos, {0, 1}))
+    destino.executemany('INSERT INTO precos VALUES (?,?,?,?,?,?)', _serializar(precos, {0, 1, 2}))
+
+
+def gravar_dimensoes(destino, referencias):
+    destino.executemany('INSERT OR REPLACE INTO dimensoes VALUES(?,?)',
+                        ((tabela, json.dumps(linhas, ensure_ascii=False, default=str))
+                         for tabela, linhas in referencias.items()))
 
 
 def carregar_catalogo(destino, empresa, abrir_origem, *, pausa=8, max_lotes=None):
@@ -156,9 +167,7 @@ def carregar_catalogo(destino, empresa, abrir_origem, *, pausa=8, max_lotes=None
         with destino:
             destino.execute('INSERT INTO captura_catalogo (id,empresa,identidade,watermark,origem) VALUES(1,?,?,?,?)',
                             (empresa, identidade, versao, origem.isoformat()))
-            destino.executemany('INSERT INTO dimensoes VALUES(?,?)',
-                                ((tabela, json.dumps(linhas, ensure_ascii=False, default=str))
-                                 for tabela, linhas in referencias.items()))
+            gravar_dimensoes(destino, referencias)
         estado = destino.execute('SELECT * FROM captura_catalogo WHERE id=1').fetchone()
     _, empresa_gravada, identidade, versao, _, ultimo, concluido = estado
     if empresa != empresa_gravada or not identidade.endswith(':' + PROJECAO_CATALOGO):
@@ -198,3 +207,4 @@ if __name__ == '__main__':
             carregar(destino, empresa, abrir_origem, lote=args.lote, pausa=args.pausa, max_lotes=args.max_lotes)
             if args.max_lotes is None:
                 carregar_catalogo(destino, empresa, abrir_origem, pausa=args.pausa)
+                preparar_saldos(destino)
