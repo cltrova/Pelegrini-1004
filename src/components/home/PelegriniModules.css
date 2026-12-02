@@ -188,6 +188,7 @@
 }
 
 .pelegrini-modules-art {
+  --wordmark-cycle: 9s;
   position: relative;
   display: grid;
   min-height: 100%;
@@ -300,7 +301,6 @@
 }
 
 .pelegrini-modules-art .pelegrini-modules-signature {
-  --wordmark-settle: 1180ms;
   position: relative;
   z-index: 1;
   width: min(56%, 342px);
@@ -321,29 +321,48 @@
   height: auto;
 }
 
-.pelegrini-modules-letter-layer { display: none; }
+.pelegrini-modules-letter-layer,
+.pelegrini-modules-art .pelegrini-wordmark-toggle { display: none; }
+
+.pelegrini-modules-rotor-motion { position: absolute; inset: 0; }
 
 @supports (clip-path: inset(0)) {
   @media (prefers-reduced-motion: no-preference) {
-    .pelegrini-modules-signature > img {
-      animation: pelegriniWordmarkRestore var(--wordmark-settle) step-end both;
+    .pelegrini-modules-art .pelegrini-wordmark-toggle {
+      position: absolute;
+      inset-inline-end: max(6px, calc(50% - 250px));
+      inset-block-end: 8px;
+      z-index: 2;
+      display: inline-grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border-radius: 50%;
     }
 
-    .pelegrini-modules-letter-layer {
+    [data-wordmark-motion='playing'] .pelegrini-modules-signature > img {
+      animation: pelegriniWordmarkHold var(--wordmark-cycle) linear infinite;
+    }
+
+    [data-wordmark-motion='playing'] .pelegrini-modules-letter-layer {
       position: absolute;
       inset: 0;
       display: block;
       pointer-events: none;
-      animation: pelegriniWordmarkClear var(--wordmark-settle) step-end both;
+      animation: pelegriniWordmarkClear var(--wordmark-cycle) linear infinite;
     }
 
-    .pelegrini-modules-letter-layer > span {
+    [data-wordmark-motion='playing'] .pelegrini-modules-letter-layer > span {
       position: absolute;
       inset: 0;
       background: var(--wordmark-image) center / 100% 100% no-repeat;
       clip-path: inset(var(--wordmark-inset));
-      animation: pelegriniWordmarkPiece 420ms var(--modules-ease) both;
+      animation: pelegriniWordmarkPiece var(--wordmark-cycle) var(--modules-ease) infinite both;
       animation-delay: calc(120ms + 42ms * var(--wordmark-order));
+    }
+
+    [data-wordmark-motion='playing'] .pelegrini-modules-rotor-motion {
+      animation: pelegriniWordmarkRotor var(--wordmark-cycle) linear infinite;
     }
   }
 }
@@ -548,18 +567,25 @@
 }
 
 @keyframes pelegriniWordmarkPiece {
-  from { opacity: 0; transform: translateY(9px); }
-  to { opacity: 1; transform: translateY(0); }
+  0% { opacity: 0; transform: translateY(9px); }
+  4.7%, 16% { opacity: 1; transform: translateY(0); }
+  18%, 100% { opacity: 0; transform: translateY(0); }
 }
 
-@keyframes pelegriniWordmarkRestore {
-  from { opacity: 0; }
-  to { opacity: 1; }
+@keyframes pelegriniWordmarkHold {
+  0%, 13% { opacity: 0; }
+  15%, 68% { opacity: 1; }
+  72%, 100% { opacity: 0; }
 }
 
 @keyframes pelegriniWordmarkClear {
-  from { visibility: visible; }
-  to { visibility: hidden; }
+  0%, 15% { opacity: 1; visibility: visible; }
+  15.1%, 100% { opacity: 0; visibility: hidden; }
+}
+
+@keyframes pelegriniWordmarkRotor {
+  0%, 72% { transform: rotate(0turn); animation-timing-function: cubic-bezier(.42, 0, .32, 1); }
+  97%, 100% { transform: rotate(1turn); }
 }
 
 @keyframes pelegriniModulesDrawing {

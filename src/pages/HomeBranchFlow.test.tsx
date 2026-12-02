@@ -165,6 +165,21 @@ describe('Home branch flow', () => {
     expect(screen.queryByText(/Filial selecionada/i)).not.toBeInTheDocument();
   });
 
+  it('lets the user pause and resume the wordmark loop', () => {
+    testState.filialAtiva = 'chevrolet';
+    renderHome(<HomePage />);
+
+    const hero = screen.getByRole('region', { name: 'Módulos' });
+    const wordmark = within(hero).getByRole('img', { name: 'Casa do Chevrolet' });
+    const art = wordmark.closest('[data-wordmark-motion]');
+
+    expect(art).toHaveAttribute('data-wordmark-motion', 'playing');
+    fireEvent.click(within(hero).getByRole('button', { name: 'Pausar animação da logo' }));
+    expect(art).toHaveAttribute('data-wordmark-motion', 'paused');
+    fireEvent.click(within(hero).getByRole('button', { name: 'Retomar animação da logo' }));
+    expect(art).toHaveAttribute('data-wordmark-motion', 'playing');
+  });
+
   it('moves focus into the modules and returns it when switching branches', () => {
     renderHome(<HomePage />);
     fireEvent.click(screen.getByRole('button', { name: /Casa do Chevrolet/i }));

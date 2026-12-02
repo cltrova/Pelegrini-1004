@@ -9,11 +9,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-input bg-transparent hover:border-primary/60 hover:bg-primary/10 hover:text-foreground",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-primary/15",
-        ghost: "hover:bg-primary/10 hover:text-foreground",
+        default: "pelegrini-glass-control bg-primary text-primary-foreground hover:bg-primary/90",
+        destructive: "pelegrini-glass-control bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        outline: "pelegrini-glass-control border border-input bg-transparent hover:border-primary/60 hover:bg-primary/10 hover:text-foreground",
+        secondary: "pelegrini-glass-control bg-secondary text-secondary-foreground hover:bg-primary/15",
+        ghost: "pelegrini-glass-quiet hover:bg-primary/10 hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

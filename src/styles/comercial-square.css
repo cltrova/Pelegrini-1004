@@ -7,9 +7,6 @@
 
 [data-module-shell='comercial'] :where(.commercial-workspace, .commercial-toolbar, .commercial-metric-strip, .commercial-data-viewport, .commercial-dashboard, .commercial-tab-strip, .commercial-dashboard-panel, .commercial-table-frame, .commercial-detail-panel, .commercial-chart-frame, .commercial-scenario-panel) {
   border-radius: var(--commercial-panel-radius);
-  background-image: none;
-  box-shadow: none;
-  backdrop-filter: none;
 }
 
 [data-module-shell='comercial'] :where(.commercial-products, .commercial-clients) {
@@ -110,16 +107,10 @@
   --commercial-panel-radius: var(--pelegrini-panel-radius);
   --commercial-control-radius: var(--pelegrini-control-radius);
   border-radius: var(--commercial-control-radius) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
 }
 
 .commercial-overlay :where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
   border-radius: var(--commercial-panel-radius) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
 }
 
 .commercial-overlay :where(button, input, select, textarea, [role='button'], [role='combobox'], [role='menu'], [role='tab']) {
@@ -145,8 +136,7 @@
 }
 
 [data-module-shell='comercial'] .pelegrini-sidebar {
-  background: hsl(var(--sidebar-background));
-  box-shadow: none;
+  background-color: hsl(var(--sidebar-background));
   border-right: 1px solid hsl(var(--sidebar-border));
   transition-property: color, background-color, border-color, opacity;
   transition-duration: var(--commercial-motion-sidebar);
@@ -200,9 +190,6 @@
 
 [data-module-shell='comercial'] :where(.premium-card, .premium-hover-card, .dashboard-header-card, .pelegrini-data-panel, .pelegrini-kpi-card, .pelegrini-chart-frame) {
   border-radius: var(--commercial-panel-radius) !important;
-  box-shadow: none !important;
-  background-image: none !important;
-  backdrop-filter: none !important;
 }
 
 [data-module-shell='comercial'] :where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
@@ -218,10 +205,6 @@
   transition-duration: var(--commercial-motion-fast);
 }
 
-[data-module-shell='comercial'] [role='tab'][data-state='active'] {
-  box-shadow: none !important;
-}
-
 [data-module-shell='comercial'] .transition-transform {
   transition-property: color, background-color, border-color, opacity;
 }
@@ -230,7 +213,6 @@
 [data-module-shell='comercial'] .group:hover [class*='group-hover:translate'],
 [data-module-shell='comercial'] :where(.premium-card, .premium-hover-card, .dashboard-header-card):hover {
   transform: none !important;
-  box-shadow: none !important;
 }
 
 @media (min-width: 768px) {

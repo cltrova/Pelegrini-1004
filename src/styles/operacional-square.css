@@ -18,8 +18,7 @@
 }
 
 [data-module-shell='operacional'] .pelegrini-sidebar {
-  background: hsl(var(--sidebar-background));
-  box-shadow: none;
+  background-color: hsl(var(--sidebar-background));
   border-right: 1px solid hsl(var(--sidebar-border));
   transition-duration: 220ms;
 }
@@ -39,8 +38,7 @@
 
 [data-module-shell='operacional'] .sidebar-item-active {
   position: relative;
-  background: hsl(var(--sidebar-accent)) !important;
-  box-shadow: none;
+  background-color: hsl(var(--sidebar-accent)) !important;
 }
 
 [data-module-shell='operacional'] .sidebar-item-active::before {
@@ -55,8 +53,6 @@
 
 [data-module-shell='operacional'] :where(.operational-workspace-header, .operational-toolbar, .operational-data-viewport, .operational-metric-strip, .pelegrini-data-panel, .pelegrini-kpi-card, .pelegrini-chart-frame, .bg-card) {
   border-radius: var(--operational-panel-radius) !important;
-  box-shadow: none !important;
-  background-image: none !important;
 }
 
 [data-module-shell='operacional'] :where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
@@ -83,7 +79,6 @@
 
 [data-module-shell='operacional'] :where(.premium-card, .premium-hover-card, .dashboard-header-card):hover {
   transform: none !important;
-  box-shadow: none !important;
 }
 
 [data-module-shell='operacional'] .operational-dashboard,
@@ -95,8 +90,7 @@
 [data-module-shell='operacional'] .operational-table-frame {
   border: 1px solid hsl(var(--border));
   border-radius: var(--operational-panel-radius);
-  background: hsl(var(--card));
-  box-shadow: none;
+  background-color: var(--glass-ui-panel);
 }
 
 [data-module-shell='operacional'] .operational-kpi-grid {
@@ -108,11 +102,11 @@
   min-width: 0;
   border: 0;
   border-radius: 0 !important;
-  background: hsl(var(--card)) !important;
+  background-color: hsl(var(--card)) !important;
 }
 
 [data-module-shell='operacional'] .operational-kpi-grid .operational-overview-metric:is(:hover, :focus-visible) {
-  background: hsl(var(--enterprise-row-hover)) !important;
+  background-color: hsl(var(--enterprise-row-hover)) !important;
 }
 
 [data-module-shell='operacional'] .operational-stock-table :where(th, td) {
@@ -122,8 +116,6 @@
 
 [data-module-shell='operacional'] :where(.operational-giro, .operational-assistant) .operational-panel {
   border-radius: 2px;
-  box-shadow: none;
-  background-image: none;
 }
 
 [data-module-shell='operacional'] .operational-action-row {
@@ -155,9 +147,6 @@
 
 .operational-overlay {
   border-radius: 4px !important;
-  background: hsl(var(--popover)) !important;
-  box-shadow: 0 8px 20px rgb(0 0 0 / 0.16) !important;
-  backdrop-filter: none !important;
 }
 
 @media (min-width: 768px) {

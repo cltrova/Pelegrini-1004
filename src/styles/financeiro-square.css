@@ -9,9 +9,6 @@
   min-width: 0;
   max-width: 100%;
   border-radius: var(--financial-panel-radius);
-  background-image: none;
-  box-shadow: none;
-  backdrop-filter: none;
 }
 
 [data-module-shell='financeiro'] :where(.financial-workspace, .financial-data-viewport) {
@@ -40,24 +37,14 @@
   --financial-panel-radius: var(--pelegrini-panel-radius);
   --financial-control-radius: var(--pelegrini-control-radius);
   border-radius: var(--financial-control-radius) !important;
-  background-image: none !important;
-  backdrop-filter: none !important;
-}
-
-[data-module-shell='financeiro'] .financial-filter-control {
-  box-shadow: none !important;
 }
 
 .financial-overlay {
   max-width: calc(100vw - 1rem);
-  box-shadow: 0 8px 24px hsl(var(--foreground) / 0.14);
 }
 
 .financial-overlay :where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
   border-radius: var(--financial-panel-radius) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
 }
 
 .financial-overlay :where(button, input, select, textarea, [role='button'], [role='combobox'], [role='menu'], [role='tab']) {
@@ -84,8 +71,7 @@
 
 [data-module-shell='financeiro'] .pelegrini-sidebar {
   border-right: 1px solid hsl(var(--sidebar-border));
-  background: hsl(var(--sidebar-background));
-  box-shadow: none;
+  background-color: hsl(var(--sidebar-background));
   transition-property: color, background-color, border-color, opacity;
   transition-duration: var(--financial-motion-sidebar);
 }
@@ -105,8 +91,7 @@
 
 [data-module-shell='financeiro'] .sidebar-item-active {
   position: relative;
-  background: hsl(var(--sidebar-accent)) !important;
-  box-shadow: none;
+  background-color: hsl(var(--sidebar-accent)) !important;
 }
 
 [data-module-shell='financeiro'] .sidebar-item-active::before {
@@ -121,9 +106,6 @@
 
 [data-module-shell='financeiro'] :where(.premium-card, .premium-hover-card, .dashboard-header-card, .pelegrini-data-panel, .pelegrini-kpi-card, .pelegrini-chart-frame) {
   border-radius: var(--financial-panel-radius) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
 }
 
 [data-module-shell='financeiro'] :where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
@@ -139,10 +121,6 @@
   transition-duration: var(--financial-motion-fast);
 }
 
-[data-module-shell='financeiro'] [role='tab'][data-state='active'] {
-  box-shadow: none !important;
-}
-
 [data-module-shell='financeiro'] .transition-transform {
   transition-property: color, background-color, border-color, opacity;
 }
@@ -155,7 +133,6 @@
 [data-module-shell='financeiro'] .group:hover [class*='group-hover:translate'],
 [data-module-shell='financeiro'] :where(.premium-card, .premium-hover-card, .dashboard-header-card):hover {
   transform: none !important;
-  box-shadow: none !important;
 }
 
 @media (min-width: 768px) {
