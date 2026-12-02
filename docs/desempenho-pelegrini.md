@@ -480,6 +480,8 @@ Na carga de teste com 5,4 milhões de movimentos e 61.000 produtos por filial, a
 
 O serviço privado `pelegrini-estoque-retroativo.service` e a rota protegida `/api/operacional/preparado/estoque-retroativo` estão instalados. A rota pública responde HTTP 401 sem sessão. O serviço recusa uma filial de outra casa e responde HTTP 503 quando a réplica ainda não foi conciliada. A versão pública `2.12.1` (`af6ad82`) está preservada. A interface candidata usa a rota quando `VITE_ESTOQUE_RETROATIVO_PREPARADO` está ativo para a empresa. A ativação na tela e a medição autenticada aguardam a base completa.
 
+A versão `2.12.9` (`a29324830423ce712edbcb0403861fb839b980f4`) ativou a réplica para a Transmissão. A origem tinha 1.513.852 movimentos no arquivo reconciliado. Com sessão Master, as consultas de 10/01/2001, 31/12/2004, 31/12/2016, 26/11/2026 e 02/12/2026 exibiram os indicadores e liberaram a busca no catálogo de 59.093 produtos em 3,538, 3,960, 3,289, 3,402 e 3,137 s após o clique, respectivamente. A primeira data coincide com o movimento mais antigo da réplica. O navegador manteve o cache normal de arquivos estáticos e as chamadas de dados observadas retornaram HTTP 200 pela rota preparada. A Chevrolet permanece na carga inicial e a medição em sessão de gerente da Transmissão segue pendente.
+
 #### Vendas Perdidas
 
 A versão 2.11.8 devolvia o status `venda_perdida` da origem e a tela o rejeitava. A versão 2.11.10 passou a aceitar e exibir esse status em Vendas Perdidas. Na busca autenticada pela Transmissão de 26 a 28/11, a tela passou à consulta das justificativas. A API de dados do projeto de produção devolveu HTTP 404 com código `PGRST205` para a tabela `comercial_motivos_perda`.
