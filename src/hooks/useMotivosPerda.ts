@@ -33,6 +33,10 @@ export interface SalvarMotivoPerdaInput extends MotivoPerdaInput {
 
 export type MotivoPerdaRegistro = Database['public']['Tables']['comercial_motivos_perda']['Row'];
 
+export function tabelaMotivosIndisponivel(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'PGRST205';
+}
+
 export function validarMotivoPerda(input: MotivoPerdaInput | SalvarMotivoPerdaInput) {
   if ('idCotacao' in input && !String(input.idCotacao ?? '').trim()) {
     return { valido: false as const, erro: 'Informe a cotação.' };
@@ -91,6 +95,7 @@ export function useMotivosPerda10041(idsCotacao: string[]) {
       return (data ?? []) as MotivoPerdaRegistro[];
     },
     enabled: (localPreview || !!user) && ids.length > 0,
+    retry: false,
   });
 }
 

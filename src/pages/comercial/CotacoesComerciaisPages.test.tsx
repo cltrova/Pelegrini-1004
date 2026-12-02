@@ -1422,6 +1422,20 @@ describe('lost sales page', () => {
     expect(refetchReasons).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps ERP losses visible when the reason table is absent', async () => {
+    mockLostReasonsQuery({
+      data: undefined,
+      isError: true,
+      error: { code: 'PGRST205', message: 'Table not found' },
+    });
+
+    await renderVendasPerdidasPage();
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText('Justificativas indisponíveis. Os motivos exibidos vêm do RSYS.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar motivo da perda' })).not.toBeInTheDocument();
+  });
+
   it('preloads an existing reason from the joined row when editing', async () => {
     await renderVendasPerdidasPage();
 
