@@ -7,7 +7,7 @@ from subprocess import check_output
 from time import sleep
 from urllib.parse import quote
 
-from carregar_financeiro import carregar
+from carregar_financeiro import carregar, estado_atual
 from estoque_rsys import ESCOPOS
 from financeiro_rsys import MAX_LINHAS_LOTE, exercicios
 from sincronizar_financeiro import sincronizar
@@ -49,11 +49,31 @@ def carregar_livros(diretorio, credencial, porta, *, pausa=8):
                     print(sincronizar(destino, empresa, abrir_banco), flush=True)
 
 
+def atualizar_livros(diretorio, empresa, abrir_banco):
+    if empresa not in ESCOPOS:
+        raise ValueError('Empresa fora do escopo financeiro')
+    for arquivo in sorted(diretorio.glob(f'livro-{empresa}-*.sqlite')):
+        with closing(sqlite3.connect(arquivo.resolve().as_uri() + '?mode=rw', uri=True, timeout=3)) as destino:
+            estado = estado_atual(destino)
+            if estado and (estado[1] != empresa or estado[2] not in ESCOPOS[empresa].filiais):
+                raise ValueError('Livro fora da empresa selecionada')
+            if estado and estado[8] and estado[9]:
+                yield sincronizar(destino, empresa, abrir_banco)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--diretorio', type=Path, required=True)
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
+    parser.add_argument('--atualizar', choices=ESCOPOS)
     args = parser.parse_args()
-    aguardar_outras_cargas()
-    carregar_livros(args.diretorio, args.sql, args.tunel)
+    if args.atualizar:
+        def abrir_banco():
+            return conectar(args.sql, args.atualizar, timeout=9, porta_tunel=args.tunel)
+
+        for resultado in atualizar_livros(args.diretorio, args.atualizar, abrir_banco):
+            print(resultado, flush=True)
+    else:
+        aguardar_outras_cargas()
+        carregar_livros(args.diretorio, args.sql, args.tunel)

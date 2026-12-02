@@ -1,16 +1,29 @@
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 from carregar_financeiro import ESQUEMA, estado_atual, garantir_saldos, gravar_lote, resumir_livro
-from carregar_livros_financeiros import CARGAS_EM_CURSO, aguardar_outras_cargas
+from carregar_livros_financeiros import CARGAS_EM_CURSO, aguardar_outras_cargas, atualizar_livros
 from financeiro_rsys import iniciar_snapshot
 from sincronizar_financeiro import aplicar
 
 
 class CapturaFinanceiroTest(unittest.TestCase):
+    def test_atualizacao_programada_pula_os_livros_que_ainda_estao_na_carga_inicial(self):
+        diretorio = Path(self.enterContext(TemporaryDirectory()))
+        for periodo, carregado, reconciliado in [('2013', 0, 0), ('2014', 1, 1), ('2015', 1, 0)]:
+            with closing(sqlite3.connect(diretorio / f'livro-1004-1-{periodo}.sqlite')) as db, db:
+                db.executescript(ESQUEMA)
+                db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,?,?,?,?)',
+                           ('1004', 1, periodo, 'banco:fork', 1, '2026-12-02', None, carregado, reconciliado))
+        with patch('carregar_livros_financeiros.sincronizar', side_effect=lambda db,*_: estado_atual(db)[3]) as sync:
+            self.assertEqual(list(atualizar_livros(diretorio, '1004', Mock())), ['2014'])
+        self.assertEqual(sync.call_count, 1)
+
     def test_aguarda_terminar_as_duas_cargas_antes_de_ler_o_sql(self):
         with (patch('carregar_livros_financeiros.check_output',
                     side_effect=['activating', 'active', 'inactive', 'active', 'inactive', 'inactive']) as estado,

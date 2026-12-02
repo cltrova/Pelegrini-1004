@@ -1,0 +1,51 @@
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+
+from carregar_financeiro import ESQUEMA, gravar_lote
+from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar_livro
+from historico import RelatorioVencido
+
+
+class DreContabilTest(unittest.TestCase):
+    def test_aceita_somente_livro_reconciliado_atual_e_encerramento_anual(self):
+        arquivo = Path(self.enterContext(TemporaryDirectory())) / 'livro.sqlite'
+        origem = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with closing(sqlite3.connect(arquivo)) as db, db:
+            db.executescript(ESQUEMA)
+            db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,?,?,?,?)',
+                       ('1004',1,'2014','origem',10,origem.isoformat(),None,1,0))
+        with self.assertRaises(RelatorioVencido):
+            consultar_livro(arquivo,'1004',1,instante=origem)
+        with closing(sqlite3.connect(arquivo)) as db, db:
+            db.execute('UPDATE estado SET reconciliado=1')
+        self.assertEqual(consultar_livro(arquivo,'1004',1,instante=origem)['dados'], [])
+        with self.assertRaises(RelatorioVencido):
+            consultar_livro(arquivo,'1004',1,instante=origem + timedelta(seconds=60))
+        with closing(sqlite3.connect(arquivo)) as db, db:
+            db.execute("INSERT INTO livro VALUES(150,7,1,'D',3,2,'2025-12-01',0,1000)")
+        with self.assertRaisesRegex(RelatorioVencido, 'lote de encerramento'):
+            consultar_livro(arquivo,'1004',1,instante=origem)
+
+    def test_resultado_preserva_o_plano_antigo_e_separa_encerramentos_pela_chave(self):
+        data = '2025-12-31T00:00:00'
+        contas = [(3, '3.0.0.01', 6, 'Receita'), (6, '6.1.1.03', 4, 'Despesas diversas'),
+                  (1, '1.0.0.00', 6, 'Caixa'), (9, CONTA_AJUSTES_ANTERIORES, 6, 'Ajustes de Exercícios Anteriores')]
+        linhas = [(1, 1, 1, 'C', 3, 1, data, 1, 10000),
+                  (1, 1, 1, 'D', 1, 3, data, 0, 10000),
+                  (1, 2, 1, 'D', 6, 1, data, 0, 1234),
+                  (150, 7, 1, 'D', 3, 1, data, 0, 10000),
+                  (150, 7, 2, 'C', 6, 1, data, 0, 1234),
+                  (150, 8, 1, 'C', 3, 1, data, 0, 24), (1, 9, 1, 'D', 9, 1, data, 0, 149)]
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(ESQUEMA)
+            fonte = ('origem', 10, datetime(2026, 1, 1, tzinfo=timezone.utc))
+            gravar_lote(db, None, ('1004', 1, '2014'), fonte, contas, linhas)
+            self.assertEqual(apurar_livro(db, [(150, 7), (150, 7)]),
+                             [('2025-12', '3.0.0.01', 6, 'Receita', 10024, 2),
+                              ('2025-12', '6.1.1.03', 4, 'Despesas diversas', -1234, 1),
+                              ('2025-12', CONTA_AJUSTES_ANTERIORES, 6, 'Ajustes de Exercícios Anteriores', -149, 1)])
+            self.assertEqual(apurar_livro(db, [(150, 7)], fim=date(2025, 11, 30)), [])

@@ -1,0 +1,11 @@
+[Unit]
+Description=Agendamento da réplica contábil da Pelegrini (%i)
+
+[Timer]
+OnActiveSec=23s
+OnUnitInactiveSec=23s
+AccuracySec=1s
+RandomizedDelaySec=4s
+
+[Install]
+WantedBy=timers.target
