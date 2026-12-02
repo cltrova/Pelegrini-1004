@@ -20,6 +20,7 @@ from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
 PROJECAO = 'pedidos-faturados-v1'
 DEPENDENCIAS = tuple(CHAVES)
 JANELA_DIAS = 14
+ESCALA_FATOS = 1_000_000
 
 
 def preparar(db):
@@ -40,13 +41,13 @@ def preparar(db):
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS faturados_fatos_por_data ON fatos(data,tipo,documento);
     CREATE TABLE IF NOT EXISTS metas (mes TEXT PRIMARY KEY, brutos TEXT NOT NULL) WITHOUT ROWID;''')
-    if db.execute('PRAGMA user_version').fetchone()[0] == 0:
+    if db.execute('PRAGMA user_version').fetchone()[0] < 2:
         db.execute('BEGIN IMMEDIATE')
         with db:
-            if db.execute('PRAGMA user_version').fetchone()[0] == 0:
+            if db.execute('PRAGMA user_version').fetchone()[0] < 2:
                 notas = db.execute('SELECT DISTINCT tipo,documento FROM linhas ORDER BY tipo,documento')
                 _atualizar_fatos(db, notas)
-                db.execute('PRAGMA user_version=1')
+                db.execute('PRAGMA user_version=2')
 
 
 def estado_atual(db):
@@ -89,7 +90,15 @@ def ler_fatos(db, inicio, fim):
             chave[-1] = datetime.fromisoformat(chave[-1])
         primeiro, ultimo, documento, *valores = json.loads(totais)
         yield tuple(chave), Somatorio(datetime.fromisoformat(primeiro), datetime.fromisoformat(ultimo), documento,
-                                       *(Decimal(v) if v is not None else None for v in valores))
+                                       *(Decimal(v)/ESCALA_FATOS if v is not None else None for v in valores))
+
+
+def _totais_inteiros(parcial):
+    primeiro, ultimo, documento, *valores = astuple(parcial)
+    escalados = [v*ESCALA_FATOS if v is not None else None for v in valores]
+    if any(v is not None and v != v.to_integral_value() for v in escalados):
+        raise ValueError('Precisão inesperada no valor da nota faturada')
+    return (primeiro, ultimo, documento, *(int(v) if v is not None else None for v in escalados))
 
 
 def _atualizar_fatos(db, notas):
@@ -98,7 +107,7 @@ def _atualizar_fatos(db, notas):
         dados = db.execute('SELECT brutos FROM linhas WHERE tipo=? AND documento=?', (tipo, documento))
         grupos = agrupar_documento(_decodificar_linha(linha[0]) for linha in dados)
         db.executemany('INSERT INTO fatos VALUES (?,?,?,?,?)', ((tipo, documento, parcial.inicio.isoformat(),
-                       _codificar(chave), _codificar(astuple(parcial))) for chave, parcial in grupos.items()))
+                       _codificar(chave), _codificar(_totais_inteiros(parcial))) for chave, parcial in grupos.items()))
 
 
 def ler_metas_locais(db, primeiro_mes, ultimo_mes):
@@ -244,7 +253,7 @@ if __name__ == '__main__':
             estado = estado_atual(destino)
             if estado is None or not estado['reconciliada']:
                 raise SystemExit(0)
-            if destino.execute('PRAGMA user_version').fetchone()[0] == 0:
+            if destino.execute('PRAGMA user_version').fetchone()[0] < 2:
                 preparar(destino)
         else:
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)

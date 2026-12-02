@@ -4,14 +4,19 @@ from decimal import Decimal
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from carregar_pedidos_faturados import (_atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
                                         ler_linhas, ler_metas_locais, preparar, sincronizar)
 from conferir_carga_comissoes import pronta
+from consulta_pedidos_faturados import consultar
 from pedidos_faturados import apurar, apurar_fatos
 from pedidos_faturados_rsys import CHAVES, ler_paginas
+from servidor import ROTA_PEDIDOS_FATURADOS, servidor
 
 
 DIA = date(2026, 12, 2)
@@ -32,6 +37,43 @@ def fonte(*_):
 
 
 class CarregarFaturadosTest(TestCase):
+    def test_consulta_paginada_conserva_o_recorte_total_e_recusa_filial_invalida(self):
+        with TemporaryDirectory() as pasta:
+            diretorio = Path(pasta)
+            agora = datetime.now(timezone.utc)
+            venda = movimento(7)
+            venda2 = (*venda[:3], Decimal(32), venda[4]+timedelta(days=1), *venda[5:-1], 8)
+            devolucao = (*venda[:2], Decimal(1), *venda[3:-1], 10)
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db:
+                preparar(db)
+                with db:
+                    db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,1)', ('10041',2,'origem',2,agora.isoformat()))
+                    db.execute('INSERT INTO metas VALUES (?,?)', ('2026-12','[[2,1,11,"1200.00"],[2,2,101,"200.00"]]'))
+                    _gravar_pagina(db, [venda,venda2,devolucao])
+                    _atualizar_fatos(db, [(2,31),(2,32),(1,31)])
+                esperado = apurar('10041',ler_linhas(db,DIA,FIM+timedelta(days=1)),ler_metas_locais(db,'2026-12','2026-12'))
+            primeira = consultar(diretorio,'10041',2,limite=2,agora=agora)
+            segunda = consultar(diretorio,'10041',2,limite=2,offset=2,versao=primeira['versao'],agora=agora)
+            self.assertCountEqual(primeira['dados']['itens']+segunda['dados']['itens'], esperado)
+            self.assertEqual((primeira['dados']['total'],primeira['dados']['pedidos']), (3,2))
+            self.assertEqual(primeira['dados']['vendas'], Decimal('40.20'))
+            self.assertEqual(primeira['dados']['devolucoes'], Decimal('10.05'))
+            self.assertEqual(consultar(diretorio,'10041',2,fim=DIA,agora=agora)['dados']['vendas'], Decimal('20.10'))
+            api = servidor({},'x'*48,0,pedidos_faturados=diretorio)
+            Thread(target=api.serve_forever,daemon=True).start()
+            self.addCleanup(api.server_close)
+            self.addCleanup(api.shutdown)
+            url = f'http://127.0.0.1:{api.server_port}{ROTA_PEDIDOS_FATURADOS}?cod_empresa_bi=10041&cod_empresa='
+            auth = {'Authorization':'Bearer '+'x'*48}
+            with self.assertRaises(HTTPError) as anonimo:
+                urlopen(url+'2',timeout=2)
+            self.assertEqual(anonimo.exception.code,401)
+            with self.assertRaises(HTTPError) as filial_invalida:
+                urlopen(Request(url+'1',headers=auth),timeout=2)
+            self.assertEqual(filial_invalida.exception.code,422)
+            with urlopen(Request(url+'2&limit=1',headers=auth),timeout=2) as resposta:
+                self.assertEqual(resposta.headers['X-Data-Version'], primeira['versao'])
+
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)
         nova_nota = (*venda[:3], Decimal(32), venda[4]+timedelta(days=1), *venda[5:-1], 9)

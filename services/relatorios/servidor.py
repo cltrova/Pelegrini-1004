@@ -21,6 +21,7 @@ ROTA_DRE = '/interno/relatorios/dre'
 ROTA_RESULTADO_DFC = '/interno/relatorios/resultado-dfc'
 ROTA_PATRIMONIO_DFC = '/interno/relatorios/patrimonio-dfc'
 ROTA_PEDIDOS_ABERTOS = '/interno/relatorios/pedidos-abertos'
+ROTA_PEDIDOS_FATURADOS = '/interno/relatorios/pedidos-faturados'
 ROTA_COMISSOES = '/interno/relatorios/comissoes'
 ROTA_RESUMO = '/interno/relatorios/resumo-financeiro'
 ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
@@ -38,6 +39,7 @@ FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | RECORTE_CARTEIRA | {
     'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
 FILTROS_COBRANCA = (PARAMETROS - {'inicio', 'fim'}) | {'cod_empresa', 'visao', 'gatilhos'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
+FILTROS_PEDIDOS_FATURADOS = PARAMETROS | {'cod_empresa'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
 
@@ -152,13 +154,15 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
-             retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None):
+             retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
+             pedidos_faturados=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
     consultas_retroativo = BoundedSemaphore(1)
     consultas_resumo = BoundedSemaphore(2)
+    consultas_faturados = BoundedSemaphore(1)
     cache_estoque = cache_estoque or CacheEstoque()
     cache_central = CacheEstoque(simultaneas=1) if central is not None else None
     rotas = {ROTA: bases}
@@ -168,7 +172,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
         rotas[ROTA_ESTOQUE] = estoque
-    if any(base is not None for base in (retroativo, dre, pedidos_abertos, comissoes, resumo)):
+    if any(base is not None for base in (retroativo, dre, pedidos_abertos, comissoes, resumo, pedidos_faturados)):
         from estoque_rsys import ESCOPOS
     if retroativo is not None:
         rotas[ROTA_ESTOQUE_RETROATIVO] = dict.fromkeys(ESCOPOS, retroativo)
@@ -178,6 +182,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PATRIMONIO_DFC] = rotas[ROTA_DRE]
     if pedidos_abertos is not None:
         rotas[ROTA_PEDIDOS_ABERTOS] = dict.fromkeys(ESCOPOS, pedidos_abertos)
+    if pedidos_faturados is not None:
+        rotas[ROTA_PEDIDOS_FATURADOS] = dict.fromkeys(ESCOPOS, pedidos_faturados)
     if comissoes is not None:
         rotas[ROTA_COMISSOES] = dict.fromkeys(ESCOPOS, comissoes)
     if resumo is not None:
@@ -230,6 +236,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 filtros = (FILTROS_COMISSOES if url.path == ROTA_COMISSOES else
                            FILTROS_RESUMO if url.path == ROTA_RESUMO else
                            FILTROS_PEDIDOS_ABERTOS if url.path == ROTA_PEDIDOS_ABERTOS else
+                           FILTROS_PEDIDOS_FATURADOS if url.path == ROTA_PEDIDOS_FATURADOS else
                            FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else
                            FILTROS_DRE if url.path in (ROTA_DRE, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC) else
@@ -289,6 +296,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             carteira_pronta = diagnosticos is not None and url.path == ROTA_RESUMO and params.get('visao') == 'clientes'
             leitura_pronta = diagnostico_pronto or (carteira_pronta and not params.keys() & RECORTE_CARTEIRA)
             limite_consulta = (consultas_retroativo if url.path == ROTA_ESTOQUE_RETROATIVO else
+                               consultas_faturados if url.path == ROTA_PEDIDOS_FATURADOS else
                                consultas_resumo if url.path == ROTA_RESUMO and not leitura_pronta
                                else consultas)
             if not limite_consulta.acquire(blocking=False):
@@ -322,6 +330,12 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     resultado = totais_por_vendedor(base, empresa, filial, inicio, fim,
                         operacao_de=int(params.get('operacao_de', 0)), operacao_ate=int(params.get('operacao_ate', 99999)))
+                elif url.path == ROTA_PEDIDOS_FATURADOS:
+                    from consulta_pedidos_faturados import consultar
+                    if 'cod_empresa' not in params:
+                        raise ValueError('Informe a filial física dos pedidos faturados')
+                    resultado = consultar(base, empresa, int(params['cod_empresa']), inicio=inicio, fim=fim,
+                                          limite=limit, offset=offset, versao=versao)
                 elif url.path == ROTA_COMISSOES:
                     resultado = consultar_comissoes(base, empresa, inicio, fim, params)
                 elif url.path == ROTA_RESUMO:
@@ -381,7 +395,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             else:
                 self.enviar(200, resultado['dados'] if url.path in (
                             ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
-                            ROTA_PEDIDOS_ABERTOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
+                            ROTA_PEDIDOS_ABERTOS, ROTA_PEDIDOS_FATURADOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC,
+                            ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 limite_consulta.release()
@@ -414,6 +429,7 @@ def main():
     parser.add_argument('--comissoes-pedidos-diretorio', type=Path)
     parser.add_argument('--resumo-pedidos-diretorio', type=Path)
     parser.add_argument('--somente-pedidos-abertos', action='store_true')
+    parser.add_argument('--somente-pedidos-faturados', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
     if options.resumo_pedidos_diretorio:
@@ -433,6 +449,11 @@ def main():
     if options.somente_pedidos_abertos:
         with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       pedidos_abertos=options.diretorio) as api:
+            api.serve_forever()
+        return
+    if options.somente_pedidos_faturados:
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      pedidos_faturados=options.diretorio) as api:
             api.serve_forever()
         return
     if options.somente_dre:
