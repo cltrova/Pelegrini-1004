@@ -1,9 +1,12 @@
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import sqlite3
 import unittest
+from unittest.mock import patch
 
-from carregar_central_estoque import gravar_lote
+from carregar_central_estoque import aplicar_reconciliacao, gravar_lote
+from sincronizar_central_estoque import produtos_afetados
 
 
 class CapturaCentralTest(unittest.TestCase):
@@ -31,3 +34,27 @@ class CapturaCentralTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gravar_lote(db, '10041', estado, [primeiro, segundo])
             self.assertEqual(db.execute('SELECT count(*) FROM itens').fetchone(), (2,))
+
+            mudancas = dict.fromkeys(('Produtos', 'EstoqueProduto', 'ItemListaPreco', 'Grupos', 'Marcas',
+                                      'Linhas', 'Moedas', 'Operacoes', 'ParamControle'), ())
+            mudancas['MovEstoque'] = [(2, 100)]
+            with patch('sincronizar_central_estoque.produtos_de_movimentos', return_value={12}):
+                afetados = produtos_afetados(db, None, '10041', mudancas)
+            self.assertEqual(afetados, {11, 12})
+
+            estado = db.execute('SELECT * FROM estado').fetchone()
+            gravar_lote(db, '10041', estado, [])
+            estado = db.execute('SELECT * FROM estado').fetchone()
+            novos = [linha | {'cod_produto': 12, 'ref_movimentacao': None} for linha in (primeiro, segundo)]
+            origem = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
+            with self.assertRaises(ValueError):
+                aplicar_reconciliacao(db, '10041', estado, afetados, novos[:1], 2, origem, {})
+            self.assertEqual(db.execute('SELECT produto FROM itens').fetchall(), [(11,), (11,)])
+            self.assertEqual(aplicar_reconciliacao(db, '10041', estado, afetados, novos, 2, origem,
+                                                 {2: 'Filial atualizada'}), (1, 2))
+            self.assertEqual(db.execute('SELECT produto FROM itens').fetchall(), [(12,), (12,)])
+            self.assertEqual(db.execute('SELECT count(*) FROM movimentos_referencia').fetchone(), (0,))
+            self.assertEqual(db.execute('SELECT json_extract(registro,\'$.empresa\') FROM itens WHERE filial=2')
+                             .fetchone(), ('Filial atualizada',))
+            self.assertEqual(db.execute('SELECT watermark,origem,reconciliado FROM estado').fetchone(),
+                             (2, origem.isoformat(), 1))

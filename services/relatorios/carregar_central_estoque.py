@@ -17,8 +17,7 @@ from sincronizar_produtos import conectar
 REFERENCIAS = ('ref_movimentacao', 'ref_venda', 'ref_compra', 'ref_transferencia')
 
 
-def gravar_lote(destino, empresa, estado, linhas):
-    depois = estado[3]
+def _preparar_linhas(empresa, linhas, *, depois=None, produtos=None):
     filiais = set(ESCOPOS[empresa].filiais)
     indices = Counter()
     linhas_sql = []
@@ -27,7 +26,8 @@ def gravar_lote(destino, empresa, estado, linhas):
     for linha in linhas:
         produto, filial = int(linha['cod_produto']), int(linha['cod_empresa'])
         if (int(linha['cod_empresa_bi']) != int(empresa) or filial not in filiais
-                or (depois is not None and produto <= depois)):
+                or (depois is not None and produto <= depois)
+                or (produtos is not None and produto not in produtos)):
             raise ValueError('Lote fora do escopo ou do intervalo')
         por_produto.setdefault(produto, set()).add(filial)
         indices[produto, filial] += 1
@@ -41,16 +41,45 @@ def gravar_lote(destino, empresa, estado, linhas):
                 referencias.add((int(origem), int(lancamento), produto))
     if any(registradas != filiais for registradas in por_produto.values()):
         raise ValueError('Lote sem todas as filiais de cada produto')
+    return por_produto, linhas_sql, sorted(referencias)
+
+
+def gravar_lote(destino, empresa, estado, linhas):
+    por_produto, linhas_sql, referencias = _preparar_linhas(empresa, linhas, depois=estado[3])
     destino.execute('BEGIN IMMEDIATE')
     try:
         if destino.execute('SELECT * FROM estado').fetchone() != estado:
             raise ValueError('O avanço do catálogo mudou durante a leitura')
         destino.executemany('INSERT INTO itens VALUES (?,?,?,?)', linhas_sql)
-        destino.executemany('INSERT INTO movimentos_referencia VALUES (?,?,?)', sorted(referencias))
+        destino.executemany('INSERT INTO movimentos_referencia VALUES (?,?,?)', referencias)
         if linhas:
             destino.execute('UPDATE estado SET ultimo=?', (max(por_produto),))
         else:
             destino.execute('UPDATE estado SET carregado=1')
+        destino.commit()
+    except BaseException:
+        destino.rollback()
+        raise
+    return len(por_produto), len(linhas_sql)
+
+
+def aplicar_reconciliacao(destino, empresa, estado, produtos, linhas, versao, origem, nomes):
+    if empresa != estado[0] or not estado[5] or versao < estado[2]:
+        raise ValueError('Estado inválido para reconciliar a Central')
+    por_produto, linhas_sql, referencias = _preparar_linhas(empresa, linhas, produtos=produtos)
+    chaves = [(codigo,) for codigo in sorted(produtos)]
+    destino.execute('BEGIN IMMEDIATE')
+    try:
+        if destino.execute('SELECT * FROM estado').fetchone() != estado:
+            raise ValueError('A Central avançou durante a leitura')
+        destino.execute('CREATE INDEX IF NOT EXISTS referencias_produto ON movimentos_referencia(produto)')
+        destino.executemany('DELETE FROM itens WHERE produto=?', chaves)
+        destino.executemany('DELETE FROM movimentos_referencia WHERE produto=?', chaves)
+        destino.executemany('INSERT INTO itens VALUES (?,?,?,?)', linhas_sql)
+        destino.executemany('INSERT INTO movimentos_referencia VALUES (?,?,?)', referencias)
+        destino.executemany("UPDATE itens SET registro=json_set(registro,'$.empresa',?) WHERE filial=?",
+                            [(nome, filial) for filial, nome in nomes.items()])
+        destino.execute('UPDATE estado SET watermark=?,origem=?,reconciliado=1', (versao, origem.isoformat()))
         destino.commit()
     except BaseException:
         destino.rollback()

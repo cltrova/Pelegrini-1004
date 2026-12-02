@@ -1,0 +1,11 @@
+[Unit]
+Description=Agendamento da Central de Estoque Pelegrini (%i)
+
+[Timer]
+OnActiveSec=12s
+OnUnitInactiveSec=12s
+AccuracySec=1s
+RandomizedDelaySec=3s
+
+[Install]
+WantedBy=timers.target

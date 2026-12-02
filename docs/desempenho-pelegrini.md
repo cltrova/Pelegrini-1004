@@ -321,4 +321,6 @@ O serviço `pelegrini-central-estoque-carga.service` grava uma captura privada e
 
 Em cópias das réplicas reais de movimentos na VPS, o cálculo do consumo recente levou 17 ms no Consolidado e 25 ms no Detalhado da Transmissão, e 25 ms e 39 ms na Chevrolet, respectivamente. A classificação por cobertura foi testada nos limites de 15 e 30 dias. São medições do cálculo isolado.
 
-Os arquivos dessa captura ainda não atendem à Central. Antes da publicação, reconciliar a captura pelo Change Tracking desde a versão de origem e conferir a classificação, os totais e os filtros do Consolidado e do Detalhado no navegador nas duas casas.
+A atualização incremental espera a carga de cada casa, consulta as mudanças desde a versão gravada e troca os produtos afetados e o marcador dentro de uma transação local. Em uma leitura real da Transmissão, dez alterações em onze tabelas rastreadas apontaram cinco produtos para releitura. A consulta restrita devolveu as mesmas quatro linhas da captura na Transmissão e as mesmas oito na Chevrolet para quatro produtos de cada casa. O agendamento é de 12 segundos após o fim do ciclo, com até três segundos de variação.
+
+Os arquivos dessa captura ainda não atendem à Central. Antes da publicação, conferir o término das cargas, a atualização nos dois bancos e a classificação, os totais e os filtros do Consolidado e do Detalhado no navegador nas duas casas.
