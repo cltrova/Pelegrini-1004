@@ -21,6 +21,8 @@ import {
   FunilSegmento,
 } from '@/types/resumo';
 
+const SEM_REGISTROS: ResumoRecord[] = [];
+
 function stripStoragePrefix(p: string): string {
   return p.replace(/^storage:/, '').replace(/^\/+/, '');
 }
@@ -110,7 +112,7 @@ function hasValidPaymentDate(dataPagamento?: string | null): boolean {
   return parseDate(dataPagamento) !== null;
 }
 
-export function useResumoData() {
+export function useResumoData(habilitado = true) {
   const { user } = useAuth();
   const { empresa, codEmpresaAtiva } = useEmpresaAtiva();
 
@@ -166,12 +168,12 @@ export function useResumoData() {
       console.log('[Resumo] fonte:', hasJson ? 'storage' : 'endpoint', '| total registros:', data.length, '| duplicatas:', dups.length, '| ids únicos:', idsUnicos, '| com DataPagamento:', comPagamento, '| sem DataPagamento:', semPagamento, '| Status:', statusDist);
       return { records: data, offlineError };
     },
-    enabled: !!user && hasSource,
+    enabled: habilitado && !!user && hasSource,
     staleTime: 1000 * 60 * 5,
   });
 
   return {
-    records: query.data?.records ?? [],
+    records: habilitado ? query.data?.records ?? SEM_REGISTROS : SEM_REGISTROS,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     error: query.error as Error | null,
@@ -813,8 +815,8 @@ export function calcAlertasCriticos(
   return alertas;
 }
 
-export function useResumoComputed(filters: ResumoFilters) {
-  const { records, isLoading, isFetching, error, offlineError, hasSource, refetch } = useResumoData();
+export function useResumoComputed(filters: ResumoFilters, habilitado = true) {
+  const { records, isLoading, isFetching, error, offlineError, hasSource, refetch } = useResumoData(habilitado);
 
   const computed = useMemo(() => {
     const duplicatas = aggregateDuplicatas(records);

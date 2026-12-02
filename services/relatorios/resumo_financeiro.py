@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
+from resumo_diagnostico import diagnosticar
 
 
 VALOR_PEDIDO = CAMPOS.index('ValorTotalPedido')
@@ -109,10 +110,12 @@ def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
 
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
               limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
-              venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc'):
+              venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc', desde_versao=None,
+              derivar_filial=False):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
-            or (inicio is not None and fim is not None and inicio > fim) or visao not in ('resumo','duplicatas','pedidos')
+            or (inicio is not None and fim is not None and inicio > fim)
+            or visao not in ('resumo','diagnostico','duplicatas','pedidos')
             or type(limite) is not int or not 1 <= limite <= 500
             or type(inicio_pagina) is not int or not 0 <= inicio_pagina <= 2_147_483_647):
         raise ValueError('Escopo, intervalo ou página financeira inválidos')
@@ -155,6 +158,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 origens.append(_fechamento(tuple(estado) if estado else None, empresa, f, agora))
             dados_em = min(d for d, _ in origens)
             versao_atual = '|'.join(v for _, v in origens)
+            if desde_versao == versao_atual:
+                return None
             if versao is not None and versao != versao_atual:
                 raise VersaoTrocada('A versão do Resumo Financeiro mudou')
             totais_titulos = dict(db.execute(f'''WITH T AS ({titulos}) SELECT COUNT(*) titulos,
@@ -167,12 +172,28 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             totais_pedidos = dict(db.execute(f'''WITH P AS ({pendentes}) SELECT COUNT(*) pedidos_abertos,
                 COALESCE(SUM(MAX(valor,0)),0) pedidos_centavos FROM P''', params).fetchone())
             itens = []
-            if visao != 'resumo':
+            totais = {**totais_titulos, **totais_pedidos}
+            diagnostico = diagnosticar(db, titulos, params, totais) if visao == 'diagnostico' else None
+            escopo_equivalente = None
+            if diagnostico is not None and derivar_filial and len(filiais) > 1:
+                filiais_com_dados = [f for f in filiais if db.execute('''SELECT 1 FROM Duplicatas
+                    WHERE Empresa=? AND TipoDuplicata=? LIMIT 1''', (f, RECEBER)).fetchone() or
+                    db.execute(f'SELECT 1 FROM p{f}.pedidos LIMIT 1').fetchone()]
+                if len(filiais_com_dados) == 1:
+                    f = filiais_com_dados[0]
+                    estado_local = origens[0], origens[1 + filiais.index(f)]
+                    escopo_equivalente = f, min(d for d, _ in estado_local), '|'.join(v for _, v in estado_local)
+            if visao in ('duplicatas','pedidos'):
                 consulta = titulos if visao == 'duplicatas' else pendentes
                 itens = [dict(r) for r in db.execute(f'''SELECT * FROM ({consulta})
                     ORDER BY {ORDENS[ordem]} {direcao},filial,codigo LIMIT :limite OFFSET :inicio_pagina''', params)]
     except sqlite3.DatabaseError as erro:
         raise RelatorioVencido('Réplica financeira indisponível') from erro
-    dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'], itens=itens,
-                 totais={**totais_titulos, **totais_pedidos})
-    return dict(dados=dados, origem=dados_em, versao=versao_atual)
+    dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'], itens=itens, totais=totais)
+    if diagnostico is not None:
+        dados['diagnostico'] = diagnostico
+    resultado = dict(dados=dados, origem=dados_em, versao=versao_atual)
+    if escopo_equivalente:
+        f, origem, identificador = escopo_equivalente
+        resultado['filial_equivalente'] = (f, dict(dados={**dados, 'filiais': [f]}, origem=origem, versao=identificador))
+    return resultado

@@ -6,7 +6,8 @@ import { PedidosAbertosTable } from '@/components/resumo/PedidosAbertosTable';
 import { ResumoDuplicatasTable } from '@/components/resumo/ResumoDuplicatasTable';
 import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
 import { supabase } from '@/integrations/supabase/client';
-import type { DuplicataAgregada, PedidoAberto, ResumoFilters } from '@/types/resumo';
+import type { AgingFaixa, AlertaCritico, ClienteRisco, DuplicataAgregada, FunilSegmento, PDDResultado,
+  PedidoAberto, ProjecaoBucket, ResumoFilters, ResumoKPIs } from '@/types/resumo';
 
 const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
 const ORDEM = { cliente: 'cliente', dataVencimento: 'vencimento', valor: 'valor', situacao: 'situacao' } as const;
@@ -40,6 +41,17 @@ interface Linha {
 type Totais = Record<'titulos' | 'saldo_aberto_centavos' | 'recebido_centavos' | 'pedidos_abertos' | 'pedidos_centavos', number>;
 const TOTALIZADORES = ['titulos', 'saldo_aberto_centavos', 'recebido_centavos', 'pedidos_abertos', 'pedidos_centavos'] as const;
 
+interface Diagnostico {
+  kpis: ResumoKPIs;
+  clientes: ClienteRisco[];
+  aging: AgingFaixa[];
+  projecao: ProjecaoBucket[];
+  pdd: PDDResultado;
+  alertas: AlertaCritico[];
+  funil: FunilSegmento[];
+  anos: string[];
+}
+
 interface Resposta {
   itens: Linha[];
   totais: Totais;
@@ -47,6 +59,7 @@ interface Resposta {
   versao: string;
   pagina: number;
   hoje: string;
+  diagnostico?: Diagnostico;
 }
 
 async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
@@ -77,7 +90,35 @@ async function carregar(consulta: URLSearchParams, usuario: string, pagina: numb
       !TOTALIZADORES.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
     throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
   }
-  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje };
+  let diagnostico: Diagnostico | undefined;
+  if (consulta.get('visao') === 'diagnostico') {
+    const d = body.diagnostico;
+    if (!d?.kpis || !Number.isFinite(d.kpis.totalAberto) || !Array.isArray(d.pdd?.porFaixa) ||
+        ![d.clientes, d.aging, d.projecao, d.alertas, d.funil, d.anos].every(Array.isArray)) {
+      throw new Error('Diagnóstico Financeiro indisponível.');
+    }
+    diagnostico = { ...d,
+      aging: d.aging.map((f: AgingFaixa) => ({ ...f, maxDias: f.maxDias ?? Infinity })),
+      projecao: d.projecao.map((f: ProjecaoBucket) => ({ ...f, ateDias: f.ateDias ?? Infinity })),
+    };
+  }
+  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico };
+}
+
+export function useResumoDiagnosticoPreparado(empresa: string, usuario: string, filial: string, habilitado: boolean) {
+  const codigo = codigoFilial(filial);
+  const query = useQuery({
+    queryKey: ['resumo-diagnostico-vps', empresa, usuario, codigo],
+    queryFn: ({ signal }) => {
+      const parametros = new URLSearchParams({ cod_empresa_bi: empresa, visao: 'diagnostico', limit: '1' });
+      if (codigo && filiaisDoResumo(empresa).some(nome => nome === filial)) parametros.set('cod_empresa', codigo);
+      return carregar(parametros, usuario, 0, undefined, signal);
+    },
+    enabled: habilitado, retry: false, staleTime: 15_000, refetchInterval: 30_000,
+  });
+  const vigente = useOrigemVigente(query.data?.origem);
+  return { ...query, data: vigente && !query.isError ? query.data?.diagnostico : undefined,
+    error: query.error ?? (!vigente ? new Error('O Diagnóstico Financeiro aguarda atualização.') : null) };
 }
 
 function diasCorridos(hoje: string, data?: string | null) {

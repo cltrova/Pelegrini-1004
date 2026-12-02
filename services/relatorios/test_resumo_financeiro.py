@@ -6,6 +6,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest import TestCase
+from unittest.mock import Mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import json
@@ -15,7 +16,8 @@ from carregar_pedidos_abertos import _gravar as gravar_pedidos, preparar as prep
 from duplicatas_rsys import CAMPOS_TITULO
 from historico import RelatorioVencido, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
-from resumo_financeiro import _pedidos, consultar
+from resumo_financeiro import BRASIL, _pedidos, consultar
+from resumo_vigente import DiagnosticosVigentes
 from servidor import servidor
 
 
@@ -113,6 +115,56 @@ class ResumoFinanceiroTest(TestCase):
         self.assertEqual(pedidos['itens'][0]['codigo'], 14)
         with self.assertRaises(ValueError):
             self.ler(visao='pedidos', ordem='cliente')
+
+    def test_diagnostico_agrega_o_recorte_completo_sem_enviar_titulos(self):
+        dia = date(2026, 12, 1)
+        resultado = self.ler(inicio=dia, fim=dia, visao='diagnostico', limite=1)['dados']
+        self.assertEqual(resultado['itens'], [])
+        painel = resultado['diagnostico']
+        self.assertEqual(painel['kpis']['totalVencido'], 83)
+        self.assertEqual(painel['kpis']['totalAVencer'], 100)
+        self.assertEqual(painel['kpis']['diasMedioAtraso'], 2)
+        self.assertEqual(painel['aging'][0]['quantidade'], 1)
+        self.assertEqual(painel['aging'][0]['percentual'], 100)
+        self.assertAlmostEqual(painel['pdd']['total'], 4.15)
+        self.assertEqual(painel['anos'], ['2026'])
+        self.assertEqual(painel['clientes'][0]['pontualidadeScore'], 34)
+        self.assertEqual(painel['clientes'][0]['cliente'], 'Comércio Dois')
+        self.assertEqual(painel['clientes'][0]['classificacao'], 'CRITICO')
+        self.assertEqual(painel['clientes'][1]['pontualidadeScore'], 100)
+        self.assertEqual({a['tipo'] for a in painel['alertas']}, {'CONCENTRACAO', 'CLIENTE_RISCO'})
+        self.assertAlmostEqual(sum(f['percentual'] for f in painel['funil']), 100)
+
+    def test_diagnostico_pronto_expira_por_idade_e_isola_as_filiais(self):
+        agora = datetime.now(timezone.utc)
+        bloco = dict(origem=agora, versao='2', dados=dict(hoje=agora.astimezone(BRASIL).date().isoformat(),
+                                                       diagnostico={'kpis': {'totalAberto':83}}))
+        ler = Mock(side_effect=[bloco, None])
+        preparados = DiagnosticosVigentes(self.pasta, self.pasta, ler)
+        preparados.renovar('1004', None)
+        preparados.renovar('1004', None)
+        self.assertEqual(ler.call_args.kwargs['desde_versao'], '2')
+        self.assertEqual(preparados.obter('1004', 1, agora=agora), bloco)
+        with self.assertRaises(RelatorioVencido):
+            preparados.obter('10041', 2, agora=agora)
+        with self.assertRaises(RelatorioVencido):
+            preparados.obter('1004', None, agora=agora+timedelta(seconds=60))
+        with self.assertRaises(VersaoTrocada):
+            preparados.obter('1004', None, versao='1', agora=agora)
+        self.assertEqual(ler.call_count, 2)
+
+    def test_reusa_o_consolidado_somente_se_a_outra_filial_estiver_vazia(self):
+        self.assertNotIn('filial_equivalente', self.ler(visao='diagnostico', derivar_filial=True))
+        with closing(sqlite3.connect(self.arquivo)) as db, db:
+            db.execute('DELETE FROM Duplicatas WHERE Empresa=3')
+        with closing(sqlite3.connect(self.pasta / 'pedidos-10041-3.sqlite')) as db, db:
+            db.execute('DELETE FROM pedidos')
+            db.execute('UPDATE estado SET origem=?', ((self.agora-timedelta(seconds=20)).isoformat(),))
+        consolidado = self.ler(visao='diagnostico', derivar_filial=True)
+        f, isolado = consolidado['filial_equivalente']
+        self.assertEqual(f, 2)
+        self.assertEqual(isolado, self.ler(2, visao='diagnostico'))
+        self.assertLess(consolidado['origem'], isolado['origem'])
 
     def test_http_entrega_total_e_pagina_com_mesma_versao_e_exige_token(self):
         agora = datetime.now(timezone.utc).isoformat()

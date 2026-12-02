@@ -27,9 +27,10 @@ import { FinanceiroSearchPrompt } from '@/components/financeiro/FinanceiroSearch
 import { useFinanceiroSearch } from '@/contexts/FinanceiroSearchContext';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
-import { filiaisDoResumo, ResumoDetalhesPreparados } from '@/components/resumo/ResumoDetalhesPreparados';
+import { filiaisDoResumo, ResumoDetalhesPreparados, useResumoDiagnosticoPreparado } from '@/components/resumo/ResumoDetalhesPreparados';
 
 
 const initialFilters: ResumoFilters = {
@@ -57,6 +58,9 @@ export default function ResumoPage() {
   const detalhesPreparados = Boolean(usuarioId && (isMaster || empresa?.modulo_resumo) &&
     ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo));
   const visaoPreparada = detalhesPreparados && (activeTab === 'duplicatas' || activeTab === 'pedidos') ? activeTab : null;
+  const diagnosticoPreparado = detalhesPreparados && activeTab === 'diagnostico';
+  const visaoLegada = !visaoPreparada && !diagnosticoPreparado;
+  const diagnostico = useResumoDiagnosticoPreparado(codigo, usuarioId ?? '', aplicados.empresa, diagnosticoPreparado && hasSearched);
   const { pendentes } = useCobrancaIntervencoes();
   const {
     duplicatas,
@@ -76,7 +80,7 @@ export default function ResumoPage() {
     offlineError,
     hasSource,
     refetch,
-  } = useResumoComputed(filters);
+  } = useResumoComputed(filters, visaoLegada);
 
   const handleFunilSelect = (estagio: 'EM_ABERTO' | 'FATURADO_A_RECEBER' | 'RECEBIDO') => {
     if (estagio === 'EM_ABERTO') setActiveTab('pedidos');
@@ -84,11 +88,21 @@ export default function ResumoPage() {
   };
 
   const anosDisponiveis = useMemo(() => (
-    Array.from(new Set(duplicatas.map((d) => d.dataVencimento?.slice(0, 4)).filter(Boolean) as string[])).sort().reverse()
-  ), [duplicatas]);
+    diagnostico.data?.anos ?? Array.from(new Set(duplicatas.map((d) => d.dataVencimento?.slice(0, 4)).filter(Boolean) as string[])).sort().reverse()
+  ), [duplicatas, diagnostico.data?.anos]);
 
-  const showResults = hasSearched && !visaoPreparada && !isLoading && hasSource && !error;
+  const showResults = hasSearched && visaoLegada && !isLoading && hasSource && !error;
   const showTabs = showResults || (hasSearched && detalhesPreparados);
+  const painel = diagnosticoPreparado ? diagnostico.data : {
+    kpis, clientes: clientesAnalytics, aging, projecao, pdd, alertas, funil,
+  };
+  const showPanels = showResults || (hasSearched && diagnosticoPreparado && !!painel);
+  const atualizando = diagnosticoPreparado ? diagnostico.isFetching : visaoLegada && isFetching;
+  const atualizar = () => {
+    if (diagnosticoPreparado) void diagnostico.refetch();
+    else if (visaoPreparada) setAtualizacao(n => n + 1);
+    else void refetch();
+  };
   const hasActiveFilters = Boolean(
     filters.search || filters.status !== 'todos' || filters.empresa !== 'todas' ||
     filters.anos?.length || filters.meses?.length || filters.dataInicio || filters.dataFim,
@@ -107,12 +121,12 @@ export default function ResumoPage() {
           <>
             <WorkspaceIconButton
               label="Atualizar"
-              onClick={() => visaoPreparada ? setAtualizacao(n => n + 1) : refetch()}
-              disabled={(!visaoPreparada && isFetching) || !hasSearched}
-              aria-busy={!visaoPreparada && isFetching || undefined}
+              onClick={atualizar}
+              disabled={atualizando || !hasSearched}
+              aria-busy={atualizando || undefined}
               className="financial-filter-control"
             >
-              {!visaoPreparada && isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}
+              {atualizando ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}
             </WorkspaceIconButton>
             <FinanceiroFilterPanel active={hasActiveFilters} open={filtersOpen} onOpenChange={setFiltersOpen} className="w-[min(30rem,calc(100vw-1rem))]">
               <ResumoFinanceiroFilters filters={filters} onChange={setFilters}
@@ -147,9 +161,9 @@ export default function ResumoPage() {
         )}
       </WorkspaceToolbar>
 
-      {showResults && alertas.length > 0 && <AlertasCriticosBanner alertas={alertas} />}
+      {showPanels && painel && painel.alertas.length > 0 && <AlertasCriticosBanner alertas={painel.alertas} />}
 
-      {hasSearched && !visaoPreparada && !hasSource && (
+      {hasSearched && visaoLegada && !hasSource && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Fonte de dados não configurada</AlertTitle>
@@ -159,7 +173,7 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && !visaoPreparada && error && (
+      {hasSearched && visaoLegada && error && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Erro ao carregar dados</AlertTitle>
@@ -167,7 +181,7 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && !visaoPreparada && !error && offlineError && (
+      {hasSearched && visaoLegada && !error && offlineError && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Fonte externa indisponível</AlertTitle>
@@ -177,9 +191,12 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && !visaoPreparada && isLoading && (
+      {hasSearched && ((visaoLegada && isLoading) || (diagnosticoPreparado && diagnostico.isLoading)) && (
         <LoadingState message="Carregando resumo financeiro" variant="content" className="min-h-[120px]" />
       )}
+
+      {hasSearched && diagnosticoPreparado && diagnostico.error && <ErrorState
+        title="Diagnóstico Financeiro indisponível" message={diagnostico.error.message} onRetry={atualizar} />}
 
       {!hasSearched && <FinanceiroSearchPrompt />}
 
@@ -190,23 +207,23 @@ export default function ResumoPage() {
         </TabsContent>
       )}
 
-      {showResults && (
+      {showPanels && painel && (
         <>
           <div className="financial-metric-strip min-w-0">
-            <ResumoVitalsKPIs kpis={kpis} pdd={pdd} />
+            <ResumoVitalsKPIs kpis={painel.kpis} pdd={painel.pdd} />
           </div>
 
-          <FunilCarteiraBar segmentos={funil} onSelect={handleFunilSelect} />
+          <FunilCarteiraBar segmentos={painel.funil} onSelect={handleFunilSelect} />
 
           <TabsContent value="diagnostico" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-7 space-y-4">
-                <ProjecaoRecebimentosChart buckets={projecao} />
-                <AgingDetalhado faixas={aging} />
-                <PDDBreakdown pdd={pdd} />
+                <ProjecaoRecebimentosChart buckets={painel.projecao} />
+                <AgingDetalhado faixas={painel.aging} />
+                <PDDBreakdown pdd={painel.pdd} />
               </div>
               <div className="lg:col-span-5 space-y-4">
-                <TopRiscoTable clientes={clientesAnalytics} />
+                <TopRiscoTable clientes={painel.clientes} />
               </div>
             </div>
           </TabsContent>

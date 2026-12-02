@@ -146,7 +146,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
-             retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None):
+             retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -276,8 +276,11 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             if base is None:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
+            diagnostico_pronto = (diagnosticos is not None and url.path == ROTA_RESUMO
+                                  and params.get('visao') == 'diagnostico' and 1 <= limit <= 500
+                                  and not set(params) - {'cod_empresa_bi', 'cod_empresa', 'visao', 'limit', 'versao'})
             limite_consulta = (consultas_retroativo if url.path == ROTA_ESTOQUE_RETROATIVO else
-                               consultas_resumo if url.path == ROTA_RESUMO else consultas)
+                               consultas_resumo if url.path == ROTA_RESUMO and not diagnostico_pronto else consultas)
             if not limite_consulta.acquire(blocking=False):
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
@@ -310,14 +313,16 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 elif url.path == ROTA_RESUMO:
                     from resumo_financeiro import consultar as consultar_resumo
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
-                    resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
-                                                 visao=params.get('visao', 'resumo'), limite=limit,
-                                                 inicio_pagina=offset, versao=versao,
-                                                 busca=params.get('busca', ''), status=params.get('status', 'todos'),
-                                                 anos=params['anos'].split(',') if 'anos' in params else (),
-                                                 meses=params['meses'].split(',') if 'meses' in params else (),
-                                                 venc_inicio=data(params.get('venc_inicio')), venc_fim=data(params.get('venc_fim')),
-                                                 ordem=params.get('ordem', 'documento'), direcao=params.get('direcao', 'desc'))
+                    if diagnostico_pronto:
+                        resultado = diagnosticos.obter(empresa, filial, versao=versao)
+                    else:
+                        resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
+                            visao=params.get('visao', 'resumo'), limite=limit, inicio_pagina=offset, versao=versao,
+                            busca=params.get('busca', ''), status=params.get('status', 'todos'),
+                            anos=params['anos'].split(',') if 'anos' in params else (),
+                            meses=params['meses'].split(',') if 'meses' in params else (),
+                            venc_inicio=data(params.get('venc_inicio')), venc_fim=data(params.get('venc_fim')),
+                            ordem=params.get('ordem', 'documento'), direcao=params.get('direcao', 'desc'))
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)
@@ -381,8 +386,12 @@ def main():
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
     if options.resumo_pedidos_diretorio:
-        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      resumo=(options.diretorio, options.resumo_pedidos_diretorio)) as api:
+        from resumo_vigente import DiagnosticosVigentes
+
+        fontes = (options.diretorio, options.resumo_pedidos_diretorio)
+        with (DiagnosticosVigentes(*fontes) as diagnosticos,
+              servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                       resumo=fontes, diagnosticos=diagnosticos) as api):
             api.serve_forever()
         return
     if options.comissoes_pedidos_diretorio:
