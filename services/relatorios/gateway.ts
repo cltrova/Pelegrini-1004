@@ -27,6 +27,7 @@ const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 
 export function createReportsGateway(token: string, port: number, env = process.env, fetchPortal = globalThis.fetch,
   stockModuleLookup?: ReturnType<typeof createStockModuleLookup>) {
   const productivityPort = Number(env.RELATORIOS_PRODUTIVIDADE_PORT ?? 8334);
+  const productsPort = Number(env.RELATORIOS_PRODUTOS_PORT ?? port);
   const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
   const retroactiveStockPort = Number(env.RELATORIOS_ESTOQUE_RETROATIVO_PORT ?? 8338);
   const drePort = Number(env.RELATORIOS_DRE_PORT ?? 8340);
@@ -36,6 +37,7 @@ export function createReportsGateway(token: string, port: number, env = process.
   const resumoPort = Number(env.RELATORIOS_RESUMO_PORT ?? 8346);
   if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535 ||
       !Number.isSafeInteger(productivityPort) || productivityPort < 1024 || productivityPort > 65535 ||
+      !Number.isSafeInteger(productsPort) || productsPort < 1024 || productsPort > 65535 ||
       !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535 ||
       !Number.isSafeInteger(retroactiveStockPort) || retroactiveStockPort < 1024 || retroactiveStockPort > 65535 ||
       !Number.isSafeInteger(drePort) || drePort < 1024 || drePort > 65535 ||
@@ -59,7 +61,8 @@ export function createReportsGateway(token: string, port: number, env = process.
     const target = URL.parse(incoming.url ?? '/', 'http://localhost');
     const route = target && routes.get(target.pathname);
     if (!route || target?.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
-    const exportacao = route.upstream === '/interno/relatorios/produtos' && target.searchParams.has('exportacao');
+    const produtos = route.upstream === '/interno/relatorios/produtos';
+    const exportacao = produtos && target.searchParams.has('exportacao');
     if (incoming.method !== 'GET' && !(exportacao && incoming.method === 'POST')) {
       return fail(405, 'METHOD_NOT_ALLOWED');
     }
@@ -98,7 +101,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
 
-    const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
+    const destination = produtos ? productsPort : quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : invoicedOrders ? invoicedOrdersPort : commissions ? commissionsPort : resumo ? resumoPort
       : route.module === 'modulo_operacional' ? stockPort : port;
     if (exportacao && !usuario) return fail(401, 'UNAUTHORIZED');

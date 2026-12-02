@@ -41,7 +41,9 @@ test('a exportação transmite só a identidade autorizada e preserva o anexo', 
     res.setHeader('Content-Disposition', 'attachment; filename="receita.xlsx"');
     res.end('excel de teste');
   }));
-  const port = await listen(t, createReportsGateway(shared, fonte, env, portal('gerencial')));
+  const outraFonte = await listen(t, createServer((_req, res) => res.writeHead(500).end()));
+  const port = await listen(t, createReportsGateway(shared, outraFonte,
+    { ...env, RELATORIOS_PRODUTOS_PORT: String(fonte) }, portal('gerencial')));
   const endpoint = `http://127.0.0.1:${port}/api/comercial/preparado/produtos?cod_empresa_bi=10041`;
   const headers = { authorization: jwt, 'X-Relatorio-Usuario': 'tentativa-de-trocar-usuario' };
   assert.equal((await fetch(endpoint, { method: 'POST', headers })).status, 405);
