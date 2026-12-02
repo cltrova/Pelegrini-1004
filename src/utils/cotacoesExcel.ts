@@ -49,6 +49,7 @@ const STATUS_LABELS: Record<CotacaoComercial['status'], string> = {
   cancelada: 'Cancelada',
   recusada: 'Recusada',
   vencida: 'Vencida',
+  venda_perdida: 'Venda perdida',
 };
 
 function dateFromIso(value: string | null): Date | '' {
