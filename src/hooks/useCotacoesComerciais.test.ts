@@ -4,6 +4,7 @@ import { createElement, type PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
+import { supabase } from '@/integrations/supabase/client';
 import {
   buildCotacoesPath,
   buildCotacoesQueryKey,
@@ -78,6 +79,29 @@ describe('consultas de cotacoes comerciais', () => {
     vi.restoreAllMocks();
     mockEmpresaAtiva();
     vi.mocked(useFilialSelecionada).mockReturnValue({ filialAtiva: 'transmissao' } as never);
+  });
+
+  it('consulta a réplica para períodos com mais de um mês e mantém os filtros', async () => {
+    vi.stubEnv('VITE_COTACOES_PREPARADAS', 'true');
+    vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'session-test' } as never },
+      error: null,
+    });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify([]), { status: 200 }),
+    );
+    try {
+      await expect(fetchCotacoes(
+        { ...empresa, cod_empresa_bi: '10041' }, 'abertas',
+        { dataIni: '2024-01-01', dataFim: '2026-12-02', codVendedor: 59, codCliente: '88' },
+      )).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        '/api/comercial/preparado/cotacoes-abertas?data_ini=2024-01-01&data_fim=2026-12-02&vendedor=59&cliente=88&cod_empresa_bi=10041',
+        expect.objectContaining({ headers: { Authorization: 'Bearer session-test' } }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it.each([
