@@ -406,6 +406,8 @@ No navegador autenticado como Master na Chevrolet, sem filtros, o gráfico de ev
 
 A rota `/api/financeiro/preparado/resultado-dfc` está disponível na VPS para o perfil Master e para gerentes com acesso ao módulo Variação e à casa solicitada. Ela entrega somente o resultado mensal em centavos por filial. Os 322 meses da Transmissão e os 312 meses da Chevrolet coincidiram com a soma dos lançamentos da DRE, incluindo os níveis com lançamento direto. A leitura HTTP interna do histórico levou 102,2 ms e 76,6 ms, respectivamente. A filial 3 da Chevrolet ainda não tem exercício no RSYS. A composição patrimonial da Variação continua dependente da fonte anterior.
 
+O portal `2.12.7`, revisão `31bd51e201bca2156890eb44b996cfd88996ceef`, usa o resultado local nas duas casas. O navegador com sessão Master registrou HTTP 200 em 935 ms na Transmissão e 723 ms na Chevrolet nessa chamada. O site foi compilado sobre a versão `2.12.6`, preservando a busca de Produtos publicada nessa revisão. Os tempos medem a chamada do resultado e o aceite da tela inteira segue pendente da composição patrimonial.
+
 #### Duplicatas
 
 A captura privada lê `Duplicatas` e `MovDuplicata` em até 2.000 linhas por lote. Cada consulta retoma a chave primária inteira. A filial é a do título, inclusive quando outra filial registrou a baixa. O SQL Server envia campos brutos pelo túnel SQL. A VPS grava valores em centavos e calcula saldo, atraso e data de fluxo. As duas casas usam a mesma regra do RSYS para finais de semana, feriados e prazo de liberação bancária.
