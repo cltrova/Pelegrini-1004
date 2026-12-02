@@ -159,25 +159,20 @@ describe('Home branch flow', () => {
 
     const hero = screen.getByRole('region', { name: 'Módulos' });
     const logo = within(hero).getByRole('img', { name: 'Casa da Transmissão' });
-    expect(logo).toHaveAttribute('src', '/brand/home/transmissao-full-white.png');
     expect(logo).toHaveAttribute('data-transmission-full-logo');
+    expect(logo.querySelector('.transmission-logo-symbol')).toHaveAttribute('src', '/brand/home/transmissao-transparent.png');
+    expect(logo.querySelector('.transmission-logo-wordmark')).toHaveAttribute('src', '/brand/sidebar/transmissao-wordmark.png');
     expect(within(hero).getAllByRole('img')).toHaveLength(1);
     expect(screen.queryByText(/Filial selecionada/i)).not.toBeInTheDocument();
   });
 
-  it('lets the user pause and resume the wordmark loop', () => {
+  it('keeps the animated mark free of extra controls', () => {
     testState.filialAtiva = 'chevrolet';
     renderHome(<HomePage />);
 
     const hero = screen.getByRole('region', { name: 'Módulos' });
-    const wordmark = within(hero).getByRole('img', { name: 'Casa do Chevrolet' });
-    const art = wordmark.closest('[data-wordmark-motion]');
-
-    expect(art).toHaveAttribute('data-wordmark-motion', 'playing');
-    fireEvent.click(within(hero).getByRole('button', { name: 'Pausar animação da logo' }));
-    expect(art).toHaveAttribute('data-wordmark-motion', 'paused');
-    fireEvent.click(within(hero).getByRole('button', { name: 'Retomar animação da logo' }));
-    expect(art).toHaveAttribute('data-wordmark-motion', 'playing');
+    expect(within(hero).getByRole('img', { name: 'Casa do Chevrolet' })).toBeInTheDocument();
+    expect(within(hero).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('moves focus into the modules and returns it when switching branches', () => {
@@ -193,7 +188,7 @@ describe('Home branch flow', () => {
 
     const transmissionLogo = screen.getByRole('img', { name: 'Casa da Transmissão' });
     expect(transmissionLogo).toHaveAttribute('data-transmission-full-logo');
-    expect(transmissionLogo).toHaveAttribute('src', '/brand/home/transmissao-full-white.png');
+    expect(transmissionLogo.querySelector('.transmission-logo-wordmark')).toHaveAttribute('src', '/brand/sidebar/transmissao-wordmark.png');
     chooseCasaDaTransmissao();
     expect(testState.setFilialAtivaForEmpresa).toHaveBeenCalledWith('1004', 'transmissao');
     expect(screen.getByRole('heading', { name: 'Módulos' })).toBeInTheDocument();

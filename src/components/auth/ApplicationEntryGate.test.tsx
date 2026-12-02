@@ -44,7 +44,7 @@ describe('Application entry gate', () => {
     expect(screen.getByRole('heading', { name: 'Acesso ao sistema' })).toBeInTheDocument();
     const transmissionLogo = screen.getByRole('img', { name: 'Casa da Transmissão' });
     expect(transmissionLogo).toHaveAttribute('data-transmission-full-logo');
-    expect(transmissionLogo).toHaveAttribute('src', '/brand/home/transmissao-full-white.png');
+    expect(transmissionLogo.querySelector('.transmission-logo-wordmark')).toHaveAttribute('src', '/brand/sidebar/transmissao-wordmark.png');
     expect(transmissionLogo.parentElement).toHaveClass('pelegrini-login-logo-stage');
     expect(screen.getByLabelText('Email')).toBeInTheDocument();
     expect(screen.getByLabelText('Senha')).toBeInTheDocument();

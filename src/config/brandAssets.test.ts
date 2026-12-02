@@ -52,7 +52,7 @@ describe('brand assets', () => {
     );
     expect(home).toContain('<LayeredBrandLogo branch={filial.id} fullWhite />');
     expect(css).toContain(
-      '.dark .pelegrini-home-branch-card .pelegrini-home-logo-stack.transmissao.full-white img',
+      '.dark .pelegrini-home-branch-card .transmission-full-logo',
     );
   });
 });

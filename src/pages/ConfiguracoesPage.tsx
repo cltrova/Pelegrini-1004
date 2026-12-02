@@ -209,7 +209,7 @@ function ConfiguracoesPageContent() {
   const totalMasters = stats?.masters ?? 0;
 
   return (
-    <PelegriniPageSurface moduleKey="financeiro">
+    <PelegriniPageSurface moduleKey="financeiro" className="pelegrini-settings-surface">
       <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
       <div className="max-w-6xl mx-auto space-y-4">
         <h1 className="sr-only">Administração</h1>

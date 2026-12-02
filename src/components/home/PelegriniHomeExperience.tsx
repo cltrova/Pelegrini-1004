@@ -5,8 +5,6 @@ import {
   ArrowRight,
   LogOut,
   MessageSquare,
-  Pause,
-  Play,
   Settings,
   ShoppingCart,
   Store,
@@ -25,7 +23,7 @@ import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useEmpresaSelecionada } from '@/contexts/EmpresaSelecionadaContext';
 import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import { useUserModulePermissions } from '@/hooks/useUserModulePermissions';
-import { TransmissionFullLogo, transmissionFullLogoSrc } from '@/components/pelegrini/TransmissionFullLogo';
+import { TransmissionFullLogo, transmissionSymbolSrc } from '@/components/pelegrini/TransmissionFullLogo';
 import { ModuleWordmarkReveal } from './ModuleWordmarkReveal';
 import './PelegriniModules.css';
 
@@ -60,7 +58,7 @@ const branchPresentation: Record<HomeBranch, {
   },
   transmissao: {
     name: 'Casa da Transmissão',
-    logo: '/brand/home/transmissao-transparent.png',
+    logo: transmissionSymbolSrc,
     blueprint: '/brand/home/blueprint-transmissao.png',
   },
 };
@@ -84,7 +82,7 @@ function LayeredBrandLogo({ branch, className = '', fullWhite = false, reveal = 
             className={branch === 'chevrolet' ? 'pelegrini-chevrolet-logo' : undefined}
           />
         )}
-      {reveal && <ModuleWordmarkReveal branch={branch} image={useFullTransmissionLogo ? transmissionFullLogoSrc : presentation.logo} />}
+      {reveal && <ModuleWordmarkReveal branch={branch} image={presentation.logo} />}
     </span>
   );
 }
@@ -121,7 +119,6 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
     filialAtiva === 'transmissao' || filialAtiva === 'chevrolet' ? filialAtiva : null
   ));
   const [focusedBranch, setFocusedBranch] = useState<HomeBranch | null>(null);
-  const [wordmarkPaused, setWordmarkPaused] = useState(false);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [selectedModuleForDetails, setSelectedModuleForDetails] = useState<ModuleItem | null>(null);
   const codEmpresaParaFilial = isMaster ? '1004' : codEmpresaUsuario;
@@ -309,24 +306,13 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
           <div className="pelegrini-modules-content">
             <section className="pelegrini-modules-hero" aria-labelledby="home-modules-title">
               <h1 id="home-modules-title" className="sr-only" ref={headingRef} tabIndex={-1}>Módulos</h1>
-              <div className="pelegrini-modules-art" data-wordmark-motion={wordmarkPaused ? 'paused' : 'playing'}>
+              <div className="pelegrini-modules-art">
                 <div className="pelegrini-modules-drawing" aria-hidden="true">
                   <span className="pelegrini-modules-axis" />
                   <span className="pelegrini-modules-rotor-motion"><span className="pelegrini-modules-rotor" /></span>
                   <span className="pelegrini-modules-orbit" />
                 </div>
                 <LayeredBrandLogo branch={selectedBranch} fullWhite reveal className="pelegrini-modules-signature" />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="pelegrini-wordmark-toggle pelegrini-glass"
-                  aria-label={wordmarkPaused ? 'Retomar animação da logo' : 'Pausar animação da logo'}
-                  title={wordmarkPaused ? 'Retomar animação da logo' : 'Pausar animação da logo'}
-                  onClick={() => setWordmarkPaused((paused) => !paused)}
-                >
-                  {wordmarkPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-                </Button>
               </div>
             </section>
 

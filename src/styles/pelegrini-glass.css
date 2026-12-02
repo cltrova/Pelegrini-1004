@@ -1,53 +1,77 @@
 :root {
-  --glass-ui-light: #ffffffa8;
-  --glass-ui-tint: #28679c17;
-  --glass-ui-rim: #ffffffc7;
+  --glass-ui-light: #ffffffdc;
+  --glass-ui-tint: #28679c26;
+  --glass-ui-rim: #ffffffeb;
   --glass-ui-depth: #234e7924;
   --glass-ui-panel: hsl(var(--card));
   --glass-ui-popover: hsl(var(--popover));
+  --glass-ui-card-filter: none;
+  --glass-ui-overlay-filter: none;
   --glass-ui-lens: linear-gradient(145deg, var(--glass-ui-light), transparent 44%), linear-gradient(327deg, var(--glass-ui-tint), transparent 60%);
   --glass-ui-inset: inset 0 1px 0 var(--glass-ui-rim), inset 0 -1px 0 var(--glass-ui-tint);
 }
 
 :root.dark {
-  --glass-ui-light: #abd8ff24;
-  --glass-ui-tint: #2677b82e;
-  --glass-ui-rim: #9dc5ee43;
+  --glass-ui-light: #addbff38;
+  --glass-ui-tint: #2677b842;
+  --glass-ui-rim: #9dc5ee69;
   --glass-ui-depth: #020b2470;
 }
 
 @supports (color: color-mix(in srgb, white, transparent)) {
-  :root { --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 86%, transparent); }
-  :root.dark { --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 82%, transparent); }
+  :root { --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 75%, transparent); }
+  :root.dark { --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 73%, transparent); }
 }
 
-:root :is(.pelegrini-panel, .pelegrini-data-panel, .pelegrini-kpi-card, .pelegrini-chart-frame, .premium-card, .premium-hover-card, .dashboard-header-card, .commercial-dashboard-panel, .commercial-table-frame, .commercial-chart-frame, .commercial-scenario-panel, .commercial-metric-strip, .operational-panel, .operational-table-frame, .operational-chart-panel, .operational-kpi-grid > *, .financial-metric-strip, .visitador-painel, .visita-wizard__cartao, .pelegrini-login-access-inner, .pelegrini-home-branch-card, .bg-card.border):not(.pelegrini-glass) {
+:root :is(
+  [data-pelegrini-card], [data-pelegrini-panel], .pelegrini-panel, .pelegrini-data-panel,
+  .pelegrini-kpi-card, .pelegrini-chart-frame, .pelegrini-operational-card, .pelegrini-ranking-card,
+  .premium-card, .premium-hover-card, .dashboard-header-card,
+  .commercial-dashboard-panel, .commercial-table-frame, .commercial-chart-frame,
+  .commercial-scenario-panel, .commercial-metric-strip, .commercial-detail-panel:not(.commercial-overlay),
+  .dashboard-meta-panel, .dashboard-comparison-panel, .geo-panel, .seller-geo-panel,
+  .operational-panel, .operational-table-frame, .operational-chart-panel, .operational-metric-strip,
+  .operational-kpi-grid > *, .financial-metric-strip,
+  .ec-panel, .ec-settings-card, .ec-metric, .ec-sync, .ec-attention,
+  .visitador-painel, .visita-wizard__cartao, .pelegrini-login-access-inner, .pelegrini-home-branch-card,
+  .pelegrini-page-surface :where(.bg-card, [class^='bg-card/'], [class*=' bg-card/']):where(.border, [class*='rounded']):not(:where(table, thead, th, td, tr, [role='dialog'], [role='menu'], [role='listbox']))
+):not(.pelegrini-glass) {
+  background-color: var(--glass-ui-panel);
   background-image: var(--glass-ui-lens);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--glass-ui-inset), var(--tw-shadow, 0 0 #0000);
 }
 
-:root :is(.pelegrini-panel, .premium-card, .bg-card.border):where(.bg-card):not([data-interactive='true']:hover) {
-  background-color: var(--glass-ui-panel);
+/* Keep filter layers off chart and table frames so they keep their own scroll and stacking. */
+:root :is(
+  .pelegrini-kpi-card, .pelegrini-operational-card, .pelegrini-home-branch-card,
+  .pelegrini-settings-surface .pelegrini-data-panel, .ec-settings-card, .ec-metric, .ec-sync,
+  .visitador-painel, .visita-wizard__cartao, .pelegrini-login-access-inner
+) {
+  -webkit-backdrop-filter: var(--glass-ui-card-filter);
+  backdrop-filter: var(--glass-ui-card-filter);
 }
 
-:root :is(.pelegrini-overlay-surface, .commercial-overlay, .financial-overlay, .operational-overlay, [role='menu'].bg-popover, [role='dialog'].bg-popover, [role='listbox'].bg-popover) {
+.pelegrini-settings-surface .pelegrini-surface-pattern {
+  background-image: radial-gradient(ellipse at 55% 28%, var(--glass-ui-tint), transparent 66%);
+}
+
+:root :is(.pelegrini-overlay-surface, .commercial-overlay, .financial-overlay, .operational-overlay, .ec-drawer, .ec-overview-filters, [role='menu'].bg-popover, [role='dialog'].bg-popover, [role='listbox'].bg-popover) {
   background-color: var(--glass-ui-popover);
   background-image: var(--glass-ui-lens);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--glass-ui-inset), 0 8px 24px var(--glass-ui-depth);
+  -webkit-backdrop-filter: var(--glass-ui-overlay-filter);
+  backdrop-filter: var(--glass-ui-overlay-filter);
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   :root {
     --glass-ui-popover: color-mix(in srgb, hsl(var(--popover)) 94%, transparent);
-  }
-
-  :root :is(.pelegrini-overlay-surface, .commercial-overlay, .financial-overlay, .operational-overlay, [role='menu'].bg-popover, [role='dialog'].bg-popover, [role='listbox'].bg-popover) {
-    -webkit-backdrop-filter: blur(10px) saturate(122%);
-    backdrop-filter: blur(10px) saturate(122%);
+    --glass-ui-card-filter: blur(8px) saturate(125%);
+    --glass-ui-overlay-filter: blur(10px) saturate(122%);
   }
 }
 
-:root :is(.pelegrini-glass-control, .pelegrini-glass-quiet:is(:hover, :focus-visible, [data-state='open'], [aria-pressed='true']), .pelegrini-home-icon-button, .pelegrini-filter-bar-trigger, .commercial-filter-control, .financial-filter-control, .sidebar-mobile-control, .sidebar-item-active, .sidebar-action:is(:hover, :focus-visible), [role='tablist'], [role='tab'][data-state='active'], [role='tab'][aria-selected='true'], [role='switch'], [role='combobox']:is(button, select), .visita-wizard__categorias button):not(.pelegrini-glass) {
+:root :is(.pelegrini-glass-control, .pelegrini-glass-quiet:is(:hover, :focus-visible, [data-state='open'], [aria-pressed='true']), .pelegrini-home-icon-button, .pelegrini-filter-bar-trigger, .commercial-filter-control, .financial-filter-control, .sidebar-mobile-control, .sidebar-item-active, .sidebar-action:is(:hover, :focus-visible), [role='tablist'], [role='tab'][data-state='active'], [role='tab'][aria-selected='true'], [role='switch'], [role='combobox']:is(button, select), .visita-wizard__categorias button, .ec-button, .ec-period, .ec-switch, .ec-icon-button, .ec-select, .ec-chip):not(.pelegrini-glass) {
   background-image: var(--glass-ui-lens);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--glass-ui-inset), var(--tw-shadow, 0 0 #0000);
 }
@@ -139,11 +163,8 @@
   :root.dark {
     --glass-ui-panel: hsl(var(--card));
     --glass-ui-popover: hsl(var(--popover));
-  }
-
-  :root :is(.pelegrini-overlay-surface, .commercial-overlay, .financial-overlay, .operational-overlay, [role='menu'].bg-popover, [role='dialog'].bg-popover, [role='listbox'].bg-popover) {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    --glass-ui-card-filter: none;
+    --glass-ui-overlay-filter: none;
   }
 
   .pelegrini-glass:is(button, a) {

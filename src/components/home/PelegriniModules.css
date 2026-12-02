@@ -255,7 +255,6 @@
   border: 1px solid var(--rotor-line);
   border-radius: 50%;
   background: radial-gradient(circle, transparent 31%, var(--rotor-line-light) 31.4% 31.8%, transparent 32.1% 40%, var(--rotor-line-light) 40.3% 40.7%, transparent 41% 56%, var(--rotor-line-light) 56.4% 56.8%, transparent 57% 63%, var(--rotor-line) 63.4% 63.8%, transparent 64.1%);
-  transition: transform 700ms var(--modules-ease);
 }
 
 .pelegrini-modules-rotor::before {
@@ -311,40 +310,26 @@
   width: min(68%, 390px);
 }
 
-.pelegrini-home[data-view="modules"] .pelegrini-modules-art .pelegrini-modules-signature img,
-.pelegrini-modules-letter-layer {
+.pelegrini-home[data-view="modules"] .pelegrini-modules-signature > :is(img, .transmission-full-logo, .pelegrini-modules-letter-layer) {
   filter: var(--modules-logo-filter);
 }
 
-.pelegrini-modules-signature img {
+.pelegrini-modules-signature > img {
   display: block;
   height: auto;
 }
 
-.pelegrini-modules-letter-layer,
-.pelegrini-modules-art .pelegrini-wordmark-toggle { display: none; }
+.pelegrini-modules-signature > .pelegrini-modules-letter-layer { display: none; }
 
 .pelegrini-modules-rotor-motion { position: absolute; inset: 0; }
 
 @supports (clip-path: inset(0)) {
   @media (prefers-reduced-motion: no-preference) {
-    .pelegrini-modules-art .pelegrini-wordmark-toggle {
-      position: absolute;
-      inset-inline-end: max(6px, calc(50% - 250px));
-      inset-block-end: 8px;
-      z-index: 2;
-      display: inline-grid;
-      width: 38px;
-      height: 38px;
-      place-items: center;
-      border-radius: 50%;
-    }
-
-    [data-wordmark-motion='playing'] .pelegrini-modules-signature > img {
+    .pelegrini-modules-signature > :is(img, [data-transmission-full-logo]) {
       animation: pelegriniWordmarkHold var(--wordmark-cycle) linear infinite;
     }
 
-    [data-wordmark-motion='playing'] .pelegrini-modules-letter-layer {
+    .pelegrini-modules-signature > .pelegrini-modules-letter-layer {
       position: absolute;
       inset: 0;
       display: block;
@@ -352,16 +337,16 @@
       animation: pelegriniWordmarkClear var(--wordmark-cycle) linear infinite;
     }
 
-    [data-wordmark-motion='playing'] .pelegrini-modules-letter-layer > span {
+    .pelegrini-modules-letter-layer .pelegrini-wordmark-piece {
       position: absolute;
       inset: 0;
       background: var(--wordmark-image) center / 100% 100% no-repeat;
-      clip-path: inset(var(--wordmark-inset));
+      clip-path: inset(var(--wordmark-inset, 0));
       animation: pelegriniWordmarkPiece var(--wordmark-cycle) var(--modules-ease) infinite both;
-      animation-delay: calc(120ms + 42ms * var(--wordmark-order));
+      animation-delay: calc(120ms + 42ms * var(--wordmark-order, 0));
     }
 
-    [data-wordmark-motion='playing'] .pelegrini-modules-rotor-motion {
+    .pelegrini-modules-rotor-motion {
       animation: pelegriniWordmarkRotor var(--wordmark-cycle) linear infinite;
     }
   }
@@ -481,8 +466,6 @@
   }
 
   .pelegrini-modules-control:hover svg { transform: translateY(-1px); }
-  .pelegrini-modules-art:hover .pelegrini-modules-rotor { transform: rotate(12deg) scale(1.025); }
-
   .pelegrini-home-module-card:hover {
     transform: translateY(-3px);
     border-color: color-mix(in srgb, var(--modules-ink) 53%, var(--modules-line));
