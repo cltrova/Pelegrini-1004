@@ -353,6 +353,8 @@ export function ReceitaDetalheDialog({
     }
   };
 
+  if (consultaPreparada && !open) return null;
+
   return (
     <Dialog
       open={open}
