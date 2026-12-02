@@ -16,7 +16,7 @@ DEPENDENCIAS = tuple(dict.fromkeys(('MovEstoque', 'Produtos', 'Grupos', 'Marcas'
 PROJECAO = 'estoque-movimentos-r18-v2'
 
 
-def iniciar_leitura(cursor, empresa, anterior=None):
+def iniciar_leitura(cursor, empresa, anterior=None, *, dependencias=DEPENDENCIAS, projecao=PROJECAO):
     observado_em = datetime.now(timezone.utc)
     cursor.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
         SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
@@ -26,8 +26,8 @@ def iniciar_leitura(cursor, empresa, anterior=None):
     banco, _, versao, guid, fork = cursor.fetchone()
     if banco != ESCOPOS[empresa].banco or versao is None or not guid or not fork:
         raise ValueError('Banco ou Change Tracking de estoque indisponível')
-    identidade = f'{guid}:{fork}:{PROJECAO}'
-    nomes = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{nome}'))" for nome in DEPENDENCIAS)
+    identidade = f'{guid}:{fork}:{projecao}'
+    nomes = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{nome}'))" for nome in dependencias)
     cursor.execute('SELECT ' + nomes)
     minimos = cursor.fetchone()
     ancora = anterior['watermark'] if anterior else versao
