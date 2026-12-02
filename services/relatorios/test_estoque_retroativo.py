@@ -1,10 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 import sqlite3
 import unittest
 
 from carregar_estoque_retroativo import ESQUEMA, gravar_lote
-from estoque_retroativo import EstoqueAtual, MovimentoCusto, MovimentoSaldo, Regras, calcular
+from estoque_retroativo import EstoqueAtual, MovimentoCusto, MovimentoSaldo, Regras, calcular, preco_venda
+from sincronizar_estoque_retroativo import aplicar
 
 
 DATA = datetime(2026, 11, 30)
@@ -12,6 +13,13 @@ AMANHA = DATA + timedelta(days=1)
 
 
 class EstoqueRetroativoTest(unittest.TestCase):
+    def test_preco_da_lista_respeita_margem_moeda_e_regra_da_empresa(self):
+        self.assertEqual(preco_venda(D(10), D('0.6'), 0, 1, D(9), D(10), 3, 'PELEGRINI'), D('18.3330'))
+        self.assertEqual(preco_venda(D(12), D('1.25'), 1, 2, D('4.05'), D(5), 2, 'PELEGRINI'), D('63.7900'))
+        self.assertEqual(preco_venda(D(12), D('1.25'), 1, 2, D('4.05'), D(5), 2, 'Ideal '), D('64.0000'))
+        self.assertIsNone(preco_venda(D(12), D('1.25'), 1, 2, D('4.05'), D(5), None, 'PELEGRINI'))
+        self.assertEqual(preco_venda(D(10), D('0.6'), 0, 0, D(0), None, 2, 'PELEGRINI'), D('0.0000'))
+
     def test_reverte_movimentos_e_separa_as_fontes_de_custo(self):
         atual = EstoqueAtual(D('10.234'), None, None)
         movimentos = [
@@ -69,3 +77,33 @@ class EstoqueRetroativoTest(unittest.TestCase):
         self.assertEqual(destino.execute('SELECT SUM(empresa),produto_movimento,produto_custo,custo_fornecedor,fator '
                                          'FROM movimentos GROUP BY 2,3,4,5').fetchone(),
                          (5, 107, 108, '0.689123', '0.98765'))
+
+    def test_delta_substitui_e_exclui_pela_chave_completa_e_avanca_marcador_junto(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript(ESQUEMA)
+        momento = DATA.replace(tzinfo=timezone.utc)
+        estado = ('10041', 'origem', 5, momento.isoformat(), 20, 20)
+        db.execute('INSERT INTO captura VALUES (1,?,?,?,?,?,?)', estado)
+        db.commit()
+        inicial = (2, 5, 3, 107, 108, DATA, 1, 1, D('2.175'), 0, 0, 1,
+                   D('0.689123'), None, None, None, D('0.98765'), None, None, None)
+        db.execute('UPDATE captura SET proximo=0')
+        gravar_lote(db, 0, 20, [inicial, (3, *inicial[1:])])
+        novo = (*inicial[:2], 2, 207, 208, *inicial[5:])
+        lote = [(5, 2, *novo), (5, 3, *([None] * 20))]
+
+        def incompleto():
+            yield lote
+            raise RuntimeError('Transporte interrompido')
+
+        with self.assertRaises(RuntimeError):
+            aplicar(db, estado, incompleto(), 6, momento)
+        self.assertEqual(db.execute('SELECT watermark FROM captura').fetchone(), (5,))
+        self.assertEqual(db.execute('SELECT empresa,produto_movimento FROM movimentos ORDER BY empresa').fetchall(),
+                         [(2, 107), (3, 107)])
+        self.assertEqual(aplicar(db, estado, [lote], 6, momento), (2, 1))
+        self.assertEqual(db.execute('SELECT empresa,empresa_estoque,produto_movimento,produto_custo FROM movimentos').fetchall(),
+                         [(2, 2, 207, 208)])
+        self.assertEqual(db.execute('SELECT c.watermark,k.watermark FROM captura c JOIN conciliacao k ON c.id=k.id').fetchone(),
+                         (6, 6))

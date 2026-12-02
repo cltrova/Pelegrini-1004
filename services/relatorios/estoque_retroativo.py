@@ -1,7 +1,7 @@
 """Calcula o saldo e os custos do Estoque Retroativo entregue pelo portal."""
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP, localcontext
 
 
 ZERO = Decimal(0)
@@ -99,6 +99,31 @@ def _arredondar(valor, unidade):
 
 def _multiplicar(valor, fator):
     return valor * fator if valor is not None and fator is not None else None
+
+
+def preco_venda(custo, margem, tipo_preco, tipo_calculo, cotacao, acrescimo, casas, empresa_id):
+    """Reproduz o PrecoVenda1 da lista principal com as escalas do RSYS."""
+    if casas is None:
+        return None
+    with localcontext() as contexto:
+        contexto.prec = 60
+        valor = ZERO
+        if margem is not None and margem > 0 and tipo_preco in (0, 1):
+            if custo is None:
+                return None
+            valor = custo / margem if tipo_preco == 0 else custo * margem
+        valor = _arredondar(valor, Decimal('1e-16'))
+        fator = 1 + (acrescimo if acrescimo is not None else ZERO) / 100
+        if tipo_calculo == 1:
+            preco = _arredondar(valor * fator, Decimal('1e-16'))
+        else:
+            convertido = _arredondar(valor * (cotacao if cotacao is not None else 1), Decimal('1e-11'))
+            preco = _arredondar(convertido * fator, Decimal('1e-6'))
+        arredondado = _arredondar(preco, Decimal(1).scaleb(-int(casas)))
+        arredondado = _arredondar(arredondado, Decimal('1e-6'))
+        if empresa_id is None or empresa_id.rstrip().casefold() == 'ideal':
+            arredondado = (arredondado * 2).to_integral_value(rounding=ROUND_CEILING) / 2
+        return _arredondar(arredondado, DECIMO_MILESIMO)
 
 
 def calcular(atual, movimentos, custos, data, regras=Regras(), *, custos_medio=None, custo_for_qualquer_tipo=False):

@@ -3,6 +3,7 @@ import argparse
 from contextlib import closing
 from datetime import datetime
 from decimal import Decimal
+import json
 from os import umask
 from pathlib import Path
 import sqlite3
@@ -11,12 +12,15 @@ from time import perf_counter, sleep
 from pymssql import OperationalError
 
 from carregar_estoque import iniciar_leitura
-from estoque_retroativo_rsys import MAX_CHAVES, limites_movimentos, movimentos
+from estoque_retroativo_rsys import MAX_CHAVES, cadastro, dimensoes, limites_movimentos, movimentos
 from estoque_rsys import ESCOPOS
 from sincronizar_produtos import conectar
 
 
 PROJECAO = 'estoque-retroativo-movimentos-v1'
+PROJECAO_CATALOGO = 'estoque-retroativo-catalogo-v1'
+FONTES_CATALOGO = ('Produtos', 'EstoqueProduto', 'ItemListaPreco', 'Marcas', 'Moedas',
+                   'Operacoes', 'ParamControle', 'Empresas')
 ESQUEMA = '''
 CREATE TABLE IF NOT EXISTS captura (
     id INTEGER PRIMARY KEY CHECK(id=1), empresa TEXT NOT NULL, identidade TEXT NOT NULL,
@@ -31,13 +35,34 @@ CREATE TABLE IF NOT EXISTS movimentos (
     PRIMARY KEY(lancamento, empresa)
 ) WITHOUT ROWID;
 '''
+ESQUEMA_CATALOGO = '''
+CREATE TABLE IF NOT EXISTS captura_catalogo (
+    id INTEGER PRIMARY KEY CHECK(id=1), empresa TEXT NOT NULL, identidade TEXT NOT NULL,
+    watermark INTEGER NOT NULL, origem TEXT NOT NULL, ultimo INTEGER, concluido INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS produtos (
+    produto INTEGER PRIMARY KEY, descricao TEXT, fabricante TEXT, original TEXT, marca TEXT,
+    unidade TEXT, grupo INTEGER, tipo_lote INTEGER, lote_unitario INTEGER
+);
+CREATE TABLE IF NOT EXISTS saldos (
+    produto INTEGER NOT NULL, filial INTEGER NOT NULL, atual TEXT, reserva_entrada TEXT, reserva_saida TEXT,
+    PRIMARY KEY(produto, filial)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS precos (
+    produto INTEGER NOT NULL, filial INTEGER NOT NULL, lista INTEGER NOT NULL,
+    moeda TEXT, custo TEXT, margem TEXT, PRIMARY KEY(produto, filial, lista)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS dimensoes (
+    tabela TEXT PRIMARY KEY, registros TEXT NOT NULL
+) WITHOUT ROWID;
+'''
 INTEIROS = {0, 1, 2, 3, 4, 6, 7, 9, 10, 11}
 INSERIR = 'INSERT INTO movimentos VALUES (' + ','.join('?' for _ in range(20)) + ')'
 
 
-def _serializar(linhas):
+def _serializar(linhas, inteiros=INTEIROS):
     for linha in linhas:
-        yield tuple(int(v) if i in INTEIROS and v is not None else
+        yield tuple(int(v) if i in inteiros and v is not None else
                     v.isoformat(timespec='microseconds') if isinstance(v, datetime) else
                     str(v) if isinstance(v, Decimal) else v for i, v in enumerate(linha))
 
@@ -55,11 +80,11 @@ def gravar_lote(destino, inicio, fim, linhas):
         destino.executemany(INSERIR, _serializar(linhas))
 
 
-def _ler_origem(abrir_origem, empresa, anterior, ler):
+def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoque',), projecao=PROJECAO):
     for tentativa in range(3):
         try:
             with closing(abrir_origem()) as con, closing(con.cursor()) as cur:
-                dados = iniciar_leitura(cur, empresa, anterior, dependencias=('MovEstoque',), projecao=PROJECAO)
+                dados = iniciar_leitura(cur, empresa, anterior, dependencias=dependencias, projecao=projecao)
                 linhas = ler(cur)
                 cur.execute('ROLLBACK TRANSACTION')
                 return dados, linhas
@@ -106,6 +131,53 @@ def carregar(destino, empresa, abrir_origem, *, lote=5000, pausa=8, max_lotes=No
     print(f'Estoque Retroativo {empresa}: captura inicial concluída, aguardando reconciliação.', flush=True)
 
 
+def _gravar_pagina_catalogo(destino, ultimo, produtos, saldos, precos):
+    proximo = int(produtos[-1][0]) if produtos else ultimo
+    with destino:
+        alteracoes = destino.execute('''UPDATE captura_catalogo SET ultimo=?,concluido=?
+            WHERE id=1 AND ultimo IS ? AND concluido=0''', (proximo, int(not produtos), ultimo)).rowcount
+        if alteracoes != 1:
+            raise ValueError('O catálogo retroativo avançou durante a leitura')
+        destino.executemany('INSERT INTO produtos VALUES (?,?,?,?,?,?,?,?,?)', _serializar(produtos, {0, 6, 7, 8}))
+        destino.executemany('INSERT INTO saldos VALUES (?,?,?,?,?)', _serializar(saldos, {0, 1}))
+        destino.executemany('INSERT INTO precos VALUES (?,?,?,?,?,?)', _serializar(precos, {0, 1, 2}))
+    return proximo
+
+
+def carregar_catalogo(destino, empresa, abrir_origem, *, pausa=8, max_lotes=None):
+    if empresa not in ESCOPOS or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
+        raise ValueError('Cadência ou empresa inválida para o catálogo retroativo')
+    destino.executescript(ESQUEMA_CATALOGO)
+    estado = destino.execute('SELECT * FROM captura_catalogo WHERE id=1').fetchone()
+    opcoes = dict(dependencias=FONTES_CATALOGO, projecao=PROJECAO_CATALOGO)
+    if estado is None:
+        dados, referencias = _ler_origem(abrir_origem, empresa, None, lambda cur: dimensoes(cur, empresa), **opcoes)
+        identidade, versao, origem = dados
+        with destino:
+            destino.execute('INSERT INTO captura_catalogo (id,empresa,identidade,watermark,origem) VALUES(1,?,?,?,?)',
+                            (empresa, identidade, versao, origem.isoformat()))
+            destino.executemany('INSERT INTO dimensoes VALUES(?,?)',
+                                ((tabela, json.dumps(linhas, ensure_ascii=False, default=str))
+                                 for tabela, linhas in referencias.items()))
+        estado = destino.execute('SELECT * FROM captura_catalogo WHERE id=1').fetchone()
+    _, empresa_gravada, identidade, versao, _, ultimo, concluido = estado
+    if empresa != empresa_gravada or not identidade.endswith(':' + PROJECAO_CATALOGO):
+        raise ValueError('O arquivo pertence a outro catálogo de Estoque Retroativo')
+    if concluido:
+        return
+    anterior = {'identidade': identidade, 'watermark': versao}
+    numero = 0
+    while True:
+        _, pagina = _ler_origem(abrir_origem, empresa, anterior,
+                                lambda cur: cadastro(cur, empresa, depois=ultimo), **opcoes)
+        ultimo = _gravar_pagina_catalogo(destino, ultimo, *pagina)
+        print(empresa, 'catálogo', len(pagina[0]), flush=True)
+        numero += 1
+        if not pagina[0] or numero == max_lotes:
+            return
+        sleep(pausa)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--empresa', choices=ESCOPOS)
@@ -119,6 +191,10 @@ if __name__ == '__main__':
     umask(0o077)
     args.diretorio.mkdir(mode=0o700, parents=True, exist_ok=True)
     for empresa in (args.empresa,) if args.empresa else ESCOPOS:
+        def abrir_origem():
+            return conectar(args.sql, empresa, timeout=9, porta_tunel=args.tunel)
+
         with closing(sqlite3.connect(args.diretorio / f'movimentos-{empresa}.sqlite')) as destino:
-            carregar(destino, empresa, lambda: conectar(args.sql, empresa, timeout=9, porta_tunel=args.tunel),
-                     lote=args.lote, pausa=args.pausa, max_lotes=args.max_lotes)
+            carregar(destino, empresa, abrir_origem, lote=args.lote, pausa=args.pausa, max_lotes=args.max_lotes)
+            if args.max_lotes is None:
+                carregar_catalogo(destino, empresa, abrir_origem, pausa=args.pausa)
