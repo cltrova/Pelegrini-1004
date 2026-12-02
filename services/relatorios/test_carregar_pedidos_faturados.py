@@ -1,0 +1,83 @@
+from contextlib import closing, contextmanager
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from carregar_pedidos_faturados import carregar, estado_atual, ler_linhas, ler_metas_locais
+from conferir_carga_comissoes import pronta
+from pedidos_faturados import apurar
+from pedidos_faturados_rsys import ler_paginas
+
+
+DIA = date(2026, 12, 2)
+FIM = DIA + timedelta(days=1)
+ORIGEM = datetime(2026, 12, 2, tzinfo=timezone.utc)
+META = (Decimal(2), Decimal(1), Decimal(11), Decimal('1200.00'))
+
+
+def movimento(codigo):
+    return (Decimal(2), 'Chevrolet', Decimal(2), Decimal(31), datetime(2026,12,2,8), Decimal(40), '001',
+            'Cliente', None, None, None, Decimal(11), 'Vendedora', '00109', Decimal('10.05'), None,
+            Decimal('10.05'), Decimal('0.00'), None, None, Decimal('6.1225'), Decimal('1.00000000'), Decimal('1.000'), codigo)
+
+
+@contextmanager
+def fonte(*_):
+    yield object(), ('origem:pedidos-faturados-v1', 2, ORIGEM)
+
+
+class CarregarFaturadosTest(TestCase):
+    def test_fila_aguarda_as_tres_filiais_de_comissoes_conciliadas(self):
+        with TemporaryDirectory() as pasta:
+            diretorio = Path(pasta)
+            self.assertFalse(pronta(diretorio))
+            for empresa, filiais in (('1004', (1,)), ('10041', (2,3))):
+                with closing(sqlite3.connect(diretorio / f'comissoes-{empresa}.sqlite')) as db, db:
+                    db.executescript('CREATE TABLE estado(id,empresa,reconciliado); CREATE TABLE progresso(filial,proximo);')
+                    db.execute('INSERT INTO estado VALUES (1,?,1)', (empresa,))
+                    db.executemany('INSERT INTO progresso VALUES (?,NULL)', ((f,) for f in filiais))
+            self.assertTrue(pronta(diretorio))
+            with closing(sqlite3.connect(diretorio / 'comissoes-10041.sqlite')) as db, db:
+                db.execute("UPDATE progresso SET proximo='2026-12-02' WHERE filial=3")
+            self.assertFalse(pronta(diretorio))
+
+    def test_pagina_os_movimentos_da_mesma_nota_pela_chave_completa(self):
+        cursor = Mock()
+        cursor.fetchall.side_effect = [[movimento(7), movimento(8)], [movimento(9)]]
+        self.assertEqual(list(ler_paginas(cursor, '10041', 2, DIA, FIM, lote=2)),
+                         [[movimento(7), movimento(8)], [movimento(9)]])
+        self.assertEqual(cursor.execute.call_args.args[1][-3:], (31,31,8))
+
+        cursor.fetchall.side_effect = [[movimento(7), movimento(8)], [movimento(8)]]
+        with self.assertRaisesRegex(ValueError, 'repetiu uma chave'):
+            list(ler_paginas(cursor, '10041', 2, DIA, FIM, lote=2))
+
+    def test_falha_em_uma_pagina_reverte_o_intervalo_e_a_meta(self):
+        def interromper(*_):
+            yield [movimento(7)]
+            raise RuntimeError('Conexão encerrada')
+
+        with (closing(sqlite3.connect(':memory:')) as db,
+              patch('carregar_pedidos_faturados._leitura', fonte),
+              patch('carregar_pedidos_faturados.tem_notas', return_value=True),
+              patch('carregar_pedidos_faturados.proximo_dia', return_value=DIA),
+              patch('carregar_pedidos_faturados.ler_metas', return_value=[META]),
+              patch('carregar_pedidos_faturados.ler_paginas', side_effect=interromper) as paginas):
+            with self.assertRaises(RuntimeError):
+                carregar(db, '10041', 2, None)
+            self.assertEqual(estado_atual(db)['proximo'], DIA.isoformat())
+            self.assertFalse(list(ler_linhas(db, DIA, FIM)))
+            self.assertFalse(ler_metas_locais(db, '2026-12', '2026-12'))
+
+            paginas.side_effect = None
+            paginas.return_value = [[movimento(7)],[movimento(8)]]
+            carregar(db, '10041', 2, None)
+            estado = estado_atual(db)
+            self.assertIsNone(estado['proximo'])
+            self.assertEqual(estado['reconciliada'], 0)
+            locais = apurar('10041', ler_linhas(db, DIA, FIM), ler_metas_locais(db, '2026-12', '2026-12'))
+            self.assertEqual(locais, apurar('10041', [movimento(7)[:-1], movimento(8)[:-1]], {(2026,12): [META]}))

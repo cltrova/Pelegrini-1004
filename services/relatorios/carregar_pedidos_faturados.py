@@ -1,0 +1,146 @@
+"""Mantém uma cópia retomável dos pedidos faturados e das devoluções na VPS."""
+import argparse
+from contextlib import closing, contextmanager
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+import json
+from pathlib import Path
+import sqlite3
+from time import sleep
+
+from carregar_estoque import iniciar_leitura
+from estoque_rsys import ESCOPOS
+from pedidos_faturados_rsys import ler_metas, ler_paginas, proximo_dia, tem_notas
+
+
+PROJECAO = 'pedidos-faturados-v1'
+DEPENDENCIAS = ('NotasFiscais','MovEstoque','MovEstoqueImposto','Pedidos','Operacoes',
+                'Entidades','Vendedores','Cidades','Empresas')
+JANELA_DIAS = 14
+
+
+def preparar(db):
+    db.executescript('''CREATE TABLE IF NOT EXISTS estado (
+        id INTEGER PRIMARY KEY CHECK (id=1), empresa TEXT NOT NULL, filial INTEGER NOT NULL,
+        identidade TEXT NOT NULL, watermark INTEGER NOT NULL, origem TEXT NOT NULL,
+        proximo TEXT, ultimo TEXT, reconciliada INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS linhas (
+        data TEXT NOT NULL, tipo INTEGER NOT NULL, documento INTEGER NOT NULL, movimento INTEGER NOT NULL,
+        brutos TEXT NOT NULL, PRIMARY KEY(data,tipo,documento,movimento)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS metas (mes TEXT PRIMARY KEY, brutos TEXT NOT NULL) WITHOUT ROWID;''')
+
+
+def estado_atual(db):
+    consulta = db.execute('SELECT * FROM estado WHERE id=1')
+    linha = consulta.fetchone()
+    return dict(zip((col[0] for col in consulta.description), linha)) if linha else None
+
+
+def _codificar(dados):
+    def converter(valor):
+        if isinstance(valor, Decimal):
+            return int(valor) if valor.as_tuple().exponent == 0 else str(valor)
+        if isinstance(valor, date):
+            return valor.isoformat()
+        raise TypeError(f'Tipo de origem não previsto: {type(valor).__name__}')
+
+    return json.dumps(dados, ensure_ascii=False, separators=(',', ':'), default=converter)
+
+
+def ler_linhas(db, inicio, fim):
+    for (dados,) in db.execute('SELECT brutos FROM linhas WHERE data>=? AND data<? ORDER BY data,tipo,documento,movimento',
+                               (inicio.isoformat(), fim.isoformat())):
+        linha = json.loads(dados)
+        linha[4] = datetime.fromisoformat(linha[4])
+        for i in range(14, len(linha)):
+            if linha[i] is not None:
+                linha[i] = Decimal(linha[i])
+        yield linha
+
+
+def ler_metas_locais(db, primeiro_mes, ultimo_mes):
+    metas = {}
+    for mes, dados in db.execute('SELECT mes,brutos FROM metas WHERE mes BETWEEN ? AND ?', (primeiro_mes, ultimo_mes)):
+        metas[tuple(map(int, mes.split('-')))] = [(f, c, v, Decimal(m) if m is not None else None)
+                                                  for f, c, v, m in json.loads(dados)]
+    return metas
+
+
+@contextmanager
+def _leitura(conectar_fonte, empresa, estado):
+    with closing(conectar_fonte()) as con, closing(con.cursor()) as cur:
+        fonte = iniciar_leitura(cur, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
+        yield cur, fonte
+        cur.execute('ROLLBACK TRANSACTION')
+
+
+def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
+    if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais or
+            not 1 <= pausa <= 60 or (max_lotes is not None and not 1 <= max_lotes <= 10_000)):
+        raise ValueError('Escopo ou cadência de faturados inválidos')
+    preparar(db)
+    estado = estado_atual(db)
+    if estado is None:
+        with _leitura(conectar_fonte, empresa, None) as (cur, (identidade, versao, origem)):
+            inicial = proximo_dia(cur, empresa, filial) if tem_notas(cur, empresa, filial) else None
+            ultimo = proximo_dia(cur, empresa, filial, descendente=True) if inicial is not None else None
+        with db:
+            db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,?,?,0)',
+                       (empresa, filial, identidade, versao, origem.isoformat(),
+                        inicial.isoformat() if inicial else None, ultimo.isoformat() if ultimo else None))
+        estado = estado_atual(db)
+    if (estado['empresa'], estado['filial']) != (empresa, filial):
+        raise ValueError('O arquivo pertence a outra filial')
+    concluidos = 0
+    while estado['proximo'] is not None:
+        marco = date.fromisoformat(estado['proximo'])
+        ultimo = date.fromisoformat(estado['ultimo'])
+        gravadas = 0
+        db.execute('BEGIN IMMEDIATE')
+        with db:
+            if estado_atual(db) != estado:
+                raise ValueError('O marcador de faturados avançou durante a captura')
+            with _leitura(conectar_fonte, empresa, estado) as (cur, _):
+                inicio = proximo_dia(cur, empresa, filial, marco)
+                proximo = None
+                if inicio is not None and inicio <= ultimo:
+                    mes_seguinte = date(inicio.year+(inicio.month == 12), inicio.month % 12+1, 1)
+                    fim = min(inicio+timedelta(days=JANELA_DIAS), ultimo+timedelta(days=1), mes_seguinte)
+                    mes = inicio.isoformat()[:7]
+                    if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
+                        metas = [(int(f), int(c), int(v) if v is not None else None, m)
+                                 for f, c, v, m in ler_metas(cur, inicio.year, inicio.month)]
+                        db.execute('INSERT INTO metas VALUES (?,?)', (mes, _codificar(metas)))
+                    for pagina in ler_paginas(cur, empresa, filial, inicio, fim):
+                        db.executemany('INSERT INTO linhas VALUES (?,?,?,?,?)', ((linha[4].isoformat(), int(linha[2]),
+                            int(linha[3]), int(linha[-1]), _codificar(linha[:-1])) for linha in pagina))
+                        gravadas += len(pagina)
+                    if fim <= ultimo:
+                        proximo = fim.isoformat()
+            db.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
+        concluidos += 1
+        print(empresa, filial, marco, proximo or 'captura inicial concluída', gravadas, flush=True)
+        if concluidos == max_lotes or proximo is None:
+            return
+        sleep(pausa)
+        estado = estado_atual(db)
+
+
+if __name__ == '__main__':
+    from os import umask
+    from sincronizar_produtos import conectar
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('empresa', choices=ESCOPOS)
+    parser.add_argument('filial', type=int)
+    parser.add_argument('arquivo', type=Path)
+    parser.add_argument('--sql', type=Path, required=True)
+    parser.add_argument('--tunel', type=int, required=True)
+    parser.add_argument('--pausa', type=float, default=8)
+    args = parser.parse_args()
+    umask(0o077)
+    with closing(sqlite3.connect(args.arquivo)) as destino:
+        carregar(destino, args.empresa, args.filial, lambda: conectar(args.sql, args.empresa, timeout=12,
+                 porta_tunel=args.tunel), pausa=args.pausa)
