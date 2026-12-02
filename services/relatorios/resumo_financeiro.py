@@ -2,6 +2,8 @@
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import json
+import re
 import sqlite3
 from zoneinfo import ZoneInfo
 
@@ -13,6 +15,15 @@ from pedidos_abertos_rsys import CAMPOS
 VALOR_PEDIDO = CAMPOS.index('ValorTotalPedido')
 RECEBER = 2
 BRASIL = ZoneInfo('America/Sao_Paulo')
+STATUS = {
+    'todos': '', 'pago': 'pagamento IS NOT NULL', 'a_receber': 'pagamento IS NULL',
+    'faturado_a_receber': 'pagamento IS NULL', 'vencida': "situacao='vencida'",
+    'a_vencer': "situacao IN ('a_vencer','vence_hoje')", 'em_aberto_nao_faturado': '0',
+}
+ORDENS = {
+    'documento': 'documento', 'vencimento': 'vencimento', 'cliente': "casefold(COALESCE(nome_cliente,cliente,''))",
+    'valor': 'CASE WHEN pagamento IS NULL THEN saldo ELSE recebido END', 'situacao': 'situacao',
+}
 
 
 def _centavos(valor):
@@ -38,17 +49,27 @@ def _intervalo(coluna, inicio, fim):
             f' AND {coluna}<:fim' if fim is not None else '')
 
 
+def _fim_exclusivo(fim):
+    return ((fim + timedelta(days=1)).isoformat() if fim < date.max else '9999-12-31T24:00:00') if fim else None
+
+
 def _titulos(filiais, inicio, fim):
     periodo = _intervalo('D.DataDocumento', inicio, fim)
     lista = ','.join(map(str, filiais))
-    return f'''SELECT D.Empresa filial,D.CodDuplicata codigo,D.CodEntidade cliente,D.CodVendInterno vendedor,
+    return f'''SELECT D.Empresa filial,D.CodDuplicata codigo,trim(D.CodEntidade) cliente,C.nome nome_cliente,D.CodVendInterno vendedor,
         D.DataDocumento documento,IIF(D.DataVencimento>='1901-01-01',D.DataVencimento,NULL) vencimento,
         IIF(D.DataPagamento>='1901-01-01',D.DataPagamento,NULL) pagamento,
+        CASE WHEN D.DataPagamento>='1901-01-01' THEN 'pago'
+             WHEN D.DataVencimento<'1901-01-01' THEN 'a_vencer'
+             WHEN D.DataVencimento<:hoje THEN 'vencida'
+             WHEN substr(D.DataVencimento,1,10)=:hoje THEN 'vence_hoje'
+             ELSE 'a_vencer' END situacao,
         D.ValorDuplicata original,D.ValorRecebido recebido,
         D.ValorDuplicata+D.ValorJuros-D.ValorDesconto-D.ValorRecebido saldo,
         COALESCE(IIF(D.CodPedido>0,D.CodPedido,NULL),N.pedido) pedido,N.operacao operacao
         FROM Duplicatas D LEFT JOIN notas_duplicatas N
           ON N.empresa=D.Empresa AND N.tipo=D.TipoControle AND N.controle=D.CodControle
+        LEFT JOIN clientes_duplicatas C ON C.codigo=trim(D.CodEntidade)
         WHERE D.Empresa IN ({lista}) AND D.TipoDuplicata={RECEBER}{periodo}'''
 
 
@@ -70,33 +91,64 @@ def _pedidos(filiais, inicio, fim):
         )''' for f in filiais)
 
 
+def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
+    filtros = [STATUS[status]]
+    if busca:
+        filtros.append("instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0")
+    if anos:
+        filtros.append('substr(vencimento,1,4) IN (SELECT value FROM json_each(:anos))')
+    if meses:
+        filtros.append('substr(vencimento,6,2) IN (SELECT value FROM json_each(:meses))')
+    if venc_inicio:
+        filtros.append('vencimento>=:venc_inicio')
+    if venc_fim:
+        filtros.append('vencimento<:venc_fim')
+    ativos = [f for f in filtros if f]
+    return f'SELECT * FROM ({sql}) WHERE ' + ' AND '.join(ativos) if ativos else sql
+
+
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
-              limite=100, inicio_pagina=0, versao=None, agora=None):
+              limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
+              venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc'):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim) or visao not in ('resumo','duplicatas','pedidos')
             or type(limite) is not int or not 1 <= limite <= 500
             or type(inicio_pagina) is not int or not 0 <= inicio_pagina <= 2_147_483_647):
         raise ValueError('Escopo, intervalo ou página financeira inválidos')
+    if (status not in STATUS or ordem not in ORDENS or direcao not in ('asc','desc') or len(busca) > 100
+            or (venc_inicio is not None and type(venc_inicio) is not date) or (venc_fim is not None and type(venc_fim) is not date)
+            or (venc_inicio is not None and venc_fim is not None and venc_inicio > venc_fim)
+            or len(anos) > 100 or any(not re.fullmatch(r'[0-9]{4}', ano) for ano in anos)
+            or len(meses) > 12 or any(not re.fullmatch(r'0[1-9]|1[0-2]', mes) for mes in meses)
+            or (visao == 'pedidos' and ordem != 'documento')):
+        raise ValueError('Filtro ou ordenação financeira inválidos')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
     agora = agora or datetime.now(timezone.utc)
-    ate = ((fim + timedelta(days=1)).isoformat() if fim < date.max else '9999-12-31T24:00:00') if fim else None
-    params = dict(inicio=inicio.isoformat() if inicio else None, fim=ate, hoje=agora.astimezone(BRASIL).date().isoformat(),
-                  limite=limite, inicio_pagina=inicio_pagina)
-    titulos = _titulos(filiais, inicio, fim)
+    busca = busca.strip().casefold()
+    params = dict(inicio=inicio.isoformat() if inicio else None, fim=_fim_exclusivo(fim),
+                  hoje=agora.astimezone(BRASIL).date().isoformat(), limite=limite, inicio_pagina=inicio_pagina,
+                  busca=busca, anos=json.dumps(anos), meses=json.dumps(meses),
+                  venc_inicio=venc_inicio.isoformat() if venc_inicio else None, venc_fim=_fim_exclusivo(venc_fim))
+    titulos = _filtrar_titulos(_titulos(filiais, inicio, fim), status, busca if visao != 'pedidos' else '',
+                              anos, meses, venc_inicio, venc_fim)
     pendentes = _pedidos(filiais, inicio, fim)
+    if busca and visao == 'pedidos':
+        pendentes = f'''SELECT * FROM ({pendentes}) WHERE
+            instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0'''
     arquivo = duplicatas / f'duplicatas-{empresa}.sqlite'
     try:
         with closing(sqlite3.connect(arquivo.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
             db.row_factory = sqlite3.Row
             db.create_function('centavos', 1, _centavos, deterministic=True)
+            db.create_function('casefold', 1, str.casefold, deterministic=True)
             for f in filiais:
                 origem = pedidos / f'pedidos-{empresa}-{f}.sqlite'
                 db.execute(f'ATTACH DATABASE ? AS p{f}', (origem.resolve().as_uri() + '?mode=ro',))
             db.execute('BEGIN')
             financeiro = db.execute('SELECT empresa,NULL,watermark,origem,reconciliada FROM replica WHERE id=1').fetchone()
-            if db.execute('PRAGMA main.user_version').fetchone()[0] != 1:
-                raise RelatorioVencido('Os vínculos de notas ainda não foram conciliados')
+            if db.execute('PRAGMA main.user_version').fetchone()[0] < 2:
+                raise RelatorioVencido('Notas e clientes ainda aguardam conciliação')
             origens = [_fechamento(tuple(financeiro) if financeiro else None, empresa, None, agora)]
             for f in filiais:
                 estado = db.execute(f'SELECT empresa,filial,watermark,origem,reconciliada FROM p{f}.estado WHERE id=1').fetchone()
@@ -118,8 +170,9 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             if visao != 'resumo':
                 consulta = titulos if visao == 'duplicatas' else pendentes
                 itens = [dict(r) for r in db.execute(f'''SELECT * FROM ({consulta})
-                    ORDER BY documento DESC,filial,codigo LIMIT :limite OFFSET :inicio_pagina''', params)]
+                    ORDER BY {ORDENS[ordem]} {direcao},filial,codigo LIMIT :limite OFFSET :inicio_pagina''', params)]
     except sqlite3.DatabaseError as erro:
         raise RelatorioVencido('Réplica financeira indisponível') from erro
-    dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), itens=itens, totais={**totais_titulos, **totais_pedidos})
+    dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'], itens=itens,
+                 totais={**totais_titulos, **totais_pedidos})
     return dict(dados=dados, origem=dados_em, versao=versao_atual)

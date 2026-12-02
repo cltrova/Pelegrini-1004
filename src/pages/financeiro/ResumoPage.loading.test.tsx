@@ -31,6 +31,7 @@ vi.mock('@/contexts/FinanceiroSearchContext', () => ({
   useFinanceiroSearch: () => ({ hasSearched: true, markSearched: vi.fn(), resetSearch: vi.fn() }),
 }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({ empresa: null }) }));
+vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: null }) }));
 vi.mock('@/hooks/useCobrancaIntervencoes', () => ({ useCobrancaIntervencoes: () => ({ pendentes: [] }) }));
 vi.mock('@/components/resumo/ResumoVitalsKPIs', () => ({ ResumoVitalsKPIs: () => <div /> }));
 vi.mock('@/components/resumo/FunilCarteiraBar', () => ({ FunilCarteiraBar: () => <div /> }));

@@ -29,7 +29,8 @@ FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo',
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
-FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao'}
+FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses',
+                             'venc_inicio', 'venc_fim', 'ordem', 'direcao'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
@@ -311,7 +312,12 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
                                                  visao=params.get('visao', 'resumo'), limite=limit,
-                                                 inicio_pagina=offset, versao=versao)
+                                                 inicio_pagina=offset, versao=versao,
+                                                 busca=params.get('busca', ''), status=params.get('status', 'todos'),
+                                                 anos=params['anos'].split(',') if 'anos' in params else (),
+                                                 meses=params['meses'].split(',') if 'meses' in params else (),
+                                                 venc_inicio=data(params.get('venc_inicio')), venc_fim=data(params.get('venc_fim')),
+                                                 ordem=params.get('ordem', 'documento'), direcao=params.get('direcao', 'desc'))
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)

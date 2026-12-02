@@ -25,7 +25,11 @@ import { useCobrancaIntervencoes } from '@/hooks/useCobrancaIntervencoes';
 import { EnterpriseBadge, EnterprisePageHeader } from '@/components/enterprise';
 import { FinanceiroSearchPrompt } from '@/components/financeiro/FinanceiroSearchPrompt';
 import { useFinanceiroSearch } from '@/contexts/FinanceiroSearchContext';
+import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
+import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
+import { filiaisDoResumo, ResumoDetalhesPreparados } from '@/components/resumo/ResumoDetalhesPreparados';
 
 
 const initialFilters: ResumoFilters = {
@@ -40,9 +44,19 @@ const initialFilters: ResumoFilters = {
 
 export default function ResumoPage() {
   const [filters, setFilters] = useState<ResumoFilters>(initialFilters);
+  const [aplicados, setAplicados] = useState<ResumoFilters>(initialFilters);
+  const [atualizacao, setAtualizacao] = useState(0);
   const [activeTab, setActiveTab] = useState('diagnostico');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { hasSearched, markSearched, resetSearch } = useFinanceiroSearch();
+  const { empresa, isMaster, usuarioId } = useEmpresaAtiva();
+  const { filialAtiva } = useFilialSelecionada();
+  const codigo = filialAtiva === 'transmissao' && ['1004', '10041'].includes(String(empresa?.cod_empresa_bi))
+    ? '1004' : String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
+  const configuracao = import.meta.env.VITE_RESUMO_DETALHES_PREPARADOS;
+  const detalhesPreparados = Boolean(usuarioId && (isMaster || empresa?.modulo_resumo) &&
+    ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo));
+  const visaoPreparada = detalhesPreparados && (activeTab === 'duplicatas' || activeTab === 'pedidos') ? activeTab : null;
   const { pendentes } = useCobrancaIntervencoes();
   const {
     duplicatas,
@@ -73,7 +87,8 @@ export default function ResumoPage() {
     Array.from(new Set(duplicatas.map((d) => d.dataVencimento?.slice(0, 4)).filter(Boolean) as string[])).sort().reverse()
   ), [duplicatas]);
 
-  const showResults = hasSearched && !isLoading && hasSource && !error;
+  const showResults = hasSearched && !visaoPreparada && !isLoading && hasSource && !error;
+  const showTabs = showResults || (hasSearched && detalhesPreparados);
   const hasActiveFilters = Boolean(
     filters.search || filters.status !== 'todos' || filters.empresa !== 'todas' ||
     filters.anos?.length || filters.meses?.length || filters.dataInicio || filters.dataFim,
@@ -92,34 +107,35 @@ export default function ResumoPage() {
           <>
             <WorkspaceIconButton
               label="Atualizar"
-              onClick={() => refetch()}
-              disabled={isFetching || !hasSearched}
-              aria-busy={isFetching || undefined}
+              onClick={() => visaoPreparada ? setAtualizacao(n => n + 1) : refetch()}
+              disabled={(!visaoPreparada && isFetching) || !hasSearched}
+              aria-busy={!visaoPreparada && isFetching || undefined}
               className="financial-filter-control"
             >
-              {isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}
+              {!visaoPreparada && isFetching ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}
             </WorkspaceIconButton>
             <FinanceiroFilterPanel active={hasActiveFilters} open={filtersOpen} onOpenChange={setFiltersOpen} className="w-[min(30rem,calc(100vw-1rem))]">
-              <ResumoFinanceiroFilters filters={filters} onChange={setFilters} empresas={empresasDisponiveis} anos={anosDisponiveis} />
+              <ResumoFinanceiroFilters filters={filters} onChange={setFilters}
+                empresas={detalhesPreparados ? filiaisDoResumo(codigo) : empresasDisponiveis} anos={anosDisponiveis} />
               <div className="mt-3 flex flex-wrap justify-end gap-2">
                 {hasActiveFilters && (
                   <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(initialFilters)}>Limpar filtros</Button>
                 )}
-                <Button type="button" variant="outline" size="sm" onClick={() => { setFilters(initialFilters); resetSearch(); }}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setFilters(initialFilters); setAplicados(initialFilters); resetSearch(); }}>
                   Limpar
                 </Button>
-                <Button type="button" size="sm" onClick={() => { markSearched(); setFiltersOpen(false); }}>Buscar</Button>
+                <Button type="button" size="sm" onClick={() => { setAplicados(filters); markSearched(); setFiltersOpen(false); }}>Buscar</Button>
               </div>
             </FinanceiroFilterPanel>
           </>
         }
       >
-        {showResults && (
+        {showTabs && (
           <FinanceiroTabsList label="Visões do resumo financeiro">
             <TabsTrigger value="diagnostico">Diagnóstico</TabsTrigger>
             <TabsTrigger value="clientes">Análise de Cliente</TabsTrigger>
-            <TabsTrigger value="duplicatas">Faturado a Receber ({duplicatas.length})</TabsTrigger>
-            <TabsTrigger value="pedidos">Em Aberto ({pedidos.length})</TabsTrigger>
+            <TabsTrigger value="duplicatas">Faturado a Receber{detalhesPreparados ? '' : ` (${duplicatas.length})`}</TabsTrigger>
+            <TabsTrigger value="pedidos">Em Aberto{detalhesPreparados ? '' : ` (${pedidos.length})`}</TabsTrigger>
             <TabsTrigger value="agente">🤖 Agente</TabsTrigger>
             <TabsTrigger value="acompanhamento">
               📥 Acompanhamento
@@ -133,7 +149,7 @@ export default function ResumoPage() {
 
       {showResults && alertas.length > 0 && <AlertasCriticosBanner alertas={alertas} />}
 
-      {hasSearched && !hasSource && (
+      {hasSearched && !visaoPreparada && !hasSource && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Fonte de dados não configurada</AlertTitle>
@@ -143,7 +159,7 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && error && (
+      {hasSearched && !visaoPreparada && error && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Erro ao carregar dados</AlertTitle>
@@ -151,7 +167,7 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && !error && offlineError && (
+      {hasSearched && !visaoPreparada && !error && offlineError && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Fonte externa indisponível</AlertTitle>
@@ -161,11 +177,18 @@ export default function ResumoPage() {
         </Alert>
       )}
 
-      {hasSearched && isLoading && (
+      {hasSearched && !visaoPreparada && isLoading && (
         <LoadingState message="Carregando resumo financeiro" variant="content" className="min-h-[120px]" />
       )}
 
       {!hasSearched && <FinanceiroSearchPrompt />}
+
+      {hasSearched && visaoPreparada && usuarioId && (
+        <TabsContent value={visaoPreparada} className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          <ResumoDetalhesPreparados key={JSON.stringify([codigo, usuarioId, visaoPreparada, aplicados])}
+            visao={visaoPreparada} empresa={codigo} usuario={usuarioId} filtros={aplicados} atualizacao={atualizacao} />
+        </TabsContent>
+      )}
 
       {showResults && (
         <>

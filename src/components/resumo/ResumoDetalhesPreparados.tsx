@@ -1,0 +1,174 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
+import { PedidosAbertosTable } from '@/components/resumo/PedidosAbertosTable';
+import { ResumoDuplicatasTable } from '@/components/resumo/ResumoDuplicatasTable';
+import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
+import { supabase } from '@/integrations/supabase/client';
+import type { DuplicataAgregada, PedidoAberto, ResumoFilters } from '@/types/resumo';
+
+const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
+const ORDEM = { cliente: 'cliente', dataVencimento: 'vencimento', valor: 'valor', situacao: 'situacao' } as const;
+type Visao = 'duplicatas' | 'pedidos';
+type Ordem = keyof typeof ORDEM;
+
+export function filiaisDoResumo(empresa: string) {
+  return empresa === '1004' ? [FILIAIS[1]] : [FILIAIS[2], FILIAIS[3]];
+}
+
+function codigoFilial(nome: string) {
+  return Object.entries(FILIAIS).find(([, label]) => label === nome)?.[0];
+}
+
+interface Linha {
+  filial: keyof typeof FILIAIS;
+  codigo: string | number;
+  cliente: string | null;
+  nome_cliente: string | null;
+  documento: string | null;
+  vendedor: number | null;
+  vencimento?: string | null;
+  pagamento?: string | null;
+  saldo?: number | null;
+  recebido?: number | null;
+  pedido?: number | null;
+  valor?: number | null;
+  situacao?: DuplicataAgregada['situacao'];
+}
+
+type Totais = Record<'titulos' | 'saldo_aberto_centavos' | 'recebido_centavos' | 'pedidos_abertos' | 'pedidos_centavos', number>;
+const TOTALIZADORES = ['titulos', 'saldo_aberto_centavos', 'recebido_centavos', 'pedidos_abertos', 'pedidos_centavos'] as const;
+
+interface Resposta {
+  itens: Linha[];
+  totais: Totais;
+  origem: string;
+  versao: string;
+  pagina: number;
+  hoje: string;
+}
+
+async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
+    signal: AbortSignal): Promise<Resposta> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar o Resumo Financeiro.');
+  const ler = (params: URLSearchParams) => fetch(`/api/financeiro/preparado/resumo?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  const params = new URLSearchParams(consulta);
+  if (versao) params.set('versao', versao);
+  let response = await ler(params);
+  if (response.status === 409 && versao) response = await ler(consulta);
+  if (!response.ok) throw new Error(`Falha ao carregar a carteira financeira (HTTP ${response.status}).`);
+  const origem = response.headers.get('X-Data-As-Of');
+  const versaoAtual = response.headers.get('X-Data-Version');
+  const body = await response.json();
+  const empresa = consulta.get('cod_empresa_bi');
+  const filial = consulta.get('cod_empresa');
+  const permitidas = filial ? [Number(filial)] : empresa === '1004' ? [1] : [2, 3];
+  if (!origem || !origemVigente(origem) || !versaoAtual || body?.cod_empresa_bi !== empresa ||
+      !Array.isArray(body.filiais) || body.filiais.join(',') !== permitidas.join(',') ||
+      typeof body.hoje !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.hoje) ||
+      !Array.isArray(body.itens) || body.itens.length > Number(consulta.get('limit')) ||
+      body.itens.some((item: Linha) => !item || !permitidas.includes(item.filial) ||
+        (typeof item.codigo !== 'string' && !Number.isSafeInteger(item.codigo)) ||
+        [item.documento, item.vencimento, item.pagamento].some(d => d != null && typeof d !== 'string')) ||
+      !TOTALIZADORES.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
+    throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
+  }
+  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje };
+}
+
+function diasCorridos(hoje: string, data?: string | null) {
+  if (!data) return 0;
+  return Math.max(0, Math.round((Date.parse(hoje) - Date.parse(data.slice(0, 10))) / 86_400_000)) || 0;
+}
+
+function centavos(valor?: number | null) {
+  return typeof valor === 'number' && Number.isSafeInteger(valor) ? valor / 100 : 0;
+}
+
+export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atualizacao = 0 }: {
+  visao: Visao; empresa: string; usuario: string; filtros: ResumoFilters; atualizacao?: number;
+}) {
+  const [pagina, setPagina] = useState(0);
+  const [ordem, setOrdem] = useState<Ordem>('dataVencimento');
+  const [direcao, setDirecao] = useState<'asc' | 'desc'>('asc');
+  const [busca, setBusca] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
+  const [versao, setVersao] = useState<string>();
+  const duplicatas = visao === 'duplicatas';
+  const limite = duplicatas ? 25 : 15;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (buscaAplicada === busca.trim()) return;
+      setBuscaAplicada(busca.trim());
+      setPagina(0);
+      setVersao(undefined);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [busca, buscaAplicada]);
+  const parametros = useMemo(() => {
+    const p = new URLSearchParams({ cod_empresa_bi: empresa, visao, offset: String(pagina * limite), limit: String(limite),
+      ordem: duplicatas ? ORDEM[ordem] : 'documento', direcao: duplicatas ? direcao : 'asc' });
+    const filial = codigoFilial(filtros.empresa);
+    if (filial) p.set('cod_empresa', filial);
+    if (duplicatas) {
+      if (filtros.search.trim()) p.set('busca', filtros.search.trim());
+      if (filtros.dataInicio) p.set('venc_inicio', filtros.dataInicio);
+      if (filtros.dataFim) p.set('venc_fim', filtros.dataFim);
+      if (filtros.anos?.length) p.set('anos', filtros.anos.join(','));
+      if (filtros.meses?.length) p.set('meses', filtros.meses.join(','));
+      if (filtros.status !== 'todos') p.set('status', filtros.status);
+    } else if (buscaAplicada) p.set('busca', buscaAplicada);
+    return p;
+  }, [empresa, visao, pagina, limite, ordem, direcao, duplicatas, filtros, buscaAplicada]);
+
+  const consulta = useQuery({
+    queryKey: ['resumo-detalhes-vps', usuario, parametros.toString(), versao, atualizacao],
+    queryFn: ({ signal }) => carregar(parametros, usuario, pagina, versao, signal),
+    retry: false, staleTime: 15_000, refetchInterval: 30_000, placeholderData: keepPreviousData,
+  });
+  const vigente = useOrigemVigente(consulta.data?.origem);
+  const total = duplicatas ? consulta.data?.totais.titulos : consulta.data?.totais.pedidos_abertos;
+  useEffect(() => {
+    if (total === undefined || consulta.isPlaceholderData) return;
+    const ultima = Math.max(0, Math.ceil(total / limite) - 1);
+    if (pagina > ultima) setPagina(ultima);
+  }, [total, limite, pagina, consulta.isPlaceholderData]);
+
+  if (consulta.isError || !vigente) return <ErrorState title="Carteira financeira indisponível"
+    message={consulta.error?.message ?? 'Os dados aguardam atualização.'} onRetry={() => consulta.refetch()} />;
+  if (!consulta.data) return <LoadingState message="Carregando carteira financeira" variant="content" />;
+
+  const dados = consulta.data;
+  const { hoje } = dados;
+  const selecionar = (nova: number) => {
+    if (consulta.isPlaceholderData) return;
+    setVersao(dados.versao);
+    setPagina(nova);
+  };
+  if (duplicatas) {
+    const linhas: DuplicataAgregada[] = dados.itens.map(item => ({
+      id: String(item.codigo), cliente: item.nome_cliente || item.cliente || '—', codCliente: item.cliente ?? '',
+      empresas: [FILIAIS[item.filial]], valor: centavos(item.saldo), valorRecebido: centavos(item.recebido),
+      status: item.pagamento ? 'PAGO' : 'A_RECEBER', data: item.documento, dataVencimento: item.vencimento ?? null,
+      dataPagamento: item.pagamento ?? null, diasAtraso: item.pagamento ? 0 : diasCorridos(hoje, item.vencimento),
+      pedidosVinculados: item.pedido ? [String(item.pedido)] : [], situacao: item.situacao ?? 'a_vencer',
+    }));
+    return <div aria-busy={consulta.isFetching}><ResumoDuplicatasTable duplicatas={linhas} paginaRemota={{
+      pagina: dados.pagina, total: dados.totais.titulos, aberto: centavos(dados.totais.saldo_aberto_centavos),
+      recebido: centavos(dados.totais.recebido_centavos), ordem, direcao, selecionar,
+      ordenar: (chave, sentido) => { setOrdem(chave); setDirecao(sentido); setPagina(0); setVersao(undefined); },
+    }} /></div>;
+  }
+  const linhas: PedidoAberto[] = dados.itens.map(item => ({
+    id: `${item.filial}:${item.codigo}`, codPedido: String(item.codigo), cliente: item.nome_cliente || item.cliente || '—',
+    codCliente: item.cliente ?? '', empresa: FILIAIS[item.filial], data: item.documento,
+    diasEmAberto: diasCorridos(hoje, item.documento), codVendInterno: item.vendedor, valor: centavos(item.valor),
+  }));
+  return <div aria-busy={consulta.isFetching}><PedidosAbertosTable pedidos={linhas} paginaRemota={{
+    pagina: dados.pagina, total: dados.totais.pedidos_abertos, valor: centavos(dados.totais.pedidos_centavos), busca, selecionar, buscar: setBusca,
+  }} /></div>;
+}

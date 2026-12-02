@@ -11,9 +11,9 @@ from carregar_duplicatas import _gravar, carregar, main, preparar, sincronizar
 from duplicatas_rsys import CAMPOS_TITULO
 
 
-def titulo(codigo, valor, controle=None):
+def titulo(codigo, valor, controle=None, cliente=None):
     campos = {'CodDuplicata': codigo, 'Empresa': Decimal(2), 'TipoDuplicata': Decimal(2),
-              'ValorDuplicata': Decimal(valor), 'DataDocumento': datetime(2026, 12, 1)}
+              'ValorDuplicata': Decimal(valor), 'DataDocumento': datetime(2026, 12, 1), 'CodEntidade': cliente}
     if controle:
         campos.update(TipoControle=2, CodControle=controle)
     return tuple(campos.get(campo) for campo in CAMPOS_TITULO)
@@ -73,6 +73,7 @@ class CarregarDuplicatasTest(unittest.TestCase):
             with (
                 patch('carregar_duplicatas.alteracoes', return_value=mudancas) as ler_alteracoes,
                 patch('carregar_duplicatas.documentos_alterados', return_value=set()),
+                patch('carregar_duplicatas.referencias_alteradas', return_value=set()),
                 patch('carregar_duplicatas.referencias_fluxo', return_value=({}, set())),
             ):
                 self.assertEqual(sincronizar(db, '10041', conexao)['Duplicatas'], (1, 1))
@@ -94,19 +95,25 @@ class CarregarDuplicatasTest(unittest.TestCase):
             with db:
                 db.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', ('10041', 'id-origem', 161, origem.isoformat()))
                 db.executemany('INSERT INTO carga(tabela,concluida) VALUES (?,1)', [('Duplicatas',), ('MovDuplicata',)])
-                _gravar(db, 'Duplicatas', CAMPOS_TITULO, [titulo('A', '100', 98)])
+                _gravar(db, 'Duplicatas', CAMPOS_TITULO, [titulo('A', '100', 98, '00001  ')])
             alteracoes = {'Duplicatas': ([], []), 'MovDuplicata': ([], [])}
             chave = (2, 2, 98)
             with (
                 patch('carregar_duplicatas._leitura', ler),
                 patch('carregar_duplicatas.alteracoes', return_value=alteracoes),
                 patch('carregar_duplicatas.documentos_alterados', return_value={chave, (3, 2, 1)}),
+                patch('carregar_duplicatas.referencias_alteradas', return_value={'00001  ', '00002  '}),
+                patch('carregar_duplicatas.referencias', side_effect=[
+                    {'00001  ': ('Razão anterior', None, 1)}, {'00001': (' ', 'Nome atualizado', 1)},
+                ]) as contatos,
                 patch('carregar_duplicatas.documentos_vinculados', side_effect=[{chave: (841, 12)}, {}]) as notas,
                 patch('carregar_duplicatas.referencias_fluxo', return_value=({}, set())),
             ):
                 sincronizar(db, '10041', Mock())
                 self.assertEqual(notas.call_args_list[0].args[2], [chave])
                 self.assertEqual(notas.call_args_list[1].args[2], {chave})
+                self.assertEqual([chamada.args[2] for chamada in contatos.call_args_list], [{'00001'}, {'00001'}])
             self.assertEqual(db.execute('SELECT * FROM notas_duplicatas').fetchall(), [(*chave, None, None)])
+            self.assertEqual(db.execute('SELECT * FROM clientes_duplicatas').fetchall(), [('00001', 'Nome atualizado')])
             self.assertEqual(db.execute('SELECT CodDuplicata,ValorDuplicata FROM Duplicatas').fetchall(), [('A', 10000)])
             self.assertEqual(db.execute('SELECT watermark,reconciliada FROM replica').fetchone(), (165, 1))

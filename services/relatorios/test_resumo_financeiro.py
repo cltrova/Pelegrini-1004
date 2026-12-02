@@ -28,7 +28,7 @@ class ResumoFinanceiroTest(TestCase):
             preparar_titulos(db)
             with db:
                 db.execute('INSERT INTO replica VALUES(1,?,?,?,?,1)', ('10041','origem',5,self.agora.isoformat()))
-                db.execute('PRAGMA user_version=1')
+                db.execute('PRAGMA user_version=2')
                 gravar_titulos(db, 'Duplicatas', CAMPOS_TITULO, [
                     self.titulo('A', 2, controle=41, recebidos='15', desconto='4', juros='2'),
                     self.titulo('B', 2, pedido=12, pagamento=datetime(2026, 12, 1), recebidos='100'),
@@ -38,6 +38,7 @@ class ResumoFinanceiroTest(TestCase):
                 ])
                 db.execute('INSERT INTO notas_duplicatas VALUES(2,2,41,11,10)')
                 db.execute('INSERT INTO notas_duplicatas VALUES(2,2,43,14,10)')
+                db.execute("INSERT INTO clientes_duplicatas VALUES('002','Comércio Dois')")
         for f in (2, 3):
             with closing(sqlite3.connect(self.pasta / f'pedidos-10041-{f}.sqlite')) as db:
                 preparar_pedidos(db)
@@ -75,6 +76,7 @@ class ResumoFinanceiroTest(TestCase):
         historico = self.ler(2, visao='duplicatas')['dados']
         self.assertEqual([t['codigo'] for t in historico['itens']], ['A','B','ANTIGO'])
         self.assertEqual(historico['itens'][0]['pedido'], 11)
+        self.assertEqual(historico['itens'][0]['nome_cliente'], 'Comércio Dois')
 
     def test_nao_entrega_pagina_de_versao_trocada_nem_replica_vencida(self):
         atual = self.ler(2)
@@ -96,6 +98,21 @@ class ResumoFinanceiroTest(TestCase):
             plano = [passo for _, _, _, passo in db.execute('EXPLAIN QUERY PLAN ' + _pedidos([2], None, None))]
         self.assertTrue(any('duplicatas_por_pedido' in passo and 'CodPedido=?' in passo for passo in plano), plano)
         self.assertTrue(any('duplicatas_por_nota' in passo and 'CodControle=?' in passo for passo in plano), plano)
+
+    def test_filtra_nome_vencimento_e_situacao_antes_de_pagina_e_total(self):
+        filtrada = self.ler(visao='duplicatas', ordem='valor', direcao='asc', busca='COMÉRCIO',
+                            anos=('2026',), meses=('11',), venc_inicio=date(2026,11,30),
+                            venc_fim=date(2026,11,30), status='vencida', limite=1)['dados']
+        self.assertEqual(filtrada['totais']['titulos'], 1)
+        self.assertEqual(filtrada['totais']['saldo_aberto_centavos'], 8300)
+        self.assertEqual([(r['codigo'],r['situacao']) for r in filtrada['itens']], [('A','vencida')])
+        pagas = self.ler(visao='duplicatas', status='pago')['dados']
+        self.assertEqual([(r['codigo'],r['situacao']) for r in pagas['itens']], [('B','pago')])
+        pedidos = self.ler(visao='pedidos', busca='14')['dados']
+        self.assertEqual(pedidos['totais']['pedidos_abertos'], 1)
+        self.assertEqual(pedidos['itens'][0]['codigo'], 14)
+        with self.assertRaises(ValueError):
+            self.ler(visao='pedidos', ordem='cliente')
 
     def test_http_entrega_total_e_pagina_com_mesma_versao_e_exige_token(self):
         agora = datetime.now(timezone.utc).isoformat()
@@ -121,3 +138,6 @@ class ResumoFinanceiroTest(TestCase):
         with self.assertRaises(HTTPError) as anterior:
             urlopen(Request(f'{url}&versao=anterior', headers=headers), timeout=2)
         self.assertEqual(anterior.exception.code, 409)
+        with self.assertRaises(HTTPError) as filtro_invalido:
+            urlopen(Request(f'{url}&meses=13', headers=headers), timeout=2)
+        self.assertEqual(filtro_invalido.exception.code, 422)

@@ -14,6 +14,7 @@ from duplicatas_rsys import (
     documentos_alterados, documentos_vinculados, movimentos, referencias_fluxo, titulos,
 )
 from estoque_rsys import ESCOPOS
+from pedidos_abertos_rsys import referencias, referencias_alteradas
 
 
 FONTES = (
@@ -21,8 +22,9 @@ FONTES = (
     ('MovDuplicata', CAMPOS_MOVIMENTO, movimentos),
 )
 PROJECAO = 'duplicatas-rsys-v1'
-DEPENDENCIAS = (*CHAVES, 'NotasFiscais')
+DEPENDENCIAS = (*CHAVES, 'NotasFiscais', 'Entidades')
 POSICAO_DOCUMENTO = tuple(CAMPOS_TITULO.index(c) for c in ('Empresa', 'TipoControle', 'CodControle'))
+POSICAO_CLIENTE = CAMPOS_TITULO.index('CodEntidade')
 
 
 def preparar(destino):
@@ -40,6 +42,9 @@ def preparar(destino):
         CREATE TABLE IF NOT EXISTS notas_duplicatas (
             empresa INTEGER NOT NULL, tipo INTEGER NOT NULL, controle INTEGER NOT NULL,
             pedido INTEGER, operacao INTEGER, PRIMARY KEY(empresa,tipo,controle)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS clientes_duplicatas (
+            codigo TEXT PRIMARY KEY, nome TEXT
         ) WITHOUT ROWID;
     ''')
     for tabela, campos, _ in FONTES:
@@ -66,6 +71,21 @@ def preparar(destino):
 def _chaves_documentos(linhas):
     chaves = (tuple(linha[i] for i in POSICAO_DOCUMENTO) for linha in linhas)
     return {(int(f), int(t), int(c)) for f, t, c in chaves if t in (1, 2) and c is not None and c > 0}
+
+
+def _chaves_clientes(linhas):
+    return {codigo.strip() for linha in linhas if (codigo := linha[POSICAO_CLIENTE]) and codigo.strip()}
+
+
+def _nomes_clientes(cursor, chaves):
+    return {codigo.strip(): (razao or '').strip() or (fantasia or '').strip() or None
+            for codigo, (razao, fantasia, _) in referencias(cursor, 'Entidades', chaves).items()}
+
+
+def _gravar_clientes(destino, chaves, nomes):
+    destino.executemany('''INSERT INTO clientes_duplicatas VALUES (?,?)
+        ON CONFLICT(codigo) DO UPDATE SET nome=excluded.nome''',
+                       ((codigo, nomes.get(codigo)) for codigo in chaves))
 
 
 def _gravar_documentos(destino, chaves, documentos):
@@ -112,7 +132,7 @@ def _leitura(conectar_fonte, empresa, estado):
 
 def _completar_documentos(destino, empresa, conectar_fonte, estado):
     """Acrescenta vínculos a lotes já copiados antes de a projeção existir."""
-    if destino.execute('PRAGMA user_version').fetchone()[0] == 1:
+    if destino.execute('PRAGMA user_version').fetchone()[0] >= 1:
         return
     while chaves := destino.execute('''SELECT DISTINCT D.Empresa,D.TipoControle,D.CodControle
         FROM Duplicatas D LEFT JOIN notas_duplicatas N ON N.empresa=D.Empresa
@@ -127,6 +147,24 @@ def _completar_documentos(destino, empresa, conectar_fonte, estado):
             _gravar_documentos(destino, chaves, documentos)
     with destino:
         destino.execute('PRAGMA user_version=1')
+
+
+def _completar_clientes(destino, empresa, conectar_fonte, estado):
+    if destino.execute('PRAGMA user_version').fetchone()[0] >= 2:
+        return
+    while linhas := destino.execute('''SELECT DISTINCT trim(D.CodEntidade)
+        FROM Duplicatas D LEFT JOIN clientes_duplicatas C ON C.codigo=trim(D.CodEntidade)
+        WHERE trim(D.CodEntidade)<>'' AND C.codigo IS NULL LIMIT ?''', (LOTE_NOTAS,)).fetchall():
+        chaves = {codigo for codigo, in linhas}
+        with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
+            nomes = _nomes_clientes(cursor, chaves)
+        destino.execute('BEGIN IMMEDIATE')
+        with destino:
+            if _estado(destino) != estado:
+                raise ValueError('A réplica avançou durante a conciliação dos clientes')
+            _gravar_clientes(destino, chaves, nomes)
+    with destino:
+        destino.execute('PRAGMA user_version=2')
 
 
 def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa=8, max_lotes=None):
@@ -158,6 +196,12 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa
                 linhas = ler(cursor, empresa, depois=depois, tamanho=tamanho)
                 chaves = _chaves_documentos(linhas) if tabela == 'Duplicatas' else set()
                 documentos = documentos_vinculados(cursor, empresa, chaves) if chaves else {}
+                clientes = _chaves_clientes(linhas) if tabela == 'Duplicatas' else set()
+                if clientes:
+                    clientes.difference_update(codigo for codigo, in destino.execute('''SELECT codigo
+                        FROM clientes_duplicatas WHERE codigo IN (SELECT value FROM json_each(?))''',
+                        (json.dumps(sorted(clientes)),)))
+                nomes = _nomes_clientes(cursor, clientes) if clientes else {}
             destino.execute('BEGIN IMMEDIATE')
             with destino:
                 progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
@@ -165,6 +209,7 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa
                     raise ValueError('A réplica de duplicatas avançou enquanto o lote era lido')
                 _gravar(destino, tabela, campos, linhas)
                 _gravar_documentos(destino, chaves, documentos)
+                _gravar_clientes(destino, clientes, nomes)
                 if linhas:
                     chave = CHAVES[tabela]
                     ultima = [_valor(c, v) for c, v in zip(chave, linhas[-1][:len(chave)], strict=True)]
@@ -184,6 +229,7 @@ def sincronizar(destino, empresa, conectar_fonte):
             or destino.execute('SELECT COUNT(*) FROM carga WHERE concluida=1').fetchone()[0] != len(CHAVES)):
         raise ValueError('Carga de duplicatas incompleta')
     _completar_documentos(destino, empresa, conectar_fonte, estado)
+    _completar_clientes(destino, empresa, conectar_fonte, estado)
     with _leitura(conectar_fonte, empresa, estado) as (cursor, (_, versao, origem)):
         mudancas = alteracoes(cursor, empresa, estado['watermark'], versao)
         alteradas = documentos_alterados(cursor, empresa, estado['watermark'], versao)
@@ -191,6 +237,11 @@ def sincronizar(destino, empresa, conectar_fonte):
         chaves.update(chave for chave in alteradas if destino.execute(
             'SELECT 1 FROM notas_duplicatas WHERE empresa=? AND tipo=? AND controle=?', chave).fetchone())
         documentos = documentos_vinculados(cursor, empresa, chaves) if chaves else {}
+        codigos_alterados = referencias_alteradas(cursor, 'Entidades', estado['watermark'], versao)
+        clientes = _chaves_clientes(mudancas['Duplicatas'][1])
+        clientes.update(codigo for c in codigos_alterados if (codigo := c.strip()) and destino.execute(
+            'SELECT 1 FROM clientes_duplicatas WHERE codigo=?', (codigo,)).fetchone())
+        nomes = _nomes_clientes(cursor, clientes) if clientes else {}
         bancos, feriados = referencias_fluxo(cursor)
     if origem.isoformat() < estado['origem']:
         raise ValueError('Relógio da captura de duplicatas retrocedeu')
@@ -206,6 +257,7 @@ def sincronizar(destino, empresa, conectar_fonte):
                                (tuple(_valor(c, v) for c, v in zip(chave, linha, strict=True)) for linha in excluir))
             _gravar(destino, tabela, campos, atualizar, atualizar=True)
         _gravar_documentos(destino, chaves, documentos)
+        _gravar_clientes(destino, clientes, nomes)
         destino.execute('DELETE FROM bancos')
         destino.executemany('INSERT INTO bancos VALUES (?,?)',
                            ((int(c), int(dias) if dias is not None else None) for c, dias in bancos.items()))
