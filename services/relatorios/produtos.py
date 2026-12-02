@@ -290,24 +290,42 @@ class Produtos:
         limite = 5000 if aba == 'receita' else 100
         if not 1 <= limit <= limite or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
             raise ValueError('Página ou período inválido')
-        if not self._painel:
-            raise RelatorioVencido('A preparação do painel ainda está em andamento')
         with closing(self._db.cursor()) as db:
             db.begin()
             try:
-                revisao = self._revisao(db)
-                if not revisao or not revisao[7] or revisao[5:7] != (None, None):
-                    raise RelatorioVencido('O histórico de Produtos ainda está indisponível')
-                atual, origem = revisao[:2]
-                verificar_frescor(origem)
-                if versao and versao != atual:
-                    raise VersaoTrocada('A lista precisa ser aberta na versão atual')
+                atual, origem = self._validar_painel(db, versao)
                 resultado = produtos_painel.consultar(db, aba=aba, empresa=self.empresa, inicio=inicio, fim=fim, offset=offset,
                                                       limit=limit, **filtros)
                 verificar_frescor(origem)
                 return {**resultado, 'versao': atual, 'origem': origem}
             finally:
                 db.rollback()
+
+    def exportar_receita(self, destino, inicio, fim, *, versao, **filtros):
+        from receita_excel import exportar_receita_excel
+
+        if inicio and fim and inicio > fim:
+            raise ValueError('Período da receita inválido')
+        with closing(self._db.cursor()) as db:
+            db.begin()
+            try:
+                atual, origem = self._validar_painel(db, versao)
+                total = exportar_receita_excel(db, destino, self.empresa, inicio, fim, **filtros)
+                return {'total': total, 'versao': atual, 'origem': origem}
+            finally:
+                db.rollback()
+
+    def _validar_painel(self, db, versao):
+        if not self._painel:
+            raise RelatorioVencido('A preparação do painel ainda está em andamento')
+        revisao = self._revisao(db)
+        if not revisao or not revisao[7] or revisao[5:7] != (None, None):
+            raise RelatorioVencido('O histórico de Produtos ainda está indisponível')
+        atual, origem = revisao[:2]
+        verificar_frescor(origem)
+        if versao and versao != atual:
+            raise VersaoTrocada('A lista precisa ser aberta na versão atual')
+        return atual, origem
 
 
 def verificar_frescor(origem):

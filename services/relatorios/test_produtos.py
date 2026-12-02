@@ -7,6 +7,8 @@ from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from historico import RelatorioVencido, VersaoTrocada
 from sincronizar_produtos import executar_atualizacoes
@@ -72,6 +74,34 @@ class ProdutosTest(unittest.TestCase):
             self.base.consultar(dia, dia, 0, 5000, versao='old', somente_linhas=True)
         with self.assertRaises(ValueError):
             self.base.consultar(dia, dia, 0, 5000)
+
+    def test_exporta_recorte_ordenado_em_abas_sem_gerar_formulas(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='20') | {'cod_pedido': '25'},
+            registro(8, 2, tipo=1, liquido='-7') | {'cliente': '=1+2'},
+            registro(9, 3, liquido='15') | {'cod_pedido': '26'},
+            registro(10, 4, dia=date(2026, 11, 25)) | {'cod_pedido': '27'},
+        ])
+        self.base.preparar_painel()
+        destino = self.base.diretorio / 'receita.xlsx'
+        versao = self.base.estado()[0]
+        with self.assertRaises(VersaoTrocada):
+            self.base.exportar_receita(destino, dia, dia, versao='anterior', vendedores=[])
+        self.assertFalse(destino.exists())
+        with patch('receita_excel.LINHAS_POR_ABA', 2):
+            exportado = self.base.exportar_receita(destino, dia, dia, versao=versao, vendedores=[],
+                                                   ordem='valor_total', direcao='asc')
+        self.assertEqual((exportado['total'], exportado['versao']), (3, versao))
+        ns = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        with ZipFile(destino) as xlsx:
+            abas = [ElementTree.fromstring(xlsx.read(f'xl/worksheets/sheet{n}.xml')) for n in (1, 2)]
+        self.assertEqual([len(aba.findall('.//x:row', ns)) for aba in abas], [3, 2])
+        valores = [Decimal(c.find('x:v', ns).text) for aba in abas for c in aba.findall('.//x:c', ns)
+                   if c.attrib['r'].startswith('I') and c.find('x:v', ns) is not None]
+        self.assertEqual(valores, [Decimal('-7'), Decimal('15'), Decimal('20')])
+        self.assertIsNone(abas[0].find('.//x:f', ns))
+        self.assertIn('=1+2', [element.text for element in abas[0].findall('.//x:t', ns)])
 
     def test_wrong_scope_failed_import_and_expiration(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])

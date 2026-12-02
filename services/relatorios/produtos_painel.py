@@ -323,11 +323,7 @@ def consultar_nf(db, base, args, termo, marca, tipo, limit, offset):
     return {'linhas': rows, 'total': total}
 
 
-def consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca, movimento,
-                     ordem, direcao, limit, offset):
-    if ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc'):
-        raise ValueError('Ordenação da receita inválida')
-
+def base_receita(empresa, inicio, fim, vendedores, cliente, tipo_base, busca):
     base, args = base_painel(inicio, fim, vendedores, tipo_base)
     filtros = []
     if empresa == '10041':
@@ -343,23 +339,34 @@ def consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, 
         filtros.append('(' + ' OR '.join(f"contains(lower(coalesce({campo},'')), ?)" for campo in campos) + ')')
         args.extend([busca] * len(campos))
     where = ' WHERE ' + ' AND '.join(filtros) if filtros else ''
-    base += f', encontrados AS (SELECT * FROM vendas{where})'
-    contagem, = objetos(db.execute(base + '''SELECT count(*) AS todos,
-        count(*) FILTER (WHERE tipo=2) AS pedidos, count(*) FILTER (WHERE tipo=1) AS devolucoes,
-        coalesce(sum(receita) FILTER (WHERE ? IS NULL OR tipo=?),0) AS receita FROM encontrados''',
-        [*args, movimento, movimento]))
-    total = {None: contagem['todos'], 1: contagem['devolucoes'], 2: contagem['pedidos']}[movimento]
+    return base + f', encontrados AS (SELECT * FROM vendas{where})', args
+
+
+def sql_itens_receita(ordem, direcao):
+    if ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc'):
+        raise ValueError('Ordenação da receita inválida')
     ordenacao = ', '.join(f'{campo} {direcao} NULLS LAST' for campo in ORDENS_RECEITA[ordem].split(', '))
-    filial, nome_filial = FILIAIS_RECEITA[empresa]
-    linhas = objetos(db.execute(base + f'''SELECT
+    return f'''SELECT
         CAST(documento AS VARCHAR) || '-' || CAST(movimento AS VARCHAR) || '-' || CAST(tipo AS VARCHAR) AS id,
         pedido AS cod_pedido, nf AS num_nf, data AS data_faturamento,
         CASE WHEN tipo=1 THEN 'DEVOLUCAO' ELSE 'PEDIDO' END AS tipo,
         vendedor_nome, cliente AS cliente_razao, descricao, receita AS valor_total,
         ? AS filial_codigo, ? AS filial_nome
         FROM encontrados WHERE ? IS NULL OR tipo=?
-        ORDER BY {ordenacao}, documento, movimento, encontrados.tipo
-        LIMIT ? OFFSET ?''', [*args, filial, nome_filial, movimento, movimento, limit, offset]))
+        ORDER BY {ordenacao}, documento, movimento, encontrados.tipo'''
+
+
+def consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca, movimento,
+                     ordem, direcao, limit, offset):
+    sql = sql_itens_receita(ordem, direcao)
+    base, args = base_receita(empresa, inicio, fim, vendedores, cliente, tipo_base, busca)
+    contagem, = objetos(db.execute(base + '''SELECT count(*) AS todos,
+        count(*) FILTER (WHERE tipo=2) AS pedidos, count(*) FILTER (WHERE tipo=1) AS devolucoes,
+        coalesce(sum(receita) FILTER (WHERE ? IS NULL OR tipo=?),0) AS receita FROM encontrados''',
+        [*args, movimento, movimento]))
+    total = {None: contagem['todos'], 1: contagem['devolucoes'], 2: contagem['pedidos']}[movimento]
+    linhas = objetos(db.execute(base + sql + ' LIMIT ? OFFSET ?',
+        [*args, *FILIAIS_RECEITA[empresa], movimento, movimento, limit, offset]))
     return {**contagem, 'total': total, 'linhas': linhas}
 
 
