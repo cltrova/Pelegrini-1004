@@ -88,6 +88,8 @@ def aplicar_reconciliacao(destino, empresa, estado, produtos, linhas, versao, or
 
 
 def carregar(arquivo, empresa, credencial, tunel, *, lote=100, max_lotes=None, pausa=1.0):
+    from pymssql import OperationalError
+
     if not 0.5 <= pausa <= 60 or not 1 <= lote <= 500 or (max_lotes is not None and max_lotes < 1):
         raise ValueError('Cadência da captura inválida')
     arquivo.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -104,17 +106,26 @@ def carregar(arquivo, empresa, credencial, tunel, *, lote=100, max_lotes=None, p
         ''')
         for numero in count(1):
             estado = destino.execute('SELECT * FROM estado').fetchone()
-            if estado and (estado[0] != empresa or estado[6]):
-                raise ValueError('Esta captura pertence a outra empresa ou já foi reconciliada')
+            if estado and (estado[0] != empresa or (estado[6] and not estado[5])):
+                raise ValueError('Esta captura pertence a outra empresa ou está inconsistente')
             if estado and estado[5]:
                 return
             inicio = perf_counter()
             anterior = {'identidade': estado[1], 'watermark': estado[2]} if estado else None
-            with closing(conectar(credencial, empresa, timeout=15, porta_tunel=tunel)) as con, closing(con.cursor()) as cur:
-                identidade, versao, origem = iniciar_leitura(cur, empresa, anterior)
-                validar_view_custos(cur)
-                linhas = catalogo_central(cur, empresa, depois=estado[3] if estado else None, limite=lote)
-                cur.execute('ROLLBACK TRANSACTION')
+            for tentativa in range(3):
+                try:
+                    with closing(conectar(credencial, empresa, timeout=15, porta_tunel=tunel)) as con, closing(con.cursor()) as cur:
+                        identidade, versao, origem = iniciar_leitura(cur, empresa, anterior)
+                        validar_view_custos(cur)
+                        linhas = catalogo_central(cur, empresa, depois=estado[3] if estado else None, limite=lote)
+                        cur.execute('ROLLBACK TRANSACTION')
+                    break
+                except OperationalError as erro:
+                    codigo = erro.args[0] if erro.args else None
+                    if codigo not in (20002, 20003, 20047) or tentativa == 2:
+                        raise
+                    print(f'{empresa} lote {numero}: falha de transporte SQL {codigo}, retomando', flush=True)
+                    sleep(max(pausa, 8) * (tentativa + 1))
             if not estado:
                 with destino:
                     destino.execute('INSERT INTO estado(empresa,identidade,watermark,origem) VALUES (?,?,?,?)',

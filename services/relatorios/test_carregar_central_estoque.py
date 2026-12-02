@@ -1,15 +1,43 @@
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from carregar_central_estoque import aplicar_reconciliacao, gravar_lote
+from pymssql import OperationalError
+
+from carregar_central_estoque import aplicar_reconciliacao, carregar, gravar_lote
 from sincronizar_central_estoque import produtos_afetados
 
 
 class CapturaCentralTest(unittest.TestCase):
+    def test_repete_lote_depois_de_perder_o_tunel_e_ignora_base_reconciliada(self):
+        origem = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
+        conn = MagicMock()
+        produto = dict(cod_empresa_bi=1004, cod_empresa=1, cod_produto=11,
+                       ref_movimentacao=None, ref_venda=None, ref_compra=None, ref_transferencia=None)
+        with TemporaryDirectory() as diretorio:
+            arquivo = Path(diretorio) / 'central.sqlite'
+            with (patch('carregar_central_estoque.conectar',
+                        side_effect=[OperationalError(20002, 'túnel'), conn, conn]) as conectar,
+                  patch('carregar_central_estoque.iniciar_leitura', return_value=('origem', 1, origem)),
+                  patch('carregar_central_estoque.validar_view_custos'),
+                  patch('carregar_central_estoque.catalogo_central', side_effect=[[produto], []]) as ler,
+                  patch('carregar_central_estoque.sleep') as esperar):
+                carregar(arquivo, '1004', None, 15007, pausa=8)
+                self.assertEqual(conectar.call_count, 3)
+                self.assertEqual([call.kwargs['depois'] for call in ler.call_args_list], [None, 11])
+                self.assertEqual([call.args for call in esperar.call_args_list], [(8,), (8,)])
+            with closing(sqlite3.connect(arquivo)) as db, db:
+                self.assertEqual(db.execute('SELECT produto,filial FROM itens').fetchall(), [(11, 1)])
+                db.execute('UPDATE estado SET reconciliado=1')
+            with patch('carregar_central_estoque.conectar') as conectar:
+                carregar(arquivo, '1004', None, 15007)
+                conectar.assert_not_called()
+
     def test_preserva_as_filiais_e_referencia_para_reprocessar_um_movimento(self):
         with closing(sqlite3.connect(':memory:')) as db:
             db.executescript('''
