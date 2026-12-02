@@ -428,7 +428,7 @@ Para o Resumo Financeiro, o vínculo de pedido precisa vir de `NotasFiscais` qua
 
 A rota `/api/financeiro/preparado/resumo` foi publicada para Master e gerentes com permissão de Resumo na filial. A VPS consulta as duas réplicas privadas e exclui da carteira de pedidos pendentes os pedidos com título a receber na mesma filial, mesmo quando o vínculo só está na nota fiscal. Os totais usam centavos inteiros e incluem o saldo após recebimentos parciais. A paginação transmite até 500 linhas e a versão permite detectar alteração da origem entre páginas. O serviço retorna 401 sem sessão e 503 enquanto alguma réplica estiver incompleta ou vencida.
 
-Em três execuções na VPS sobre 500 mil títulos e 8 mil pedidos sintéticos, a consulta do resumo levou de 705 a 867 ms e o acesso à última página, de 1,33 a 1,43 s. A busca por pedido e nota usa as chaves completas nos índices locais. A conferência dos valores com as réplicas completas, a integração das abas do Resumo e a medição no navegador permanecem pendentes.
+Em três execuções na VPS sobre 500 mil títulos e 8 mil pedidos sintéticos, a consulta do resumo levou de 805 a 866 ms e o acesso à última página, de 1,33 a 1,43 s. A busca por pedido e nota usa as chaves completas nos índices locais. A conferência dos valores com as réplicas completas, a integração das abas do Resumo e a medição no navegador permanecem pendentes.
 
 #### Relógio e Produtividade histórica
 
