@@ -402,8 +402,9 @@ export function useEstoqueData(
     staleTime: 5_000, refetchInterval: 20_000, retry: false,
   });
   const isPelegriniCentral = isPelegriniVps && activeTab === 'central';
-  const centralPreparada = isPelegriniCentral && import.meta.env.VITE_ESTOQUE_CENTRAL_PREPARADA === 'true'
-    && (isCT || String(estoqueCompanyCode) === '10041');
+  const configuracaoCentral = import.meta.env.VITE_ESTOQUE_CENTRAL_PREPARADA;
+  const centralPreparada = isPelegriniCentral && (isCT || String(estoqueCompanyCode) === '10041')
+    && (configuracaoCentral === 'true' || configuracaoCentral === String(estoqueCompanyCode));
   const origemCentral = centralPreparada ? 'replica' : 'r15';
   const paginaEstoqueKey = `estoque-pagina-${origemCentral}`;
   const stockPageQueryKey = [stockPageQuery.page, stockPageQuery.search, stockPageQuery.quickFilter,
