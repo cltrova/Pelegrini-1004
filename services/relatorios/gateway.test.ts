@@ -81,6 +81,39 @@ test('pedidos em aberto usa a réplica comercial e valida as filiais físicas', 
   assert.equal(chamadas, 1);
 });
 
+test('pedidos faturados exige filial física e acesso gerencial ao Comercial', async t => {
+  let papel = 'vendedor';
+  let autorizadoDoModulo = true;
+  let chamadas = 0;
+  const fonte = await listen(t, createServer((req, res) => {
+    chamadas++;
+    assert.equal(req.url, '/interno/relatorios/pedidos-faturados?cod_empresa_bi=10041&cod_empresa=2&limit=50');
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.setHeader('X-Data-Version', 'faturados-1');
+    res.end('{"itens":[],"total":0}');
+  }));
+  const port = await listen(t, createReportsGateway(shared, fonte,
+    { ...env, RELATORIOS_PEDIDOS_FATURADOS_PORT: String(fonte) }, (input) => portal(papel, autorizadoDoModulo)(input)));
+  const endpoint = `http://127.0.0.1:${port}/api/comercial/preparado/pedidos-faturados`;
+  const headers = { authorization: jwt };
+  assert.equal((await fetch(`${endpoint}?cod_empresa_bi=10041`, { headers })).status, 422);
+  assert.equal((await fetch(`${endpoint}?cod_empresa_bi=10041&cod_empresa=1`, { headers })).status, 422);
+  const url = `${endpoint}?cod_empresa_bi=10041&cod_empresa=2&limit=50`;
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await fetch(url, { headers })).status, 403);
+  papel = 'gerencial';
+  autorizadoDoModulo = false;
+  assert.equal((await fetch(url, { headers })).status, 403);
+  autorizadoDoModulo = true;
+  assert.equal((await fetch(`${endpoint}?cod_empresa_bi=1004&cod_empresa=1`, { headers })).status, 403);
+  assert.equal(chamadas, 0);
+  const autorizado = await fetch(url, { headers });
+  assert.equal(autorizado.status, 200);
+  assert.equal(autorizado.headers.get('X-Data-Version'), 'faturados-1');
+  assert.equal(chamadas, 1);
+});
+
 test('o resultado da DFC exige Variação e não libera as contas da DRE', async t => {
   let papel = 'gerencial';
   const fonte = await listen(t, createServer((req, res) => {
