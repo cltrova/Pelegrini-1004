@@ -6,11 +6,18 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from carregar_financeiro import ESQUEMA, gravar_lote
-from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar_livro
+from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar_livro, grupo_contabil
 from historico import RelatorioVencido
 
 
 class DreContabilTest(unittest.TestCase):
+    def test_classifica_o_mesmo_prefixo_pelos_planos_de_cada_casa(self):
+        codigo = '3.1.1.01.03.00100'
+        self.assertEqual(grupo_contabil('1004', codigo, 'Venda de veículos'), 'Receitas')
+        self.assertEqual(grupo_contabil('10041', codigo, 'Juros recebidos'), 'Receitas Financeiros')
+        self.assertEqual(grupo_contabil('1004', '3.1.1.01.01.00242', '(-) Devoluções de vendas'), 'Devoluções')
+        self.assertEqual(grupo_contabil('1004', '3.1.2.01.01.00402', 'Custo de serviços'), 'Custos de Vendas de Serviços')
+
     def test_aceita_somente_livro_reconciliado_atual_e_encerramento_anual(self):
         arquivo = Path(self.enterContext(TemporaryDirectory())) / 'livro.sqlite'
         origem = datetime(2026, 1, 1, tzinfo=timezone.utc)

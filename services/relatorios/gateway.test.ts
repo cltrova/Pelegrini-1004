@@ -29,6 +29,34 @@ function portal(role: string, moduloUsuario = true, moduloEmpresa = true) {
   }) satisfies typeof fetch;
 }
 
+test('a DRE exige a permissão específica de usuário e empresa e preserva o escopo da casa', async t => {
+  let dreUsuario = true, dreEmpresa = true;
+  const fonte = await listen(t, createServer((req, res) => {
+    assert.equal(req.url, '/interno/relatorios/dre?cod_empresa_bi=10041&cod_empresa=2');
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.end('[]');
+  }));
+  const lerPortal: typeof fetch = async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/rest/v1/user_module_permissions') return Response.json([{ modulo_dre: dreUsuario, modulo_operacional: true }]);
+    if (path === '/rest/v1/empresas') return Response.json([{ cod_empresa_bi: '10041', modulo_dre: dreEmpresa }]);
+    return portal('gerencial')(input);
+  };
+  const port = await listen(t, createReportsGateway(shared, fonte, { ...env, RELATORIOS_DRE_PORT: String(fonte) }, lerPortal));
+  const endpoint = `http://127.0.0.1:${port}/api/financeiro/preparado/dre`;
+  const ler = (bi = '10041') => fetch(`${endpoint}?cod_empresa_bi=${bi}&cod_empresa=2`, { headers: { authorization: jwt } });
+  assert.equal((await fetch(`${endpoint}?cod_empresa_bi=10041`)).status, 401);
+  assert.equal((await ler('1004')).status, 403);
+  dreUsuario = false;
+  assert.equal((await ler()).status, 403);
+  dreUsuario = true;
+  dreEmpresa = false;
+  assert.equal((await ler()).status, 403);
+  dreEmpresa = true;
+  assert.equal((await ler()).status, 200);
+});
+
 test('valida o gerente e a filial antes de encaminhar a consulta com seu próprio segredo', async (t) => {
     const hits: (string | undefined)[][] = [];
     const db = await listen(t, createServer((req, res) => {

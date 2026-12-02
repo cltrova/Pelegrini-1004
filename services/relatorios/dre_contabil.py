@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 import json
 import sqlite3
+from unicodedata import normalize
 
 from carregar_financeiro import estado_atual
 from estoque_rsys import ESCOPOS
@@ -11,6 +12,66 @@ from historico import RelatorioVencido, VALIDADE
 
 CONTA_AJUSTES_ANTERIORES = '9.9.9.99.91.00468'
 LOTE_ENCERRAMENTO = 150
+
+GRUPOS_POR_FILIAL = {
+    '1004': {'3.1.1.01.04': 'Receitas Financeiros', '3.1.2.01.01.00402': 'Custos de Vendas de Serviços',
+             '4.1.2.01.02': 'Impostos'},
+    '10041': {'3.1.1.01.03': 'Receitas Financeiros', '3.1.1.02.04': 'Outras Receitas não Operacionais'},
+}
+GRUPOS_COMUNS = {
+    CONTA_AJUSTES_ANTERIORES: 'Ajustes de Exercícios Anteriores',
+    '3.1.1.01': 'Receitas', '3.1.1.02': 'Impostos', '3.1.1.03': 'Outras Receitas Operacionais',
+    '3.1.2.01.02': 'Custos de Vendas de Serviços', '3.1.2.01': 'Custos de Vendas de Mercadorias',
+    '3.1.2.02': 'Outras Despesas com vendas', '3.2.1': 'Despesas com Pessoal', '3.2.2': 'Despesas Gerais',
+    '3.2.3': 'Despesas Financeiros', '3.2.4': 'Depreciações e Amortizações',
+    '3.3': 'Outras Receitas e Despesas não Operacionais', '3.4': 'Provisão Para IRPJ e CSLL',
+    '4.1.1.01.02': 'Custos de Vendas de Mercadorias', '4.1.1': 'Receitas',
+    '4.1.2.01.01': 'Receitas Financeiros', '4.1.2': 'Outras Receitas Operacionais',
+    '4.1.3': 'Outras Receitas não Operacionais',
+    '5.1.1.02.01': 'Custos de Vendas de Serviços', '5.1.1.01.04': 'Despesas com Pessoal de Vendas',
+    '5': 'Impostos', '6': 'Outras Despesas',
+}
+
+
+def grupo_contabil(empresa, codigo, descricao):
+    nome_ascii = normalize('NFKD', descricao.casefold()).encode('ascii', 'ignore').decode()
+    if codigo.startswith(('3.1.1.01.', '4.1.1.', '5.')) and 'devolu' in nome_ascii:
+        return 'Devoluções'
+    partes = codigo.split('.')
+    especificos = GRUPOS_POR_FILIAL[empresa]
+    for n in range(len(partes), 0, -1):
+        prefixo = '.'.join(partes[:n])
+        grupo = especificos.get(prefixo) or GRUPOS_COMUNS.get(prefixo)
+        if grupo:
+            return grupo
+    return 'Outras contas de resultado'
+
+
+def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None):
+    if empresa not in ESCOPOS or (filial is not None and filial not in ESCOPOS[empresa].filiais):
+        raise ValueError('Filial fora do escopo financeiro')
+    filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
+    arquivos = [(f, arquivo) for f in filiais for arquivo in sorted(diretorio.glob(f'livro-{empresa}-{f}-*.sqlite'))]
+    if not arquivos:
+        raise RelatorioVencido('O livro da filial ainda não está disponível')
+    instante = instante or datetime.now(timezone.utc)
+    livros = [(f, consultar_livro(arquivo, empresa, f, inicio=inicio, fim=fim, instante=instante))
+              for f, arquivo in arquivos]
+    contas = sorted({codigo for _, livro in livros for _, codigo, *_ in livro['dados']})
+    ordem = {codigo: n for n, codigo in enumerate(contas, 1)}
+    grupos = {}
+    dados = []
+    for f, livro in livros:
+        for mes, codigo, nivel, descricao, centavos, _ in livro['dados']:
+            descricao = (descricao or '').rstrip()
+            chave = codigo, descricao
+            if chave not in grupos:
+                grupos[chave] = grupo_contabil(empresa, codigo, descricao)
+            dados.append(dict(cod_empresa_bi=empresa, empresa=str(f), ano_mes=mes, codigo=codigo,
+                              descricao=descricao, nivel=nivel, grupo=grupos[chave], ordem=ordem[codigo],
+                              valor=centavos / 100, lancamento_direto=True))
+    return {'dados': dados, 'origem': min(livro['origem'] for _, livro in livros),
+            'versao': '|'.join(livro['versao'] for _, livro in livros)}
 
 
 def fechamentos_livro(destino):

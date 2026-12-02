@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useFinanceiroSearch } from '@/contexts/FinanceiroSearchContext';
+import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { DreRecord, DreFilters, DreHierarchyNode, DreGroupSummary, DreIndicator, DreVariation } from '@/types/dre';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { Empresa } from '@/hooks/useEmpresaConfig';
@@ -8,6 +8,8 @@ import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { loadLocalDreData } from '@/data/dreLocalData';
 import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import { defaultDreConfig, shouldInvertSign } from '@/config/dreConfig';
+import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
+import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 
 /**
  * Retorna apenas os registros "folha" (nível mais detalhado por grupo).
@@ -23,12 +25,13 @@ import { defaultDreConfig, shouldInvertSign } from '@/config/dreConfig';
 export function getLeafRecords(data: DreRecord[]): DreRecord[] {
   const nivelMaxPorGrupo: Record<string, number> = {};
   for (const r of data) {
+    if (r.lancamento_direto === true) continue;
     const grupo = r.grupo || '';
     if (nivelMaxPorGrupo[grupo] === undefined || r.nivel > nivelMaxPorGrupo[grupo]) {
       nivelMaxPorGrupo[grupo] = r.nivel;
     }
   }
-  return data.filter((r) => r.nivel === nivelMaxPorGrupo[r.grupo || '']);
+  return data.filter((r) => r.lancamento_direto === true || r.nivel === nivelMaxPorGrupo[r.grupo || '']);
 }
 
 /**
@@ -364,19 +367,45 @@ async function fetchDreData(empresa?: Empresa | null, codEmpresa?: string, isMas
   return rawData;
 }
 
-// Hook principal para dados da DRE - usa empresa ativa
-export function useDreData() {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster } = useEmpresaAtiva();
-  const { hasSearched } = useFinanceiroSearch();
-
-  return useQuery({
-    queryKey: ['dre', codEmpresaAtiva, empresa?.endpoint_url, empresa?.json_path_dre, isMaster],
-    queryFn: async () => fetchDreData(empresa, codEmpresaAtiva || undefined, isMaster),
-    staleTime: 1000 * 60 * 5,
-    // Carrega a base para popular as opções dos filtros; a exibição dos dados
-    // continua bloqueada pelo botão Buscar (hasSearched) nas páginas.
-    enabled: !isLoadingEmpresa,
+async function fetchDrePreparada(codigo: string, usuario: string, signal: AbortSignal) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar a DRE.');
+  const params = new URLSearchParams({ cod_empresa_bi: codigo });
+  const response = await fetch(`/api/financeiro/preparado/dre?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
   });
+  if (!response.ok) throw new Error(`Falha ao consultar a DRE (HTTP ${response.status}).`);
+  const origem = response.headers.get('X-Data-As-Of');
+  const registros: unknown = await response.json();
+  const filiais = codigo === '1004' ? ['1'] : ['2', '3'];
+  if (!origem || !origemVigente(origem) || !Array.isArray(registros) || registros.some(r =>
+    !r || r.cod_empresa_bi !== codigo || !filiais.includes(r.empresa) || r.lancamento_direto !== true ||
+    typeof r.codigo !== 'string' || typeof r.descricao !== 'string' || typeof r.grupo !== 'string' ||
+    !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.ano_mes) || !Number.isFinite(r.valor))) {
+    throw new Error('A DRE ainda não está atualizada para esta filial.');
+  }
+  return { registros: registros as DreRecord[], origem };
+}
+
+export function useDreData() {
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, usuarioId } = useEmpresaAtiva();
+  const { filialAtiva } = useFilialSelecionada();
+  const codigo = String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
+  const configuracao = import.meta.env.VITE_DRE_PREPARADA;
+  const preparada = empresa?.vps_cliente_identificador === 'pelegrini' && empresa.modulo_dre &&
+    ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo);
+  const consulta = useQuery({
+    queryKey: ['dre', preparada ? codigo : codEmpresaAtiva, filialAtiva, empresa?.endpoint_url, empresa?.json_path_dre,
+      empresa?.modulo_dre, isMaster, usuarioId, preparada],
+    queryFn: async ({ signal }): Promise<{ registros: DreRecord[]; origem?: string }> => preparada
+      ? fetchDrePreparada(codigo, usuarioId!, signal)
+      : { registros: await fetchDreData(empresa, codEmpresaAtiva || undefined, isMaster) },
+    staleTime: preparada ? 20_000 : 1000 * 60 * 5,
+    refetchInterval: preparada ? 35_000 : false,
+    enabled: !isLoadingEmpresa && (!preparada || !!usuarioId),
+  });
+  const vigente = useOrigemVigente(consulta.data?.origem);
+  return { ...consulta, data: vigente ? consulta.data?.registros : undefined, isError: consulta.isError || !vigente };
 }
 
 
@@ -610,7 +639,7 @@ export function calculateIndicators(data: DreRecord[]): DreIndicator[] {
     const valor = getTransformedValue(record);
     const grupoLower = record.grupo.toLowerCase();
 
-    if (grupoLower.includes('receita') && !grupoLower.includes('financeiro')) {
+    if (record.lancamento_direto ? record.grupo === 'Receitas' : grupoLower.includes('receita') && !grupoLower.includes('financeiro')) {
       totalReceitas += valor;
     } else if (grupoLower.includes('custo')) {
       totalCustos += valor;
