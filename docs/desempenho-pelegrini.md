@@ -288,3 +288,22 @@ A comparação com a procedure na mesma transação, de 01 a 15/11, conferiu as 
 No portal 2.10.12, com cache HTTP e service worker desativados, a Chevrolet abriu o formulário em 0,748, 0,754 e 0,746 s. Depois de selecionar 01 a 30/11 e ativar o botão Aplicar pelo DOM, a tabela ficou visível em 4,655, 3,526 e 4,805 s. As três respostas foram HTTP 200 e transferiram cerca de 227 KB cada. A segunda página mostrou as linhas 51–100 de 5.772. O relógio iniciou no clique para o tempo da consulta e na navegação para o tempo do formulário.
 
 Na versão 2.10.13, o navegador voltou à tela de entrada ao consultar com uma sessão que o servidor já havia encerrado. A rota pública também retornou 401 sem sessão. A verificação de novembro na Transmissão pelo navegador ficou pendente de uma nova sessão. O teste de um mês não comprova a meta de cinco segundos para todo o histórico.
+
+### 02/12/2026 — Migração da API Windows para a VPS
+
+A meta é remover o processamento de todas as telas de `api_sql_server.exe`. O lado da loja mantém o RSYS como origem dos dados e o transporte necessário. A VPS recebe as alterações, mantém as réplicas e atende o portal. As telas já preparadas devem consultar a réplica sem abrir uma leitura no RSYS a cada acesso.
+
+O portal 2.11.5 usa a réplica para Cotações Abertas por período e para o histórico paginado nas duas filiais. Produtos também usa a réplica nas duas casas. Estoque e Produtividade têm rotas preparadas, mas ainda é preciso verificar as rotas auxiliares e os caminhos de contingência de todos os perfis.
+
+A API de compatibilidade na VPS carrega os módulos da R19 conferida pelo manifesto, usa o túnel privado para os dois bancos e limita as consultas a uma de cada vez. O inventário local lista 42 rotas GET. O inventário confirma o contrato registrado, não garante fonte disponível ou equivalência de dados para cada rota. O serviço roda em loopback e as rotas liberadas no endereço existente são declaradas em `deploy/api-vps/rotas-nginx.conf`.
+
+| Família | Situação verificada |
+| --- | --- |
+| Comissões e Pedidos em aberto | As três rotas existentes passaram à VPS. No recorte de 27/11, as respostas pelo endereço de produção retornaram 13 registros de Comissão da Transmissão, 9 da Chevrolet e 2 pedidos em aberto da Transmissão. O serviço isolado também retornou pedidos da Chevrolet. O encaminhamento anterior não respondeu no prazo da comparação. |
+| Pedidos faturados, devoluções, produtos legados do Dashboard e agregados comerciais | O encaminhamento genérico para Windows ainda cobre essas rotas. Conferir documentos, itens, valores, paginação e filtros usando recortes com movimento antes da troca. |
+| Vendas perdidas | As duas filiais responderam por meio da API na VPS em um recorte vazio. É necessário um recorte com registros antes de mudar o caminho público. |
+| Financeiro | A configuração R19 disponível não mapeia as fontes do Financeiro. DRE e Resumo retornaram erro no serviço isolado. Reconciliar cada fonte e a filial antes de publicar. |
+| Estoque, Giro e Produtividade | Inventariar e testar as rotas de detalhes, filtros, histórico e contingência além das visões já servidas pela VPS. |
+| Visitas, configurações e serviços integrados | Auditar os fluxos que já usam serviços independentes, incluindo as operações de escrita. |
+
+A API de compatibilidade tira o tratamento em Python do executável para as rotas liberadas, mas ainda executa as procedures de origem pelo túnel. Para encerrar a migração, conferir as cargas frias e os intervalos históricos por filial e perfil, confirmar que a API Windows não recebe tráfego do portal, medir o custo das leituras na origem e comparar a memória do Windows com a medição anterior. A redução do pico de RAM ainda não foi medida.
