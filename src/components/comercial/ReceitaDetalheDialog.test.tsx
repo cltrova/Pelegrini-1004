@@ -38,8 +38,9 @@ describe('ReceitaDetalheDialog', () => {
       }));
       return { linhas, todos: 51, pedidos: 51, devolucoes: 0, total: 51, receita: 510, versao: 'v1', usuario: 'gestor' };
     });
-    render(<ReceitaDetalheDialog open onOpenChange={vi.fn()} totalEsperado={0} produtos={[]}
-      consultaPreparada="cod_empresa_bi=10041&painel=receita" />);
+    const props = { onOpenChange: vi.fn(), totalEsperado: 0, produtos: [],
+      consultaPreparada: 'cod_empresa_bi=10041&painel=receita' };
+    const tela = render(<ReceitaDetalheDialog {...props} open />);
 
     expect(await screen.findByText('Página 1 de 2')).toBeInTheDocument();
     expect(screen.queryByText('Item 51')).not.toBeInTheDocument();
@@ -61,6 +62,8 @@ describe('ReceitaDetalheDialog', () => {
         expect.any(AbortSignal));
       expect(criarUrl).toHaveBeenCalledOnce();
       expect(xlsxMock.aoaToSheet).not.toHaveBeenCalled();
+      tela.rerender(<ReceitaDetalheDialog {...props} open={false} />);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     } finally {
       baixar.mockRestore();
       vi.unstubAllGlobals();
