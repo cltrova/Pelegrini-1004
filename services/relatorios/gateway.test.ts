@@ -41,6 +41,9 @@ test('valida o gerente e a filial antes de encaminhar a consulta com seu própri
     const url = `http://127.0.0.1:${port}/api/comercial/preparado/produtos`;
     assert.equal((await fetch(`${url}?cod_empresa_bi=10041`)).status, 401);
     assert.equal((await fetch(`${url}?cod_empresa_bi=1004`, { headers: { authorization: jwt } })).status, 403);
+    const perdas = `http://127.0.0.1:${port}/api/comercial/preparado/vendas-perdidas`;
+    assert.equal((await fetch(`${perdas}?cod_empresa_bi=10041`)).status, 401);
+    assert.equal((await fetch(`${perdas}?cod_empresa_bi=1004`, { headers: { authorization: jwt } })).status, 403);
     assert.deepEqual(hits, []);
     const response = await fetch(`${url}?cod_empresa_bi=10041&limit=1`, { headers: { authorization: jwt } });
     assert.equal(response.status, 200);

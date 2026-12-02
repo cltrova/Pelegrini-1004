@@ -8,6 +8,7 @@ import { createStockModuleLookup } from './estoque-matriz.ts';
 
 const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
+  ['/api/comercial/preparado/vendas-perdidas', { module: 'modulo_comercial', upstream: '/interno/relatorios/vendas-perdidas' }],
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
@@ -45,7 +46,8 @@ export function createReportsGateway(token: string, port: number, env = process.
     const branch = company === '1004' || company === '10041' ? branchByCompany.get(company) : undefined;
     if (!branch || companies.length !== 1) return fail(422, 'INVALID_FILTER');
 
-    const quotes = route.upstream === '/interno/relatorios/cotacoes-abertas';
+    const quotes = route.upstream === '/interno/relatorios/cotacoes-abertas' ||
+      route.upstream === '/interno/relatorios/vendas-perdidas';
     const productivity = route.upstream === '/interno/relatorios/produtividade';
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');

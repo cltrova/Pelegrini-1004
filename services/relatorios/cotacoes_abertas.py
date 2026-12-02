@@ -18,6 +18,7 @@ from servidor import aceita_gzip, linhas_json
 from sincronizar_produtos import conectar
 
 ROTA = '/interno/relatorios/cotacoes-abertas'
+ROTA_PERDAS = '/interno/relatorios/vendas-perdidas'
 ESCOPOS = {'1004': (1, 11), '10041': (2, 252)}
 SQL = Path(__file__).with_suffix('.sql').read_text(encoding='utf-8')
 
@@ -51,7 +52,7 @@ def consultar(credencial, tunel, params):
     ], origem
 
 
-def servidor(token, credencial, tunel, porta, historico=None):
+def servidor(token, credencial, tunel, porta, historico=None, vendas_perdidas=None):
     acesso = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(1)
 
@@ -81,15 +82,20 @@ def servidor(token, credencial, tunel, porta, historico=None):
             self.cabecalhos(status, len(corpo), origem=origem, tempo=tempo, compactar=compactar)
             self.wfile.write(corpo)
 
-        def enviar_periodo(self, params):
-            from cotacoes_historico import gravar_periodo
+        def enviar_periodo(self, params, perdas=False):
+            if perdas:
+                from vendas_perdidas_historico import gravar_periodo
+                pasta, prefixo = vendas_perdidas, 'perdas'
+            else:
+                from cotacoes_historico import gravar_periodo
+                pasta, prefixo = historico, 'cotacoes'
             empresa, _, _, inicio, fim, vendedor, cliente = filtros_periodo(params)
             if not consultas.acquire(timeout=1):
                 return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             try:
                 comeco = perf_counter()
                 compactar = aceita_gzip(self.headers.get('Accept-Encoding', ''))
-                arquivo = historico / f'cotacoes-{empresa}.sqlite'
+                arquivo = pasta / f'{prefixo}-{empresa}.sqlite'
                 with SpooledTemporaryFile(max_size=1024 * 1024) as corpo:
                     try:
                         if compactar:
@@ -110,7 +116,7 @@ def servidor(token, credencial, tunel, porta, historico=None):
 
         def do_GET(self):
             url = urlsplit(self.path)
-            if url.path != ROTA:
+            if url.path not in (ROTA, ROTA_PERDAS):
                 return self.enviar(404, {'code': 'NOT_FOUND'})
             autorizacao = self.headers.get_all('Authorization', [])
             if len(autorizacao) != 1 or not compare_digest(autorizacao[0].encode('latin1'), acesso):
@@ -122,6 +128,12 @@ def servidor(token, credencial, tunel, porta, historico=None):
                 ):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {chave: valores[0] for chave, valores in pares.items()}
+                if url.path == ROTA_PERDAS:
+                    if 'historico' in params or 'offset' in params:
+                        raise ValueError('Filtro histórico inválido para Vendas Perdidas')
+                    if vendas_perdidas is None:
+                        return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+                    return self.enviar_periodo(params, perdas=True)
                 if 'historico' in params:
                     if params['historico'] != '1' or set(params) - {'historico', 'cod_empresa_bi', 'offset'}:
                         raise ValueError('Filtro histórico inválido')
@@ -166,8 +178,10 @@ if __name__ == '__main__':
     parser.add_argument('--token-file', type=Path, required=True)
     parser.add_argument('--sql', type=Path)
     parser.add_argument('--historico', type=Path)
+    parser.add_argument('--vendas-perdidas', type=Path)
     args = parser.parse_args()
     if args.historico is None and (args.sql is None or args.tunel is None):
         parser.error('Configure a réplica local ou a credencial e o túnel SQL.')
-    with servidor(args.token_file.read_text(encoding='ascii').strip(), args.sql, args.tunel, args.porta, args.historico) as api:
+    with servidor(args.token_file.read_text(encoding='ascii').strip(), args.sql, args.tunel, args.porta,
+                  args.historico, args.vendas_perdidas) as api:
         api.serve_forever()
