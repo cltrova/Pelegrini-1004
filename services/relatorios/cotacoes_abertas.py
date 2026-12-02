@@ -56,6 +56,8 @@ def servidor(token, credencial, tunel, porta, historico=None):
     consultas = BoundedSemaphore(1)
 
     class Consulta(BaseHTTPRequestHandler):
+        timeout = 8
+
         def log_message(self, *_args):
             pass
 
@@ -101,7 +103,7 @@ def servidor(token, credencial, tunel, porta, historico=None):
                                     tempo=(perf_counter() - comeco) * 1000)
                     corpo.seek(0)
                     copyfileobj(corpo, self.wfile, length=64 * 1024)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 pass
             finally:
                 consultas.release()
@@ -160,10 +162,12 @@ def servidor(token, credencial, tunel, porta, historico=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--porta', type=int, default=8336)
-    parser.add_argument('--tunel', type=int, required=True)
+    parser.add_argument('--tunel', type=int)
     parser.add_argument('--token-file', type=Path, required=True)
-    parser.add_argument('--sql', type=Path, required=True)
+    parser.add_argument('--sql', type=Path)
     parser.add_argument('--historico', type=Path)
     args = parser.parse_args()
+    if args.historico is None and (args.sql is None or args.tunel is None):
+        parser.error('Configure a réplica local ou a credencial e o túnel SQL.')
     with servidor(args.token_file.read_text(encoding='ascii').strip(), args.sql, args.tunel, args.porta, args.historico) as api:
         api.serve_forever()
