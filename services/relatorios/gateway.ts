@@ -12,6 +12,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
+  ['/api/operacional/preparado/estoque-retroativo', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque-retroativo' }],
 ] as const);
 const branchByCompany = new Map([['1004', 'transmissao'], ['10041', 'chevrolet']] as const);
 const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 'vary',
@@ -21,9 +22,11 @@ export function createReportsGateway(token: string, port: number, env = process.
   stockModuleLookup?: ReturnType<typeof createStockModuleLookup>) {
   const productivityPort = Number(env.RELATORIOS_PRODUTIVIDADE_PORT ?? 8334);
   const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
+  const retroactiveStockPort = Number(env.RELATORIOS_ESTOQUE_RETROATIVO_PORT ?? 8338);
   if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535 ||
       !Number.isSafeInteger(productivityPort) || productivityPort < 1024 || productivityPort > 65535 ||
-      !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535) {
+      !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535 ||
+      !Number.isSafeInteger(retroactiveStockPort) || retroactiveStockPort < 1024 || retroactiveStockPort > 65535) {
     throw new Error('Configuração inválida do gateway de relatórios');
   }
 
@@ -49,6 +52,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const quotes = route.upstream === '/interno/relatorios/cotacoes-abertas' ||
       route.upstream === '/interno/relatorios/vendas-perdidas';
     const productivity = route.upstream === '/interno/relatorios/produtividade';
+    const retroactiveStock = route.upstream === '/interno/relatorios/estoque-retroativo';
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');
 
@@ -61,7 +65,9 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
 
-    const internal = request({ hostname: '127.0.0.1', port: quotes ? 8336 : productivity ? productivityPort : route.module === 'modulo_operacional' ? stockPort : port, method: 'GET',
+    const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort
+      : route.module === 'modulo_operacional' ? stockPort : port;
+    const internal = request({ hostname: '127.0.0.1', port: destination, method: 'GET',
       path: `${route.upstream}${target.search}`, signal: client.signal,
       headers: {
         authorization: `Bearer ${token}`,

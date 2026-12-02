@@ -70,8 +70,8 @@ test('aplica o módulo Comercial do usuário e da empresa, e rejeita dados venci
 });
 
 test('estoque exige módulo Operacional e acesso à empresa, e recusa dados vencidos', async (t) => {
-    const db = await listen(t, createServer((req, res) => {
-      assert.match(req.url ?? '', /^\/interno\/relatorios\/estoque\?/);
+  const db = await listen(t, createServer((req, res) => {
+      assert.match(req.url ?? '', /^\/interno\/relatorios\/estoque(?:-retroativo)?\?/);
       res.setHeader('X-Data-As-Of', new Date().toISOString());
       res.end(JSON.stringify({ summary: {} }));
     }));
@@ -100,8 +100,13 @@ test('estoque exige módulo Operacional e acesso à empresa, e recusa dados venc
     const old = await listen(t, createReportsGateway(shared, oldDb, env, portalEstoque(true)));
     assert.equal((await read(old, '10041')).status, 503);
     const separado = await listen(t, createReportsGateway(shared, oldDb,
-      { ...env, RELATORIOS_ESTOQUE_PORT: String(db) }, portalEstoque(true)));
+      { ...env, RELATORIOS_ESTOQUE_PORT: String(db), RELATORIOS_ESTOQUE_RETROATIVO_PORT: String(db) }, portalEstoque(true)));
     assert.equal((await read(separado, '10041')).status, 200);
+    const retroativo = new URL(`http://127.0.0.1:${separado}/api/operacional/preparado/estoque-retroativo?cod_empresa_bi=10041&data_estoque=2020-10-15`);
+    assert.equal((await fetch(retroativo)).status, 401);
+    assert.equal((await fetch(retroativo, { headers: { authorization: jwt } })).status, 200);
+    retroativo.searchParams.set('cod_empresa_bi', '1004');
+    assert.equal((await fetch(retroativo, { headers: { authorization: jwt } })).status, 403);
     const withoutCompany: typeof fetch = async (input, init) => new URL(String(input)).pathname === '/rest/v1/empresas'
       ? Response.json([]) : portalEstoque(true)(input, init);
     const noCompany = await listen(t, createReportsGateway(shared, db, env, withoutCompany));

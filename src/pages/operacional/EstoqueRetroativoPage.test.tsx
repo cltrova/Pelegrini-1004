@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const testState = vi.hoisted(() => ({
   codEmpresaBi: '1004',
@@ -9,7 +9,8 @@ const testState = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: 1004, api_url: 'https://api.example.com' } }),
+  useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: 1004, api_url: 'https://api.example.com',
+    vps_cliente_identificador: 'pelegrini' } }),
 }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
@@ -46,6 +47,29 @@ describe('EstoqueRetroativoPage', () => {
         preco_venda_unitario: 180,
       },
     ]), { status: 200 })));
+  });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('consulta a réplica autenticada e rejeita uma resposta de outra filial', async () => {
+    vi.stubEnv('VITE_ESTOQUE_RETROATIVO_PREPARADO', '1004');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const headers = { 'X-Data-As-Of': new Date().toISOString() };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 1004, empresa_codigo: 2, descricao: 'FORA DO ESCOPO' }]), { headers }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 1004, empresa_codigo: 1, cod_produto: 5, descricao: 'DA RÉPLICA' }]), { headers }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<EstoqueRetroativoPage />);
+    fireEvent.change(screen.getByLabelText('Data do estoque'), { target: { value: '2026-08-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('atualizado para esta filial');
+    expect(screen.queryByText('FORA DO ESCOPO')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findAllByText('DA RÉPLICA')).not.toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledWith('/api/operacional/preparado/estoque-retroativo?data_estoque=2026-08-31&cod_empresa_bi=1004',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token' }) }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    log.mockRestore();
   });
 
   it('mostra resumo e resultados compactos depois da consulta', async () => {
@@ -171,7 +195,7 @@ describe('EstoqueRetroativoPage', () => {
     expect(alert).toHaveTextContent('Erro 500');
     expect(screen.queryByText('Nenhum item encontrado para a data consultada.')).not.toBeInTheDocument();
 
-    fireEvent.click(within(alert).getByRole('button', { name: 'Tentar novamente' }));
+    fireEvent.click(within(viewport).getByRole('button', { name: 'Tentar novamente' }));
     expect(await screen.findByText('Nenhum item encontrado para a data consultada.')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(consoleError).toHaveBeenCalledOnce();

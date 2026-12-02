@@ -12,6 +12,7 @@ from time import perf_counter, sleep
 from pymssql import OperationalError
 
 from carregar_estoque import iniciar_leitura
+from estoque_retroativo_custos import atualizar_operacoes_custo, preparar_custos
 from estoque_retroativo_rsys import MAX_CHAVES, cadastro, dimensoes, limites_movimentos, movimentos
 from estoque_retroativo_saldos import preparar_saldos
 from estoque_rsys import ESCOPOS
@@ -153,6 +154,8 @@ def gravar_dimensoes(destino, referencias):
     destino.executemany('INSERT OR REPLACE INTO dimensoes VALUES(?,?)',
                         ((tabela, json.dumps(linhas, ensure_ascii=False, default=str))
                          for tabela, linhas in referencias.items()))
+    if 'operacoes' in referencias:
+        atualizar_operacoes_custo(destino, referencias['operacoes'])
 
 
 def carregar_catalogo(destino, empresa, abrir_origem, *, pausa=8, max_lotes=None):
@@ -208,3 +211,4 @@ if __name__ == '__main__':
             if args.max_lotes is None:
                 carregar_catalogo(destino, empresa, abrir_origem, pausa=args.pausa)
                 preparar_saldos(destino)
+                preparar_custos(destino)

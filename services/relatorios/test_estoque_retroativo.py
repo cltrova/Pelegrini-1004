@@ -1,11 +1,16 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
 
 from carregar_estoque_retroativo import ESQUEMA, ESQUEMA_CATALOGO, gravar_catalogo, gravar_dimensoes, gravar_lote
 from estoque_retroativo import EstoqueAtual, MovimentoCusto, MovimentoSaldo, Regras, calcular, preco_venda
+from estoque_retroativo_consulta import consultar
+from estoque_retroativo_custos import preparar_custos
 from estoque_retroativo_saldos import preparar_saldos, saldo_posterior
+from historico import RelatorioVencido
 from sincronizar_estoque_retroativo import Catalogo, aplicar
 
 
@@ -170,3 +175,44 @@ class EstoqueRetroativoTest(unittest.TestCase):
         self.assertEqual(saldo_posterior(db, 2, DATA), {107: D('-2.004')})
         self.assertEqual(saldo_posterior(db, 2, AMANHA), {107: D(0)})
         self.assertEqual(saldo_posterior(db, 3, DATA), {107: D('3.006')})
+
+    def test_consulta_so_usa_snapshot_conjunto_e_apura_custos_distintos(self):
+        pasta = self.enterContext(TemporaryDirectory())
+        diretorio = Path(pasta)
+        db = sqlite3.connect(diretorio / 'movimentos-1004.sqlite')
+        self.addCleanup(db.close)
+        db.executescript(ESQUEMA + ESQUEMA_CATALOGO)
+        origem = DATA.replace(tzinfo=timezone.utc)
+        with db:
+            db.execute('INSERT INTO captura VALUES (1,?,?,?,?,?,?)', ('1004', 'estoque', 7, origem.isoformat(), 0, 20))
+            db.execute('INSERT INTO captura_catalogo VALUES (1,?,?,?,?,?,1)', ('1004', 'catalogo', 6, origem.isoformat(), 107))
+            db.execute('CREATE TABLE conciliacao(id INTEGER PRIMARY KEY,watermark INTEGER)')
+            db.execute('INSERT INTO conciliacao VALUES(1,7)')
+            gravar_catalogo(db, [(107, 'Produto', '', '', 'AB', 'UN', 0, 0, 0)], [(107, 1, D(10), D(0), D(0))],
+                            [(107, 1, 10, '', D(12), D('0.5'))])
+            gravar_dimensoes(db, {'empresas': [(1, 'PELEGRINI', ' Casa ', 1, 1)], 'marcas': [('AB ', 'Marca', 0)],
+                                 'moedas': [], 'operacoes': [(3, 1), (4, 0)], 'parametros': [(1, 0, 3)],
+                                 'empresas_custo_medio': []})
+        gravar_lote(db, 0, 20, [
+            (1, 1, 1, 200, 107, DATA, 1, 0, D(2), 0, 0, 3, D(6), D(3), D(4), D(5), D('0.5'), D(0), D(0), D(1)),
+            (1, 2, 1, 200, 107, DATA, 1, 1, D(3), 0, 0, 4, D(7), D(10), D(10), D(10), D(1), D(8), D(5), D(1)),
+            (1, 3, 1, 107, 200, AMANHA, 2, 1, D(2), 0, 0, 4, *([None] * 8)),
+        ])
+        preparar_saldos(db)
+        preparar_custos(db)
+        with self.assertRaises(RelatorioVencido):
+            consultar(diretorio, '1004', DATA.date(), 1, instante=origem)
+        with db:
+            db.execute('UPDATE captura_catalogo SET watermark=7')
+        item, = consultar(diretorio, '1004', DATA.date(), 1, instante=origem)['dados']
+        self.assertEqual((item['saldo_estoque'],item['valor_unitario'],item['valor_custo_medio_total'],
+                          item['valor_ultimo_custo_total'],item['valor_ultimo_custo_real_total'],item['preco_venda_unitario']),
+                         (D(12),D(7),D(36),D(24),D(30),D(24)))
+        with db:
+            gravar_dimensoes(db, {'operacoes': [(3, 0), (4, 1)]})
+        item, = consultar(diretorio, '1004', DATA.date(), 1, instante=origem)['dados']
+        self.assertEqual((item['valor_unitario'], item['valor_custo_medio_total']), (D(7), D(120)))
+        with self.assertRaises(RelatorioVencido):
+            consultar(diretorio, '1004', DATA.date(), 1, instante=origem + timedelta(seconds=60))
+        with self.assertRaises(ValueError):
+            consultar(diretorio, '1004', DATA.date(), 2, instante=origem)

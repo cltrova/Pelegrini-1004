@@ -130,11 +130,7 @@ def calcular(atual, movimentos, custos, data, regras=Regras(), *, custos_medio=N
     """Recebe movimentos já vinculados à filial e ao produto pelas chaves da origem."""
     saldo_milesimos = _saldo(atual, movimentos, data, regras)
     if not saldo_milesimos:
-        return {
-            'saldo_estoque': None, 'valor_unitario': None, 'valor_custo_for_total': None,
-            'valor_custo_medio_total': None, 'valor_ultimo_custo_total': None, 'valor_ultimo_custo_real_total': None,
-        }
-    saldo = _arredondar(saldo_milesimos, CENTESIMO)
+        return valores_retroativos(saldo_milesimos)
     chave = lambda item: (item.data, item.lancamento)
     fornecedor = max((mov for mov in custos if mov.data <= data and (mov.tipo == 1 or custo_for_qualquer_tipo)),
                      key=chave, default=None)
@@ -144,10 +140,23 @@ def calcular(atual, movimentos, custos, data, regras=Regras(), *, custos_medio=N
                      (mov.atendida == 0 and mov.unitario == 0 and mov.valor_total is not None and mov.valor_total > 0)
                  )),
                 key=chave, default=None)
-    for_unitario = _arredondar(fornecedor.custo_fornecedor if fornecedor else None, DECIMO_MILESIMO)
-    med_unitario = _arredondar(medio.custo_medio if medio else None, DECIMO_MILESIMO)
-    ult_unitario = _arredondar(_multiplicar(medio.ultimo_custo, medio.fator) if medio else None, DECIMO_MILESIMO)
-    real_unitario = _arredondar(_multiplicar(medio.ultimo_custo_real, medio.fator) if medio else None, DECIMO_MILESIMO)
+    return valores_retroativos(saldo_milesimos, fornecedor.custo_fornecedor if fornecedor else None,
+                               medio.custo_medio if medio else None,
+                               _multiplicar(medio.ultimo_custo, medio.fator) if medio else None,
+                               _multiplicar(medio.ultimo_custo_real, medio.fator) if medio else None)
+
+
+def valores_retroativos(saldo_milesimos, fornecedor=None, medio=None, ultimo=None, ultimo_real=None):
+    if not saldo_milesimos:
+        return {
+            'saldo_estoque': None, 'valor_unitario': None, 'valor_custo_for_total': None,
+            'valor_custo_medio_total': None, 'valor_ultimo_custo_total': None, 'valor_ultimo_custo_real_total': None,
+        }
+    saldo = _arredondar(saldo_milesimos, CENTESIMO)
+    for_unitario = _arredondar(fornecedor, DECIMO_MILESIMO)
+    med_unitario = _arredondar(medio, DECIMO_MILESIMO)
+    ult_unitario = _arredondar(ultimo, DECIMO_MILESIMO)
+    real_unitario = _arredondar(ultimo_real, DECIMO_MILESIMO)
     for_total = _arredondar(saldo * for_unitario, DECIMO_MILESIMO)
     return {
         'saldo_estoque': saldo,

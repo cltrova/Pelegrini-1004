@@ -383,6 +383,12 @@ A preparação local do saldo padrão trabalha com milésimos inteiros, conforme
 
 O programa instalado na VPS foi exercitado com 5,4 milhões de movimentos sintéticos e 61.000 produtos por filial. Nos seis recortes por data e filial, a variação em milésimos coincidiu com a soma direta da tabela bruta. O cálculo da variação levou de 88 a 195 ms. A preparação da base sintética levou 32,40 s. O ensaio não inclui busca de custos, montagem da resposta, rede ou navegador. O teste automatizado também confirmou a remoção de um movimento e a transferência de outro de filial e mês sem reconstruir a base inteira.
 
+A consulta completa localiza o custo de fornecedor na última entrada e mantém em tabela própria as entradas aptas ao custo médio. Inclusões, exclusões e mudanças de operação atualizam essa tabela junto com o marcador. A saída final da réplica coincidiu com a consulta independente ao RSYS em 8 combinações de produto e filial na Transmissão e 30 na Chevrolet. Foram comparados o saldo, os quatro custos totais, o custo unitário e o preço de venda. O ensaio operou sobre uma réplica parcial isolada, construída com os movimentos reais dos produtos amostrados.
+
+Na carga de teste com 5,4 milhões de movimentos e 61.000 produtos por filial, a resposta HTTP interna compactada levou de 1,37 a 2,00 s por filial. A leitura das duas filiais da Chevrolet retornou 122.000 linhas em 3,32 s, ou 3,97 s incluindo a leitura e interpretação do JSON pelo cliente Python. A montagem única dos índices e acumulados levou 49,12 s. A carga de teste não inclui autenticação pública, rede externa ou navegador.
+
+O serviço privado `pelegrini-estoque-retroativo.service` e a rota protegida `/api/operacional/preparado/estoque-retroativo` estão instalados. A rota pública responde HTTP 401 sem sessão. O serviço recusa uma filial de outra casa e responde HTTP 503 quando a réplica ainda não foi conciliada. A versão pública `2.12.1` (`af6ad82`) está preservada. A interface candidata usa a rota quando `VITE_ESTOQUE_RETROATIVO_PREPARADO` está ativo para a empresa. A ativação na tela e a medição autenticada aguardam a base completa.
+
 #### Vendas Perdidas
 
 A versão 2.11.8 devolvia o status `venda_perdida` da origem e a tela o rejeitava. A versão 2.11.10 passou a aceitar e exibir esse status em Vendas Perdidas. Na busca autenticada pela Transmissão de 26 a 28/11, a tela passou à consulta das justificativas. A API de dados do projeto de produção devolveu HTTP 404 com código `PGRST205` para a tabela `comercial_motivos_perda`.

@@ -16,11 +16,13 @@ from produtos_painel import ABAS
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
+ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
 ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
 FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento'}
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
+FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 
 
 class CacheEstoque:
@@ -108,11 +110,13 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
+             retroativo=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
+    consultas_retroativo = BoundedSemaphore(1)
     cache_estoque = cache_estoque or CacheEstoque()
     cache_central = CacheEstoque(simultaneas=1) if central is not None else None
     rotas = {ROTA: bases}
@@ -122,6 +126,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
         rotas[ROTA_ESTOQUE] = estoque
+    if retroativo is not None:
+        from estoque_rsys import ESCOPOS
+        rotas[ROTA_ESTOQUE_RETROATIVO] = dict.fromkeys(ESCOPOS, retroativo)
 
     class Consulta(BaseHTTPRequestHandler):
         timeout = 5
@@ -168,6 +175,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 filtros = (FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
+                           FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else
                            PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 aceita_central = url.path == ROTA_ESTOQUE and central is not None
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=256 if aceita_central else len(filtros))
@@ -218,7 +226,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             if base is None:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
-            if not consultas.acquire(blocking=False):
+            limite_consulta = consultas_retroativo if url.path == ROTA_ESTOQUE_RETROATIVO else consultas
+            if not limite_consulta.acquire(blocking=False):
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
             try:
@@ -231,6 +240,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     dados = consultar_produtividade(base, int(filial), params.get('data_ini'), params.get('data_fim'),
                         params.get('visao','resumo'), offset, limit, versao)
                     resultado = {'dados': dados, 'origem': datetime.fromisoformat(dados['origem_dados']), 'versao': dados['versao']}
+                elif url.path == ROTA_ESTOQUE_RETROATIVO:
+                    from estoque_retroativo_consulta import consultar as consultar_retroativo
+                    filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
+                    resultado = consultar_retroativo(base, empresa, data(params.get('data_estoque')), filial)
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)
@@ -256,10 +269,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             except RelatorioVencido:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
-                self.enviar(200, resultado['dados'] if url.path in (ROTA_ESTOQUE,ROTA_PRODUTIVIDADE) else resultado,
+                self.enviar(200, resultado['dados'] if url.path in (ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
-                consultas.release()
+                limite_consulta.release()
 
     return ThreadingHTTPServer(('127.0.0.1', porta), Consulta)
 
@@ -284,8 +297,14 @@ def main():
     parser.add_argument('--estoque-porta-tunel', type=int)
     parser.add_argument('--estoque-central-diretorio', type=Path)
     parser.add_argument('--somente-estoque', action='store_true')
+    parser.add_argument('--somente-estoque-retroativo', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.somente_estoque_retroativo:
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      retroativo=options.diretorio) as api:
+            api.serve_forever()
+        return
     if options.somente_produtividade:
         with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       produtividade=options.diretorio) as api:
