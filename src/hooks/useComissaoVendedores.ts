@@ -4,6 +4,8 @@ import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 import { isContextoChevrolet10041, vendedorForcaP1004 } from '@/utils/vendedores1004';
+import { supabase } from '@/integrations/supabase/client';
+import { origemVigente, useOrigemVigente } from './useOrigemVigente';
 
 export interface ComissaoFiltros {
   data_ini: string;
@@ -190,10 +192,45 @@ export function aplicarPedidosAbertosNasComissoes(
   options?: { operacaoInicial?: number; operacaoFinal?: number },
 ): ComissaoLinha[] {
   const totais = calcularPedidosAbertosPorVendedor(pedidos, options);
+  return aplicarTotaisDePedidos(linhas, totais);
+}
+
+function aplicarTotaisDePedidos(linhas: ComissaoLinha[], totais?: Map<string, number>): ComissaoLinha[] {
   return linhas.map((linha) => ({
     ...linha,
-    pedidosAberto: totais.get(normalizeVendedor(linha.vendedor)) ?? 0,
+    pedidosAberto: totais ? (totais.get(normalizeVendedor(linha.vendedor)) ?? 0) : null,
   }));
+}
+
+async function fetchTotaisPedidosPreparados(codigo: string, usuario: string, filtros: ComissaoFiltros, signal: AbortSignal) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar pedidos em aberto.');
+  const params = new URLSearchParams({ cod_empresa_bi: codigo, inicio: filtros.data_ini, fim: filtros.data_fim });
+  if (filtros.operacao_fiscal_inicial) {
+    params.set('operacao_de', String(Math.min(63, Math.max(0, Math.ceil(num(filtros.operacao_fiscal_inicial))))));
+  }
+  if (filtros.operacao_fiscal_final) {
+    params.set('operacao_ate', String(Math.min(62, Math.max(-1, Math.floor(num(filtros.operacao_fiscal_final))))));
+  }
+  const res = await fetch(`/api/comercial/preparado/pedidos-abertos?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (!res.ok) throw new Error(`Falha ao consultar pedidos em aberto (HTTP ${res.status}).`);
+  const origem = res.headers.get('X-Data-As-Of');
+  const payload: unknown = await res.json();
+  const valores = payload && typeof payload === 'object' && 'por_vendedor' in payload ? payload.por_vendedor : null;
+  if (!origem || !origemVigente(origem) || !valores || typeof valores !== 'object' || Array.isArray(valores)) {
+    throw new Error('Os pedidos em aberto ainda não estão atualizados.');
+  }
+  const totais = new Map<string, number>();
+  for (const [vendedor, valor] of Object.entries(valores)) {
+    if (!/^-?\d+$/.test(vendedor) || typeof valor !== 'string' ||
+        !/^-?\d+\.\d{2}$/.test(valor) || !Number.isFinite(Number(valor))) {
+      throw new Error('Formato de pedidos em aberto inválido.');
+    }
+    totais.set(vendedor, Number(valor));
+  }
+  return { totais, origem };
 }
 
 function extractRows(json: unknown): Record<string, unknown>[] {
@@ -272,15 +309,28 @@ export function buildComissaoSearchParams(filtros: ComissaoFiltros, codBiParam?:
 }
 
 export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled = true) {
-  const { empresa, codEmpresaAtiva } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
 
   const path = resolveComissaoVendedoresPath(codEmpresaAtiva, filialAtiva, empresa);
   const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva);
   const deveExcluirForcaP1004 = deveExcluirForcaPComissao1004(codEmpresaAtiva, filialAtiva);
+  const flag = import.meta.env.VITE_PEDIDOS_ABERTOS_PREPARADOS;
+  const preparada = empresa?.vps_cliente_identificador === 'pelegrini' && !!codBiParam &&
+    ['1004', '10041'].includes(codBiParam) && (flag === 'true' || flag === codBiParam);
+  const totaisPreparados = useQuery({
+    queryKey: ['pedidos-abertos-preparados', codBiParam, usuarioId, filtros?.data_ini, filtros?.data_fim,
+      filtros?.operacao_fiscal_inicial, filtros?.operacao_fiscal_final],
+    queryFn: ({ signal }) => fetchTotaisPedidosPreparados(codBiParam!, usuarioId!, filtros!, signal),
+    enabled: preparada && !!usuarioId && !!filtros && enabled,
+    staleTime: 20_000,
+    refetchInterval: 32_000,
+    retry: 1,
+  });
+  const origemVigenteDosPedidos = useOrigemVigente(totaisPreparados.data?.origem);
 
-  return useQuery({
-    queryKey: ['comissao-vendedores', codEmpresaAtiva, filialAtiva, filtros],
+  const consulta = useQuery({
+    queryKey: ['comissao-vendedores', codEmpresaAtiva, filialAtiva, usuarioId, filtros, preparada],
     enabled: !!empresa && !!filtros && enabled,
     staleTime: 5 * 60 * 1000,
     queryFn: async (): Promise<ComissaoLinha[]> => {
@@ -302,7 +352,7 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
         const headers = { Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` };
         const [res, pedidos] = await Promise.all([
           fetch(url, { headers, signal: controller.signal }),
-          fetchPedidosAbertos(empresa, pedidosParams, headers, controller.signal).catch(() => null),
+          preparada ? null : fetchPedidosAbertos(empresa, pedidosParams, headers, controller.signal).catch(() => null),
         ]);
         if (!res.ok) throw new Error(`Comissões: HTTP ${res.status}`);
         const json: unknown = await res.json();
@@ -316,6 +366,7 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
           .map(mapComissaoLinha)
           .filter((linha) => !deveExcluirForcaP1004 || !comissaoLinhaPertenceForcaP1004(linha));
 
+        if (preparada) return linhas;
         if (!pedidos) {
           console.warn('[Comissao] Endpoint de pedidos em aberto indisponível; AFaturar não será usado como substituto.');
           return linhas;
@@ -329,4 +380,17 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
       }
     },
   });
+  if (!preparada) return consulta;
+  const totais = origemVigenteDosPedidos ? totaisPreparados.data?.totais : undefined;
+  return {
+    ...consulta,
+    data: consulta.data && aplicarTotaisDePedidos(consulta.data, totais),
+    isLoading: consulta.isLoading || totaisPreparados.isLoading,
+    isFetching: consulta.isFetching || totaisPreparados.isFetching,
+    error: consulta.error ?? totaisPreparados.error,
+    refetch: async (options?: Parameters<typeof consulta.refetch>[0]) => {
+      const [resultado] = await Promise.all([consulta.refetch(options), totaisPreparados.refetch(options)]);
+      return resultado;
+    },
+  };
 }

@@ -24,6 +24,7 @@ import { Info, Settings2 } from 'lucide-react';
 import { DespesasVariaveisDialog } from './DespesasVariaveisDialog';
 import { DespesasFixasDialog } from './DespesasFixasDialog';
 import { getEffectiveFixedAccountCodes, getEffectiveVariableAccountCodes, isGrupoFixoDre, isGrupoVariavelDre } from '@/utils/dreExpenseAccounts';
+import { getLeafRecords } from '@/hooks/useDreData';
 
 interface DreDashboardProps {
   data: DreRecord[];
@@ -177,15 +178,7 @@ export function DreDashboardLegacy({
   const [showDespFixasDialog, setShowDespFixasDialog] = useState(false);
 
   // Records at max detail level (used by dialog and calculations)
-  const maxLevelRecords = useMemo(() => {
-    const nivelMaxPorGrupo: Record<string, number> = {};
-    data.forEach(r => {
-      if (!nivelMaxPorGrupo[r.grupo] || r.nivel > nivelMaxPorGrupo[r.grupo]) {
-        nivelMaxPorGrupo[r.grupo] = r.nivel;
-      }
-    });
-    return data.filter(r => r.nivel === nivelMaxPorGrupo[r.grupo]);
-  }, [data]);
+  const maxLevelRecords = useMemo(() => getLeafRecords(data), [data]);
 
   const effectiveContasDespVar = useMemo(() => {
     return getEffectiveVariableAccountCodes({
@@ -255,8 +248,8 @@ export function DreDashboardLegacy({
       } else if (g === 'Receitas') receitas += r.valor;
       else if (g === 'Devoluções') devolucoes += r.valor;
       else if (g === 'Impostos') impostos += r.valor;
-      else if (g === 'Custos de Vendas de Mercadorias') custos += r.valor;
-      else if (pertenceGrupoFixoGerenciado || pertenceGrupoVariavelGerenciado) return;
+      else if (g === 'Custos de Vendas de Mercadorias' || (r.lancamento_direto && g === 'Custos de Vendas de Serviços')) custos += r.valor;
+      else if (!r.lancamento_direto && (pertenceGrupoFixoGerenciado || pertenceGrupoVariavelGerenciado)) return;
       else if (g === 'Receitas Financeiros' || g === 'Despesas Financeiros') financeiro += r.valor;
       else if (g === 'Provisão Para IRPJ e CSLL') provisaoIRPJ += r.valor;
       else outras += r.valor;
