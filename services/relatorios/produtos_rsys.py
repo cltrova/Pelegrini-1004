@@ -104,6 +104,7 @@ def iniciar_snapshot(cursor, empresa, *, exigir_ct=True):
         JOIN RSYS2003_CT.sys.schemas S ON O.schema_id=S.schema_id
         WHERE O.name='sp_api_produto' AND S.name='dbo'
     '''
+    observado_em = datetime.now(timezone.utc)
     cursor.execute(f'''
         SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
         SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
@@ -113,7 +114,7 @@ def iniciar_snapshot(cursor, empresa, *, exigir_ct=True):
         FROM sys.database_recovery_status WHERE database_id = DB_ID();
         {definicao_sql};
     ''')
-    nome, origem, versao, database_guid, fork, collation = cursor.fetchone()
+    nome, _, versao, database_guid, fork, collation = cursor.fetchone()
     if nome != DATABASES[empresa] or not database_guid or not fork or collation != 'Latin1_General_CI_AS':
         raise RecargaNecessaria('A origem do RSYS não corresponde à empresa')
     if versao is None and exigir_ct:
@@ -124,7 +125,7 @@ def iniciar_snapshot(cursor, empresa, *, exigir_ct=True):
     if empresa == '10041':
         base_identity += ':cfop-texto'
     fingerprint = sha256(base_identity.encode()).hexdigest()
-    return Snapshot(origem.replace(tzinfo=timezone.utc), versao, fingerprint), projection
+    return Snapshot(observado_em, versao, fingerprint), projection
 
 
 def validar_versao(cursor, anterior, atual):

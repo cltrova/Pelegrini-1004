@@ -1,5 +1,5 @@
 """Captura contábil privada, por filial física e chave primária do RSYS."""
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from estoque_rsys import ESCOPOS
@@ -7,6 +7,30 @@ from estoque_rsys import ESCOPOS
 
 CHAVE_LANCAMENTO = ('NumLote', 'NumLancamento', 'NumSequencia', 'TipoLancamento', 'CodConta', 'CodContrapartida')
 LIMITES_LANCAMENTO = (999, 999_999_999, 999_999, None, 999_999, 999_999)
+TABELAS_CONTABEIS = ('ExercicioContabil', 'PlanoContas', 'LancamentosContabeis')
+MAX_ALTERACOES = 10_000
+
+
+def iniciar_snapshot(cursor, empresa, *, watermark=None, amostra=False):
+    observado_em = datetime.now(timezone.utc)
+    cursor.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 1800;
+        SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
+        SELECT DB_NAME(),SYSUTCDATETIME(),CHANGE_TRACKING_CURRENT_VERSION(),
+            CONVERT(varchar(36),database_guid),CONVERT(varchar(36),recovery_fork_guid)
+        FROM sys.database_recovery_status WHERE database_id=DB_ID()''')
+    banco, _, atual, guid, fork = cursor.fetchone()
+    if banco != ESCOPOS[empresa].banco or not guid or not fork:
+        raise ValueError('Banco de origem da captura contábil mudou')
+    identidade = f'{guid}:{fork}'
+    if amostra:
+        return identidade, None, observado_em
+    colunas = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{tabela}'))" for tabela in TABELAS_CONTABEIS)
+    cursor.execute('SELECT ' + colunas)
+    minima = cursor.fetchone()
+    ancora = atual if watermark is None else watermark
+    if atual is None or any(v is None or not 0 <= v <= ancora <= atual for v in minima):
+        raise ValueError('Change Tracking contábil ausente ou versão de captura vencida')
+    return identidade, atual, observado_em
 
 
 def _filial(empresa, filial):
@@ -47,6 +71,23 @@ def contas(cursor, empresa, filial, periodo):
             for codigo, numero, nivel, descricao in cursor.fetchall()]
 
 
+def _chave_origem(valores):
+    chave = tuple(str(valor) if tipo is None else int(valor)
+                  for valor, tipo in zip(valores, LIMITES_LANCAMENTO, strict=True))
+    _chave(chave)
+    return chave
+
+
+def _valores_origem(data, gravacao, valor):
+    if data is not None and not isinstance(data, datetime):
+        raise ValueError('Data contábil inválida')
+    centavos = Decimal(valor) * 100 if valor is not None else None
+    if centavos is not None and centavos != centavos.to_integral_value():
+        raise ValueError('Valor contábil tem fração de centavo')
+    return (data.isoformat() if data else None, int(gravacao) if gravacao is not None else None,
+            int(centavos) if centavos is not None else None)
+
+
 def lancamentos(cursor, empresa, filial, periodo, *, depois=None, tamanho=500):
     _filial(empresa, filial)
     _periodo(periodo)
@@ -68,18 +109,51 @@ def lancamentos(cursor, empresa, filial, periodo, *, depois=None, tamanho=500):
         WHERE Empresa=%s AND Periodo=CONVERT(varchar(20),%s){filtro}
         ORDER BY {chave_sql} OPTION (MAXDOP 1, RECOMPILE)''', tuple(params))
     linhas = []
-    for loja, exercicio, lote, numero, sequencia, tipo, conta, contraparte, data, gravacao, valor in cursor.fetchall():
+    for loja, exercicio, *campos in cursor.fetchall():
         if int(loja) != filial or exercicio != periodo:
             raise ValueError('Lançamento fora do escopo de captura')
-        chave = (int(lote), int(numero), int(sequencia), tipo, int(conta), int(contraparte))
-        _chave(chave)
+        chave = _chave_origem(campos[:6])
         if (linhas and chave == linhas[-1][:6]) or chave == depois:
             raise ValueError('A leitura repetiu a chave primária contábil')
-        if data is not None and not isinstance(data, datetime):
-            raise ValueError('Data contábil inválida')
-        centavos = Decimal(valor) * 100 if valor is not None else None
-        if centavos is not None and centavos != centavos.to_integral_value():
-            raise ValueError('Valor contábil tem fração de centavo')
-        linhas.append((*chave, data.isoformat() if data else None, int(gravacao) if gravacao is not None else None,
-                      int(centavos) if centavos is not None else None))
+        linhas.append((*chave, *_valores_origem(*campos[6:])))
     return linhas
+
+
+def alteracoes(cursor, empresa, filial, periodo, anterior, atual):
+    _filial(empresa, filial)
+    _periodo(periodo)
+    if type(anterior) is not int or type(atual) is not int or not 0 <= anterior <= atual:
+        raise ValueError('Versões contábeis inválidas')
+    colunas = ('Empresa', 'Periodo', *CHAVE_LANCAMENTO)
+    selecao = ','.join(f'T.{c}' for c in colunas)
+    chave_sql = ' AND '.join(f'L.{c}=T.{c}' for c in colunas)
+    cursor.execute(f'''DECLARE @anterior bigint=%s,@atual bigint=%s,@filial numeric(2,0)=%s,@periodo varchar(20)=%s;
+        SELECT TOP ({MAX_ALTERACOES + 1}) {selecao},L.Empresa,L.DataMovimento,L.TipoGravacao,L.ValorMovimento
+        FROM CHANGETABLE(CHANGES dbo.LancamentosContabeis,@anterior) T
+        LEFT JOIN dbo.LancamentosContabeis L ON {chave_sql}
+        WHERE T.Empresa=@filial AND T.Periodo=@periodo AND T.SYS_CHANGE_VERSION<=@atual OPTION (MAXDOP 1)''',
+                   (anterior, atual, filial, periodo))
+    linhas = cursor.fetchall()
+    if len(linhas) > MAX_ALTERACOES:
+        raise ValueError('Volume de mudanças contábeis exige nova captura')
+    exclusoes, atualizacoes = [], []
+    for loja, exercicio, *campos in linhas:
+        if int(loja) != filial or exercicio != periodo or (campos[6] is not None and int(campos[6]) != filial):
+            raise ValueError('Alteração contábil fora do escopo')
+        chave = _chave_origem(campos[:6])
+        if campos[6] is None:
+            exclusoes.append(chave)
+        else:
+            atualizacoes.append((*chave, *_valores_origem(*campos[7:])))
+    cursor.execute('''DECLARE @anterior bigint=%s,@atual bigint=%s,@filial numeric(2,0)=%s,@periodo varchar(20)=%s;
+        SELECT CASE WHEN EXISTS (SELECT 1 FROM CHANGETABLE(CHANGES dbo.ExercicioContabil,@anterior) T
+            WHERE T.Empresa=@filial AND T.Periodo=@periodo AND T.SYS_CHANGE_VERSION<=@atual)
+            OR EXISTS (SELECT 1 FROM CHANGETABLE(CHANGES dbo.PlanoContas,@anterior) T
+                JOIN dbo.ExercicioContabil X ON X.EmpresaPlano=T.Empresa AND X.Periodo=T.Periodo
+                WHERE X.Empresa=@filial AND X.Periodo=@periodo AND T.SYS_CHANGE_VERSION<=@atual)
+        THEN 1 ELSE 0 END OPTION (MAXDOP 1)''', (anterior, atual, filial, periodo))
+    recarregar, = cursor.fetchone()
+    plano = contas(cursor, empresa, filial, periodo) if recarregar else None
+    if plano == []:
+        raise ValueError('Plano contábil deixou de existir')
+    return exclusoes, atualizacoes, plano

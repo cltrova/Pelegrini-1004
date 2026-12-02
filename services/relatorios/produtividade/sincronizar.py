@@ -151,6 +151,7 @@ def sincronizar(arquivo, filial):
         db.executescript(DDL)
         db.execute('BEGIN IMMEDIATE')
         eventos.preparar_elos(c)
+        observado_em = datetime.now(timezone.utc)
         c.execute("""SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
             SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
             SELECT DB_NAME(),SYSUTCDATETIME(),CHANGE_TRACKING_CURRENT_VERSION(),CONVERT(varchar(36),database_guid),
@@ -190,7 +191,7 @@ def sincronizar(arquivo, filial):
             db.execute('DELETE FROM edicao')
             db.execute('INSERT INTO edicao VALUES(?)',(instante.isoformat(),))
         db.execute('DELETE FROM estado')
-        db.execute('INSERT INTO estado VALUES(?,?,?,?)',(versao,identidade,instante.replace(tzinfo=timezone.utc).isoformat(),filial))
+        db.execute('INSERT INTO estado VALUES(?,?,?,?)',(versao,identidade,observado_em.isoformat(),filial))
         db.commit()
         return versao, None if pedidos is None else len(pedidos)
 

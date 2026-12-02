@@ -1,0 +1,47 @@
+from contextlib import closing
+from datetime import datetime, timezone
+import sqlite3
+import unittest
+from unittest.mock import Mock
+
+from carregar_financeiro import ESQUEMA, estado_atual, garantir_saldos, gravar_lote, resumir_livro
+from financeiro_rsys import iniciar_snapshot
+from sincronizar_financeiro import aplicar
+
+
+class CapturaFinanceiroTest(unittest.TestCase):
+    def test_marcador_e_lancamentos_gravados_na_mesma_transacao(self):
+        fonte = ('banco:fork', 2, datetime(2026, 12, 2, tzinfo=timezone.utc))
+        escopo = ('10041', 2, '2015')
+        plano = [(602, '3.1.2', 3, 'Conta de teste')]
+        debito = (1, 7, 1, 'D', 602, 3, '2024-03-02T09:10:00', 0, 12345)
+        credito = (1, 7, 1, 'C', 602, 3, '2024-03-02T09:10:00', 0, 8001)
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(ESQUEMA)
+            gravar_lote(db, None, escopo, fonte, plano, [credito])
+            estado = estado_atual(db)
+            with self.assertRaises(sqlite3.IntegrityError):
+                gravar_lote(db, estado, escopo, fonte, [], [debito, credito])
+            self.assertEqual(estado_atual(db), estado)
+            self.assertEqual(resumir_livro(db), [('2024-03', 602, '3.1.2', 'C', 0, 1, 1, 8001)])
+            gravar_lote(db, estado, escopo, fonte, [], [debito])
+            gravar_lote(db, estado_atual(db), escopo, fonte, [], [])
+            self.assertEqual(estado_atual(db)[8:], (1, 0))
+            self.assertEqual([r[-1] for r in resumir_livro(db)], [8001, 12345])
+            aplicar(db, estado_atual(db), 3, fonte[2], [credito[:6]], [(*debito[:-1], 999)],
+                    [(602, '6.1.2', 3, 'Conta atualizada')])
+            self.assertEqual(estado_atual(db)[8:], (1, 1))
+            self.assertEqual(resumir_livro(db), [('2024-03', 602, '6.1.2', 'D', 0, 1, 1, 999)])
+            db.execute('DROP TABLE saldos')
+            garantir_saldos(db)
+            self.assertEqual(resumir_livro(db), [('2024-03', 602, '6.1.2', 'D', 0, 1, 1, 999)])
+
+    def test_captura_retomavel_depende_do_rastreamento_das_tres_tabelas(self):
+        cursor = Mock()
+        dados = ('RSYS2003_CT', datetime(2026, 12, 2), 17, 'servidor', 'versao')
+        cursor.fetchone.side_effect = [dados, (4, 8, None), dados, (4, 8, 7), dados]
+        with self.assertRaisesRegex(ValueError, 'Change Tracking'):
+            iniciar_snapshot(cursor, '1004')
+        with self.assertRaisesRegex(ValueError, 'vencida'):
+            iniciar_snapshot(cursor, '1004', watermark=6)
+        self.assertEqual(iniciar_snapshot(cursor, '1004', amostra=True)[:2], ('servidor:versao', None))

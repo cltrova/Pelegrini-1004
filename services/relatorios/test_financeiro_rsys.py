@@ -3,7 +3,7 @@ from decimal import Decimal
 import unittest
 from unittest.mock import Mock
 
-from financeiro_rsys import contas, lancamentos
+from financeiro_rsys import alteracoes, contas, lancamentos
 
 
 class FinanceiroRsysTest(unittest.TestCase):
@@ -29,3 +29,16 @@ class FinanceiroRsysTest(unittest.TestCase):
         cursor.fetchall.return_value = [(3, '2015', 1, 1, 1, 'C', 80, 0, None, 0, Decimal('0'))]
         with self.assertRaises(ValueError):
             lancamentos(cursor, '10041', 2, '2015')
+
+    def test_rastreamento_distingue_uma_exclusao_de_um_registro_sem_valor(self):
+        cursor = Mock()
+        cursor.fetchall.return_value = [
+            (2, '2015', 1, 2, 1, 'D', 50, 0, None, None, None, None),
+            (2, '2015', 1, 3, 1, 'C', 60, 0, 2, None, 0, None),
+        ]
+        cursor.fetchone.return_value = 0,
+        exclusoes, alterados, plano = alteracoes(cursor, '10041', 2, '2015', 12, 15)
+        self.assertEqual(exclusoes, [(1, 2, 1, 'D', 50, 0)])
+        self.assertEqual(alterados, [(1, 3, 1, 'C', 60, 0, None, 0, None)])
+        self.assertIsNone(plano)
+        self.assertEqual(cursor.execute.call_args_list[0].args[1], (12, 15, 2, '2015'))

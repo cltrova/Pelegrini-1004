@@ -34,12 +34,13 @@ def conciliar(arquivo, empresa, credencial, tunel):
         if not estado or estado[:2] != (empresa, filial) or not progresso or progresso[0] <= progresso[1]:
             raise ValueError('Captura incompleta ou de outra filial')
         desde, identidade = estado[2:]
+        observado_em = datetime.now(timezone.utc)
         cur.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
             SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
             SELECT DB_NAME(), SYSUTCDATETIME(), CHANGE_TRACKING_CURRENT_VERSION(),
                 CONVERT(varchar(36),database_guid),CONVERT(varchar(36),recovery_fork_guid)
             FROM sys.database_recovery_status WHERE database_id=DB_ID()''')
-        banco, instante, versao, guid, fork = cur.fetchone()
+        banco, _, versao, guid, fork = cur.fetchone()
         if banco != DATABASES[empresa] or identidade != f'{guid}/{fork}':
             raise ValueError('Identidade da origem mudou')
         cur.execute('SELECT ' + ','.join(
@@ -113,7 +114,7 @@ def conciliar(arquivo, empresa, credencial, tunel):
             local.execute('DELETE FROM conciliacao')
             local.execute('INSERT INTO conciliacao VALUES (?)', (versao,))
             local.execute('UPDATE estado SET versao=?,origem=?',
-                          (versao, instante.replace(tzinfo=timezone.utc).isoformat()))
+                          (versao, observado_em.isoformat()))
         total, = local.execute('SELECT COUNT(*) FROM cotacoes').fetchone()
         return total, len(pedidos), versao
 
