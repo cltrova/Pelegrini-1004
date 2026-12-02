@@ -11,6 +11,7 @@ export interface DreRecord {
   ordem: number;
   // Campo para filtro multi-tenant
   cod_empresa_bi?: string;
+  lancamento_direto?: boolean;
   // Campos opcionais de vendedor (empresa 1001)
   Vendedor_Interno?: string | null;
   Vendedor_Externo?: string | null;
