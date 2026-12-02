@@ -410,6 +410,8 @@ Nas duas casas, duas páginas de 300 linhas coincidiram com uma página de 600 p
 
 A VPS está executando a fila `pelegrini-duplicatas-carga.service`. O coletor espera o término com sucesso das cargas contábil e de Estoque Retroativo antes de ativar o rastreamento e copiar as duas casas em sequência, com oito segundos entre os lotes. A cópia só fica reconciliada depois de aplicar as alterações desde a primeira leitura, inclusive exclusões, e sincronizar bancos e feriados. A projeção de cada tela, a atualização periódica e a medição no navegador aguardam a réplica.
 
+Os timers das duas casas foram instalados. Cada um roda 29 segundos após o término do ciclo, com até cinco segundos de variação. O serviço só abre a conexão com o RSYS após a primeira reconciliação da casa. Os ciclos iniciais terminaram com sucesso sem iniciar uma segunda captura.
+
 #### Relógio e Produtividade histórica
 
 Uma abertura real de Produtividade retornou HTTP 503 após várias leituras HTTP 200. O relógio do SQL Server ficou entre 29,0 e 29,4 s atrás da VPS em uma consulta de controle. A origem agora recebe o horário UTC da VPS imediatamente antes de iniciar a leitura consistente, preservando o limite de 60 s e o horário das transações do RSYS. A mudança foi implantada nos coletores da Produtividade das filiais 2 e 3, nos atualizadores de Estoque e da Central e na atualização de Cotações Abertas e Produtos nas duas casas. Após reiniciar o serviço de Produtos, a consulta interna de um dia retornou HTTP 200, com 3,79 s de idade na Transmissão e 3,08 s na Chevrolet.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Agenda a atualização dos títulos e baixas da Pelegrini (%i)
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=29s
+RandomizedDelaySec=5s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

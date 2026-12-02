@@ -1,11 +1,13 @@
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_duplicatas import carregar, sincronizar
+from carregar_duplicatas import carregar, main, preparar, sincronizar
 from duplicatas_rsys import CAMPOS_TITULO
 
 
@@ -16,6 +18,30 @@ def titulo(codigo, valor):
 
 
 class CarregarDuplicatasTest(unittest.TestCase):
+    def test_atualizacao_agendada_aguarda_a_primeira_conciliacao(self):
+        with TemporaryDirectory() as diretorio:
+            arquivo = Path(diretorio) / 'duplicatas.sqlite'
+            argumentos = ['carregar_duplicatas.py', '1004', str(arquivo), '--sql', 'sql.json',
+                          '--tunel', '15007', '--se-pronta']
+            with (
+                patch('sys.argv', argumentos),
+                patch('carregar_duplicatas.sincronizar') as atualizar,
+                patch('builtins.print'),
+            ):
+                main()
+                self.assertFalse(arquivo.exists())
+                with closing(sqlite3.connect(arquivo)) as db:
+                    main()
+                    preparar(db)
+                    with db:
+                        db.execute("INSERT INTO replica VALUES(1,'1004','origem',1,'2026-12-02',0)")
+                    main()
+                    atualizar.assert_not_called()
+                    with db:
+                        db.execute('UPDATE replica SET reconciliada=1')
+                main()
+                atualizar.assert_called_once()
+
     def test_retoma_carga_e_fecha_alteracoes_na_mesma_transacao(self):
         cursor = Mock()
         versao = 161

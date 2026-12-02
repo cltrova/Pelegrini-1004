@@ -168,16 +168,28 @@ def main():
     parser.add_argument('arquivo', type=Path)
     parser.add_argument('--sql', required=True, type=Path)
     parser.add_argument('--tunel', required=True, type=int)
-    parser.add_argument('--carga', action='store_true')
+    modo_execucao = parser.add_mutually_exclusive_group()
+    modo_execucao.add_argument('--carga', action='store_true')
+    modo_execucao.add_argument('--se-pronta', action='store_true')
     parser.add_argument('--max-lotes', type=int)
     args = parser.parse_args()
+    if args.max_lotes is not None and not args.carga:
+        parser.error('--max-lotes exige --carga')
     umask(0o077)
+    if args.se_pronta and not args.arquivo.is_file():
+        return
 
     def conectar_fonte():
         return conectar(args.sql, args.empresa, timeout=12, porta_tunel=args.tunel)
 
     modo = 'rwc' if args.carga else 'rw'
     with closing(sqlite3.connect(args.arquivo.resolve().as_uri() + f'?mode={modo}', uri=True)) as destino:
+        if args.se_pronta:
+            if not destino.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='replica'").fetchone():
+                return
+            estado = _estado(destino)
+            if not estado or not estado['reconciliada']:
+                return
         if args.carga:
             carregar(destino, args.empresa, conectar_fonte, max_lotes=args.max_lotes)
             if args.max_lotes is not None:
