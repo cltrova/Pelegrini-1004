@@ -21,6 +21,7 @@ from sincronizar_produtos import conectar
 
 PROJECAO = 'estoque-retroativo-movimentos-v1'
 PROJECAO_CATALOGO = 'estoque-retroativo-catalogo-v1'
+LOTE_PADRAO = 5000
 FONTES_CATALOGO = ('Produtos', 'EstoqueProduto', 'ItemListaPreco', 'Marcas', 'Moedas',
                    'Operacoes', 'ParamControle', 'Empresas')
 ESQUEMA = '''
@@ -99,7 +100,7 @@ class SessaoLeitura:
 
 
 def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoque',), projecao=PROJECAO,
-                sessao=None):
+                sessao=None, repetir_timeout=True):
     for tentativa in range(3):
         try:
             conexao = nullcontext(sessao.abrir()) if sessao else closing(abrir_origem())
@@ -112,13 +113,13 @@ def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoq
             if sessao:
                 sessao.close()
             codigo = erro.args[0] if erro.args else None
-            if codigo not in (20002, 20003, 20017, 20047) or tentativa == 2:
+            if codigo not in (20002, 20003, 20017, 20047) or tentativa == 2 or (codigo == 20003 and not repetir_timeout):
                 raise
             print(f'Estoque Retroativo {empresa}: retomando leitura após falha de transporte {codigo}.', flush=True)
             sleep(4 * (tentativa + 1))
 
 
-def carregar(destino, empresa, abrir_origem, *, lote=5000, pausa=8, max_lotes=None):
+def carregar(destino, empresa, abrir_origem, *, lote=LOTE_PADRAO, pausa=8, max_lotes=None):
     if (empresa not in ESCOPOS or not 1 <= lote <= MAX_CHAVES or not 1 <= pausa <= 60
             or (max_lotes is not None and max_lotes < 1)):
         raise ValueError('Cadência ou empresa inválida para Estoque Retroativo')
@@ -142,8 +143,18 @@ def carregar(destino, empresa, abrir_origem, *, lote=5000, pausa=8, max_lotes=No
         while inicio < ultimo:
             instante = perf_counter()
             fim = min(inicio + lote, ultimo)
-            _, linhas = _ler_origem(abrir_origem, empresa, anterior,
-                                    lambda cur: movimentos(cur, empresa, inicio, fim), sessao=sessao)
+            lote_maior = fim - inicio > LOTE_PADRAO
+            try:
+                _, linhas = _ler_origem(abrir_origem, empresa, anterior,
+                                        lambda cur: movimentos(cur, empresa, inicio, fim), sessao=sessao,
+                                        repetir_timeout=not lote_maior)
+            except OperationalError as erro:
+                if not lote_maior or not erro.args or erro.args[0] != 20003:
+                    raise
+                lote = LOTE_PADRAO
+                print(f'Estoque Retroativo {empresa}: reduzindo o lote após tempo limite na chave {inicio}.', flush=True)
+                sleep(pausa)
+                continue
             gravar_lote(destino, inicio, fim, linhas)
             print(empresa, inicio, fim, len(linhas), round(1000 * (perf_counter() - instante)), flush=True)
             inicio = fim
@@ -219,7 +230,7 @@ if __name__ == '__main__':
     parser.add_argument('--diretorio', type=Path, required=True)
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
-    parser.add_argument('--lote', type=int, default=5000)
+    parser.add_argument('--lote', type=int, default=LOTE_PADRAO)
     parser.add_argument('--pausa', type=float, default=8)
     parser.add_argument('--max-lotes', type=int)
     args = parser.parse_args()

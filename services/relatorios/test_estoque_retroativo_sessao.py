@@ -7,11 +7,31 @@ from unittest.mock import Mock, patch
 
 from pymssql import OperationalError
 
-from carregar_estoque_retroativo import ESQUEMA_CATALOGO, PROJECAO_CATALOGO, SessaoLeitura, _ler_origem, carregar_catalogo
+from carregar_estoque_retroativo import (ESQUEMA, ESQUEMA_CATALOGO, PROJECAO, PROJECAO_CATALOGO,
+                                         SessaoLeitura, _ler_origem, carregar, carregar_catalogo)
 from conferir_carga_retroativa import pronta
 
 
 class EstoqueRetroativoSessaoTest(TestCase):
+    def test_tempo_limite_do_lote_maior_reduz_a_faixa_sem_perder_chaves(self):
+        fonte = Mock(side_effect=[Mock(), Mock()])
+        ler = Mock(side_effect=[OperationalError(20003, 'timeout'), [], []])
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(ESQUEMA)
+            with db:
+                db.execute('INSERT INTO captura VALUES(1,?,?,?,?,?,?)',
+                           ('10041', f'banco:{PROJECAO}', 10, '2026-12-02', 230001, 245001))
+            with (
+                patch('carregar_estoque_retroativo.iniciar_leitura', return_value='origem'),
+                patch('carregar_estoque_retroativo.movimentos', ler),
+                patch('carregar_estoque_retroativo.sleep') as pausa, patch('builtins.print'),
+            ):
+                carregar(db, '10041', fonte, lote=10000, max_lotes=2)
+            self.assertEqual([call.args[2:] for call in ler.call_args_list],
+                             [(230001,240001), (230001,235001), (235001,240001)])
+            self.assertEqual(db.execute('SELECT proximo FROM captura').fetchone(), (240001,))
+            self.assertEqual(pausa.call_count, 2)
+
     def test_reutiliza_conexao_reabre_apos_falha_e_fecha_cada_snapshot(self):
         primeira, segunda = Mock(), Mock()
         fonte = Mock(side_effect=[primeira, segunda])

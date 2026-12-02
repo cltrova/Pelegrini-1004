@@ -15,7 +15,7 @@ StateDirectory=pelegrini-estoque-retroativo-carga
 StateDirectoryMode=0700
 UMask=0077
 ExecStartPre=/bin/sh -c 'echo "Estoque Retroativo aguarda a conclusão da carga contábil"; until [ "$(/usr/bin/systemctl show -p ActiveState --value pelegrini-financeiro-carga.service)" = inactive ]; do /usr/bin/sleep 25; done'
-ExecStart=/usr/bin/python3 -u carregar_estoque_retroativo.py --diretorio %S/pelegrini-estoque-retroativo-carga --sql %d/sql.json --tunel 15007
+ExecStart=/usr/bin/python3 -u carregar_estoque_retroativo.py --diretorio %S/pelegrini-estoque-retroativo-carga --sql %d/sql.json --tunel 15007 --lote 10000
 Restart=on-failure
 RestartSec=30s
 Nice=10
