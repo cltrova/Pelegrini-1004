@@ -390,9 +390,11 @@ async function fetchDrePreparada(codigo: string, usuario: string, signal: AbortS
 export function useDreData() {
   const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
-  const codigo = String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
+  const codigo = filialAtiva === 'transmissao' && ['1004', '10041'].includes(String(empresa?.cod_empresa_bi))
+    ? '1004'
+    : String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
   const configuracao = import.meta.env.VITE_DRE_PREPARADA;
-  const preparada = empresa?.vps_cliente_identificador === 'pelegrini' && empresa.modulo_dre &&
+  const preparada = !!empresa?.modulo_dre &&
     ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo);
   const consulta = useQuery({
     queryKey: ['dre', preparada ? codigo : codEmpresaAtiva, filialAtiva, empresa?.endpoint_url, empresa?.json_path_dre,

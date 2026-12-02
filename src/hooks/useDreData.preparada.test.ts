@@ -6,7 +6,7 @@ import type { DreRecord } from '@/types/dre';
 import { calculateGroupSummary, calculateIndicators, getLeafRecords, useDreData } from './useDreData';
 
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({
-  empresa: { cod_empresa_bi: '1004', modulo_dre: true, vps_cliente_identificador: 'pelegrini' },
+  empresa: { cod_empresa_bi: '1004', modulo_dre: true },
   codEmpresaAtiva: '1004', usuarioId: 'usuario', isLoading: false,
 }) }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: 'chevrolet' }) }));
