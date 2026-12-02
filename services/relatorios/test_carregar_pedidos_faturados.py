@@ -14,6 +14,7 @@ from carregar_pedidos_faturados import (_atualizar_fatos, _gravar_pagina, carreg
                                         ler_linhas, ler_metas_locais, preparar, sincronizar)
 from conferir_carga_comissoes import pronta
 from consulta_pedidos_faturados import consultar
+from historico import RelatorioVencido, VersaoTrocada
 from pedidos_faturados import apurar, apurar_fatos
 from pedidos_faturados_rsys import CHAVES, ler_paginas
 from servidor import ROTA_PEDIDOS_FATURADOS, servidor
@@ -59,6 +60,10 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(primeira['dados']['vendas'], Decimal('40.20'))
             self.assertEqual(primeira['dados']['devolucoes'], Decimal('10.05'))
             self.assertEqual(consultar(diretorio,'10041',2,fim=DIA,agora=agora)['dados']['vendas'], Decimal('20.10'))
+            with self.assertRaises(RelatorioVencido):
+                consultar(diretorio,'10041',2,agora=agora+timedelta(seconds=60))
+            with self.assertRaises(VersaoTrocada):
+                consultar(diretorio,'10041',2,versao='anterior',agora=agora)
             api = servidor({},'x'*48,0,pedidos_faturados=diretorio)
             Thread(target=api.serve_forever,daemon=True).start()
             self.addCleanup(api.server_close)
