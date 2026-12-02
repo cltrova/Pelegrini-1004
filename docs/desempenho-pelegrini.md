@@ -356,3 +356,11 @@ No portal 2.11.6, com gerente da Chevrolet e três recarregamentos normais na me
 #### Estoque Retroativo
 
 A consulta ao serviço isolado da VPS para 26/11/2026 retornou HTTP 500 nas duas casas. O pacote da API exige uma configuração ausente para a procedure e suas fontes. A leitura do catálogo confirmou que a procedure `AcumulaEstoqueRetroativo` tem a mesma definição nos dois bancos. Ela escreve na tabela de trabalho do RSYS e calcula quantidade e custos usando inventários, saldos atuais e movimentos de estoque. A réplica de Giro reúne apenas as operações necessárias para consumo e vendas. A migração do Estoque Retroativo precisa das entradas de inventário e dos movimentos usados no cálculo, além da reconciliação dos saldos e custos por filial e produto.
+
+#### Vendas Perdidas
+
+A versão 2.11.8 devolvia o status `venda_perdida` da origem e a tela o rejeitava. A versão 2.11.10 passou a aceitar e exibir esse status em Vendas Perdidas. Na busca autenticada pela Transmissão de 26 a 28/11, a tela passou à consulta das justificativas. A API de dados do projeto de produção devolveu HTTP 404 com código `PGRST205` para a tabela `comercial_motivos_perda`.
+
+A aquisição direta por filial reproduziu os campos e as linhas da procedure na mesma transação, inclusive duplicidades, em 26 a 28/11/2026 na Transmissão e em 22 a 29/03/2022 na Chevrolet. Cada recorte continha uma perda. A aquisição levou 0,288 e 1,361 s, respectivamente. Na Transmissão, a aquisição de todo o histórico retornou 4.932 registros de 24/04/2000 a 26/11/2026 em 6,71 s, sem a projeção da API ou o navegador. O histórico da Chevrolet ultrapassou o limite de consulta de 9 s.
+
+O coletor privado valida a assinatura da procedure, limita cada consulta do SQL Server a um núcleo, grava cada lote junto com sua posição de retomada e conta a meia-noite só no lote iniciado nessa data. A carga inicial foi iniciada na VPS, uma casa por vez, com lotes de até 365 dias e pausa de 18 s. As bases em `/var/lib/pelegrini-vendas-perdidas` ficam fora do portal enquanto faltam a reconciliação e a atualização incremental.
