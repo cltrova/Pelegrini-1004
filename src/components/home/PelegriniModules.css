@@ -224,7 +224,6 @@
 
 .pelegrini-modules-drawing {
   --rotor-size: clamp(188px, min(33vw, 33dvh), 310px);
-  --drawing-rotation: -19deg;
   --rotor-line: color-mix(in srgb, var(--modules-blueprint) 50%, transparent);
   --rotor-line-light: color-mix(in srgb, var(--modules-blueprint) 28%, transparent);
   position: absolute;
@@ -234,10 +233,6 @@
   place-items: center;
   opacity: .72;
   animation: pelegriniModulesDrawing 1050ms var(--modules-ease) both;
-}
-
-.pelegrini-home[data-branch="transmissao"] .pelegrini-modules-drawing {
-  --drawing-rotation: 19deg;
 }
 
 .pelegrini-modules-axis {
@@ -572,8 +567,8 @@
 }
 
 @keyframes pelegriniModulesDrawing {
-  from { opacity: 0; transform: rotate(var(--drawing-rotation)) scale(.92); }
-  to { opacity: .72; transform: rotate(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: .72; }
 }
 
 @keyframes pelegriniModulesSweep {
