@@ -167,7 +167,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 filtros = (FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
-                           PARAMETROS | {'vendedor'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
+                           PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(filtros))
                 if set(pares) - filtros or any(len(v) != 1 for v in pares.values()):
                     raise ValueError('Filtro desconhecido ou repetido')
@@ -191,6 +191,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 versao = params.get('versao')
                 extra = {}
                 painel = url.path == ROTA_PRODUTOS and 'painel' in params
+                if url.path == ROTA_PRODUTOS and 'visao' in params:
+                    if params['visao'] != 'linhas' or params.keys() & FILTROS_PAINEL:
+                        raise ValueError('Visão de Produtos inválida')
+                    extra['somente_linhas'] = True
                 if painel:
                     extra = filtros_painel(params)
                 elif url.path == ROTA_PRODUTOS and params.keys() & FILTROS_PAINEL:

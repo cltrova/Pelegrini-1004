@@ -236,8 +236,9 @@ class Produtos:
                     raise
         return inseridos
 
-    def consultar(self, inicio, fim, offset, limit, *, versao=None, vendedor=None):
-        if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
+    def consultar(self, inicio, fim, offset, limit, *, versao=None, vendedor=None, somente_linhas=False):
+        limite = 5000 if somente_linhas else 100
+        if not 1 <= limit <= limite or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
             raise ValueError('Página ou período inválido')
         with closing(self._db.cursor()) as db:
             db.begin()
@@ -259,6 +260,15 @@ class Produtos:
                         filtro += ' AND ' + clause
                         params.append(value)
 
+                detalhes = db.execute('SELECT registro FROM produtos' + filtro +
+                                      ' ORDER BY dia DESC, tipo, documento, movimento, registro LIMIT ? OFFSET ?',
+                                      [*params, limit, offset]).fetchall()
+                linhas = [json.loads(row[0]) for row in detalhes]
+                if somente_linhas:
+                    total = db.execute('SELECT count(*) FROM produtos' + filtro, params).fetchone()[0] if params else revisao[4]
+                    verificar_frescor(origem)
+                    return {'versao': atual, 'origem': origem, 'total': total, 'linhas': linhas}
+
                 preparados = db.execute('SELECT * FROM produtos_totais').fetchone() if not params else None
                 total, quantidade, vendas, devolucoes, liquido, custo = preparados or db.execute(
                     PRODUTOS_TOTAIS + filtro, params,
@@ -268,14 +278,11 @@ class Produtos:
                                       if preparados else consulta_ranking(chave, filtro), params).fetchall()
                     for chave, colunas in PRODUTOS_DIMENSOES.items()
                 }
-                detalhes = db.execute('SELECT registro FROM produtos' + filtro +
-                                      ' ORDER BY dia DESC, tipo, documento, movimento, registro LIMIT ? OFFSET ?',
-                                      [*params, limit, offset]).fetchall()
                 verificar_frescor(origem)
                 return {'versao': atual, 'origem': origem, 'total': total,
                         'resumo': dict(quantidade=quantidade, vendas=vendas, devolucoes=devolucoes,
                                        liquido=liquido, custo=custo),
-                        'ranking': ranking, 'linhas': [json.loads(row[0]) for row in detalhes]}
+                        'ranking': ranking, 'linhas': linhas}
             finally:
                 db.rollback()
 

@@ -10,7 +10,7 @@ from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from historico import Historico, Registro
 from servidor import servidor
@@ -108,6 +108,27 @@ class EstoqueHttpTest(unittest.TestCase):
             self.assertEqual(consultar.call_count, 1)
             self.assertEqual(ler('ZF'), 'ZF')
             self.assertEqual(consultar.call_count, 2)
+
+
+class ProdutosLinhasHttpTest(unittest.TestCase):
+    def test_usa_replica_da_filial_e_nao_mistura_com_painel(self):
+        origem = datetime.now(timezone.utc)
+        base = Mock()
+        base.consultar.return_value = {'origem': origem, 'versao': '1', 'total': 1, 'linhas': [{'movimento': 2}]}
+        api = servidor({}, 't' * 48, 0, produtos={'10041': base})
+        Thread(target=api.serve_forever, daemon=True).start()
+        self.addCleanup(api.server_close)
+        self.addCleanup(api.shutdown)
+        url = f'http://127.0.0.1:{api.server_port}/interno/relatorios/produtos'
+        headers = {'Authorization': 'Bearer ' + 't' * 48}
+        query = '?cod_empresa_bi=10041&visao=linhas&limit=5000'
+        with urlopen(Request(url + query, headers=headers), timeout=2) as resposta:
+            self.assertEqual(json.load(resposta)['linhas'], [{'movimento': 2}])
+            self.assertEqual(resposta.headers['X-Data-Version'], '1')
+        base.consultar.assert_called_once_with(None, None, 0, 5000, versao=None, somente_linhas=True)
+        with self.assertRaises(HTTPError) as erro:
+            urlopen(Request(url + query + '&painel=marcas', headers=headers), timeout=2)
+        self.assertEqual(erro.exception.code, 422)
 
 
 if __name__ == '__main__':

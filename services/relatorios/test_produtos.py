@@ -58,6 +58,21 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(self.base.estado()[1], self.snapshot(2).origem)
         self.assertEqual(self.base.estado()[3], 2)
 
+    def test_raw_pages_keep_filtered_count_and_verify_version(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1), registro(8, 2, vendedor=16), registro(9, 3, dia=date(2026, 11, 25)),
+        ])
+        primeira = self.base.consultar(dia, dia, 0, 5000, vendedor=15, somente_linhas=True)
+        self.assertEqual(set(primeira), {'versao', 'origem', 'total', 'linhas'})
+        self.assertEqual(primeira['total'], 1)
+        self.assertEqual(primeira['linhas'][0]['cod_documento'], 7)
+        self.assertEqual(self.base.consultar(dia, dia, 1, 1, vendedor=15, somente_linhas=True)['linhas'], [])
+        with self.assertRaises(VersaoTrocada):
+            self.base.consultar(dia, dia, 0, 5000, versao='old', somente_linhas=True)
+        with self.assertRaises(ValueError):
+            self.base.consultar(dia, dia, 0, 5000)
+
     def test_wrong_scope_failed_import_and_expiration(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])
         anterior = self.base.estado()
