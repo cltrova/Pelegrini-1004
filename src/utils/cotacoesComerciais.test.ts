@@ -27,6 +27,7 @@ describe('normalizarCotacao', () => {
 
   it.each([
     ['CANCELADA', 'cancelada'], ['RECUSADA', 'recusada'], ['VENCIDA', 'vencida'],
+    ['venda_perdida', 'venda_perdida'],
   ])('classifica %s como %s', (entrada, esperado) => {
     expect(normalizarCotacao({ CodCotacao: '1', DataCotacao: '2026-08-01', Status: entrada }, 'perdidas', new Date('2026-08-20')).status).toBe(esperado);
   });
