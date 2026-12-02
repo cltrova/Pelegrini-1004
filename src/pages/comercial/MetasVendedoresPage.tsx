@@ -641,7 +641,7 @@ export default function MetasVendedoresPage() {
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
         <WorkspaceToolbar className="dashboard-tab-toolbar" actions={
-          <div ref={setDashboardFilterTarget} className="dashboard-tab-actions flex shrink-0 items-center gap-1.5">
+          <div ref={setDashboardFilterTarget} className="dashboard-tab-actions flex min-h-9 min-w-9 shrink-0 items-center gap-1.5">
             {commercialFilters}
           </div>
         }>
@@ -707,7 +707,7 @@ export default function MetasVendedoresPage() {
         )}
 
         {/* ==================== ABA: METAS DIÁRIAS ==================== */}
-        <TabsContent value="metas-diarias" className="dashboard-tab-content mt-0 min-h-0 flex-1 overflow-auto">
+        <TabsContent value="metas-diarias" className="dashboard-tab-content dashboard-tab-metas-content mt-0 min-h-0 flex-1 overflow-auto">
           <LazyMetasDiariasPage dashboardFilterTarget={dashboardFilterTarget} compactDashboard={isLayoutPremium} />
         </TabsContent>
         {/* ==================== ABA: COMPARATIVOS ==================== */}

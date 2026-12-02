@@ -607,8 +607,16 @@
   .dashboard-tab-content[data-state='active'] {
     animation: dashboard-panel-enter 180ms ease-out both;
   }
+
+  .dashboard-tab-metas-content[data-state='active'] {
+    animation-name: dashboard-panel-fade-in;
+  }
 }
 
 @keyframes dashboard-panel-enter {
   from { opacity: 0; transform: translateY(-3px); }
+}
+
+@keyframes dashboard-panel-fade-in {
+  from { opacity: 0; }
 }
