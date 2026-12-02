@@ -32,6 +32,7 @@ export interface SalvarMotivoPerdaInput extends MotivoPerdaInput {
 }
 
 export type MotivoPerdaRegistro = Database['public']['Tables']['comercial_motivos_perda']['Row'];
+const MOTIVOS_POR_CONSULTA = 50;
 
 export function tabelaMotivosIndisponivel(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'PGRST205';
@@ -85,14 +86,25 @@ export function useMotivosPerda10041(idsCotacao: string[]) {
           .filter((registro) => ids.includes(registro.id_cotacao)) as MotivoPerdaRegistro[];
       }
 
-      const { data, error } = await supabase
-        .from('comercial_motivos_perda')
-        .select('*')
-        .eq('cod_empresa_bi', '10041')
-        .in('id_cotacao', ids);
+      async function buscar(lote: string[]) {
+        const { data, error } = await supabase
+          .from('comercial_motivos_perda')
+          .select('*')
+          .eq('cod_empresa_bi', '10041')
+          .in('id_cotacao', lote);
+        if (error) throw error;
+        return data ?? [];
+      }
 
-      if (error) throw error;
-      return (data ?? []) as MotivoPerdaRegistro[];
+      const registros = [...await buscar(ids.slice(0, MOTIVOS_POR_CONSULTA))];
+      for (let inicio = MOTIVOS_POR_CONSULTA; inicio < ids.length; inicio += 4 * MOTIVOS_POR_CONSULTA) {
+        const lotes = [];
+        for (let pos = inicio; pos < Math.min(ids.length, inicio + 4 * MOTIVOS_POR_CONSULTA); pos += MOTIVOS_POR_CONSULTA) {
+          lotes.push(buscar(ids.slice(pos, pos + MOTIVOS_POR_CONSULTA)));
+        }
+        registros.push(...(await Promise.all(lotes)).flat());
+      }
+      return registros;
     },
     enabled: (localPreview || !!user) && ids.length > 0,
     retry: false,
