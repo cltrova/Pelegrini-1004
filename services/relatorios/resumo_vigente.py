@@ -12,10 +12,11 @@ ESCOPOS_DIAGNOSTICO = (('1004', None), ('10041', None), ('10041', 2), ('10041', 
 
 
 class DiagnosticosVigentes:
-    def __init__(self, duplicatas, pedidos, ler=consultar):
+    def __init__(self, duplicatas, pedidos, ler=consultar, *, preparar_carteira=False):
         self.duplicatas = duplicatas
         self.pedidos = pedidos
         self._ler = ler
+        self._preparar_carteira = preparar_carteira
         self._resultados = {}
         self._trava = Lock()
         self._parar = Event()
@@ -36,7 +37,8 @@ class DiagnosticosVigentes:
             atual = self._resultados.get(chave)
         versao = atual['versao'] if atual and atual['dados']['hoje'] == hoje else None
         resultado = self._ler(self.duplicatas, self.pedidos, empresa, filial, visao='diagnostico', desde_versao=versao,
-                              derivar_filial=empresa == '10041' and filial is None)
+                              derivar_filial=empresa == '10041' and filial is None,
+                              incluir_carteira=self._preparar_carteira)
         equivalente = (resultado or atual or {}).get('filial_equivalente')
         if resultado is not None:
             with self._trava:
@@ -59,6 +61,14 @@ class DiagnosticosVigentes:
         if versao is not None and versao != resumo['versao']:
             raise VersaoTrocada('A versão do Resumo Financeiro mudou')
         return resumo
+
+    def clientes(self, empresa, filial, *, versao=None, **filtros):
+        resumo = self.obter(empresa, filial, versao=versao)
+        carteira = resumo.get('carteira')
+        if carteira is None:
+            raise RelatorioVencido('A lista de clientes aguarda preparação na VPS')
+        dados = {chave: resumo['dados'][chave] for chave in ('cod_empresa_bi', 'filiais', 'hoje')}
+        return dict(dados={**dados, **carteira.pagina(**filtros)}, origem=resumo['origem'], versao=resumo['versao'])
 
     def _atualizar(self):
         while not self._parar.is_set():

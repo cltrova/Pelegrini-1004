@@ -133,13 +133,13 @@ def _alertas(faixas, ranking, criticos, vencido, quantidade_hoje, vencem_hoje):
     return alertas
 
 
-def diagnosticar(db, titulos, params, totais):
+def diagnosticar(db, titulos, params, totais, carteira=None):
     aberto, vencido, pago, pedidos = (totais[k] for k in ('saldo_aberto_centavos', 'saldo_vencido_centavos',
                                                       'recebido_centavos', 'pedidos_centavos'))
     qtd_abertos, qtd_vencidos = totais['titulos_abertos'], totais['titulos_vencidos']
     qtd_pagos = totais['titulos'] - qtd_abertos
     faixas, quantidade_hoje, vencem_hoje, soma_atrasos = _faixas(db, titulos, params, vencido, aberto)
-    ranking, criticos = _triagem(db, titulos, params)
+    ranking, criticos = carteira.triagem() if carteira is not None else _triagem(db, titulos, params)
     carteira = pedidos + aberto + pago
     kpis = dict(totalAberto=aberto/100, totalRecebido=pago/100, totalVencido=vencido/100,
                 totalAVencer=(aberto-vencido)/100, totalPedidosEmAberto=pedidos/100,

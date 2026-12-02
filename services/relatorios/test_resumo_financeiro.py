@@ -135,6 +135,20 @@ class ResumoFinanceiroTest(TestCase):
         self.assertEqual({a['tipo'] for a in painel['alertas']}, {'CONCENTRACAO', 'CLIENTE_RISCO'})
         self.assertAlmostEqual(sum(f['percentual'] for f in painel['funil']), 100)
 
+    def test_carteira_historica_pagina_sem_alterar_o_diagnostico(self):
+        resultado = self.ler(visao='diagnostico', incluir_carteira=True)
+        self.assertEqual(resultado['dados'], self.ler(visao='diagnostico')['dados'])
+        carteira = resultado['carteira']
+        pagina = carteira.pagina(ordem='totalVencido', limite=1)
+        self.assertEqual((pagina['total'], pagina['correspondentes']), (2, 2))
+        self.assertEqual(sum(pagina['classes'].values()), 2)
+        cliente = pagina['itens'][0]
+        self.assertEqual((cliente['codCliente'], cliente['fEmAberto'], cliente['fVencido'], cliente['fRecebido'],
+                          cliente['fQtdDuplicatas']), ('002', 40.02, 183, 100, 3))
+        self.assertEqual(carteira.pagina(busca='COMÉRCIO')['itens'], [cliente])
+        self.assertEqual(carteira.pagina(ordem='totalVencido', offset=1)['itens'][0]['codCliente'], '003')
+        self.assertEqual(self.ler(3, incluir_carteira=True)['carteira'].pagina()['total'], 1)
+
     def test_perfil_do_cliente_conserva_metricas_na_troca_de_pagina_e_filial(self):
         primeira = self.ler(2, visao='perfil-cliente', cliente=' 002 ', limite=1, ordem='vencimento')
         segunda = self.ler(2, visao='perfil-cliente', cliente='002', limite=1, inicio_pagina=1,
@@ -197,7 +211,9 @@ class ResumoFinanceiroTest(TestCase):
             with closing(sqlite3.connect(caminho)) as db, db:
                 db.execute(f'UPDATE {tabela} SET origem=?', (agora,))
         token = 't' * 48
-        api = servidor({}, token, 0, resumo=(self.pasta, self.pasta))
+        preparados = DiagnosticosVigentes(self.pasta, self.pasta, preparar_carteira=True)
+        preparados.renovar('10041', 2)
+        api = servidor({}, token, 0, resumo=(self.pasta, self.pasta), diagnosticos=preparados)
         Thread(target=api.serve_forever, daemon=True).start()
         self.addCleanup(api.server_close)
         self.addCleanup(api.shutdown)
@@ -218,3 +234,12 @@ class ResumoFinanceiroTest(TestCase):
         with self.assertRaises(HTTPError) as filtro_invalido:
             urlopen(Request(f'{url}&meses=13', headers=headers), timeout=2)
         self.assertEqual(filtro_invalido.exception.code, 422)
+        carteira = f'{raiz}?cod_empresa_bi=10041&cod_empresa=2&visao=clientes&limit=1'
+        with urlopen(Request(f'{carteira}&busca=002', headers=headers), timeout=2) as resposta:
+            self.assertEqual(resposta.headers['X-Data-As-Of'], agora)
+            conteudo = json.load(resposta)
+            self.assertEqual([c['codCliente'] for c in conteudo['itens']], ['002'])
+            self.assertEqual(conteudo['total'], 1)
+        with self.assertRaises(HTTPError) as escopo_invalido:
+            urlopen(Request(f'{carteira}&status=pago', headers=headers), timeout=2)
+        self.assertEqual(escopo_invalido.exception.code, 422)

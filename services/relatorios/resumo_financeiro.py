@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
+from resumo_clientes import preparar as preparar_carteira
 from resumo_diagnostico import diagnosticar, perfil_cliente
 
 
@@ -113,7 +114,7 @@ def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
               limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
               venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc', desde_versao=None,
-              derivar_filial=False, cliente=''):
+              derivar_filial=False, cliente='', incluir_carteira=False):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
@@ -178,7 +179,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 COALESCE(SUM(MAX(valor,0)),0) pedidos_centavos FROM P''', params).fetchone())
             itens = []
             totais = {**totais_titulos, **totais_pedidos}
-            diagnostico = diagnosticar(db, titulos, params, totais) if visao == 'diagnostico' else None
+            carteira = preparar_carteira(db, titulos, pendentes, params) if incluir_carteira else None
+            diagnostico = diagnosticar(db, titulos, params, totais, carteira) if visao == 'diagnostico' else None
             perfil = perfil_cliente(db, titulos, params, totais) if visao == 'perfil-cliente' else None
             escopo_equivalente = None
             if diagnostico is not None and derivar_filial and len(filiais) > 1:
@@ -204,4 +206,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
     if escopo_equivalente:
         f, origem, identificador = escopo_equivalente
         resultado['filial_equivalente'] = (f, dict(dados={**dados, 'filiais': [f]}, origem=origem, versao=identificador))
+    if carteira is not None:
+        resultado['carteira'] = carteira
+        if escopo_equivalente:
+            resultado['filial_equivalente'][1]['carteira'] = carteira
     return resultado

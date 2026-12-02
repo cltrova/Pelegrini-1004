@@ -30,7 +30,8 @@ FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
-                             'venc_inicio', 'venc_fim', 'ordem', 'direcao'}
+                             'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao'}
+FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | {'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
@@ -279,8 +280,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             diagnostico_pronto = (diagnosticos is not None and url.path == ROTA_RESUMO
                                   and params.get('visao') == 'diagnostico' and 1 <= limit <= 500
                                   and not set(params) - {'cod_empresa_bi', 'cod_empresa', 'visao', 'limit', 'versao'})
+            carteira_pronta = diagnosticos is not None and url.path == ROTA_RESUMO and params.get('visao') == 'clientes'
             limite_consulta = (consultas_retroativo if url.path == ROTA_ESTOQUE_RETROATIVO else
-                               consultas_resumo if url.path == ROTA_RESUMO and not diagnostico_pronto else consultas)
+                               consultas_resumo if url.path == ROTA_RESUMO and not (diagnostico_pronto or carteira_pronta)
+                               else consultas)
             if not limite_consulta.acquire(blocking=False):
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
@@ -315,7 +318,15 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     if diagnostico_pronto:
                         resultado = diagnosticos.obter(empresa, filial, versao=versao)
+                    elif carteira_pronta:
+                        if params.keys() - FILTROS_CARTEIRA:
+                            raise ValueError('Filtro da carteira inválido')
+                        resultado = diagnosticos.clientes(empresa, filial, versao=versao, limite=limit, offset=offset,
+                            busca=params.get('busca', ''), classificacao=params.get('classificacao', 'TODOS'),
+                            ordem=params.get('ordem', 'totalAVencer'), direcao=params.get('direcao', 'desc'))
                     else:
+                        if 'classificacao' in params:
+                            raise ValueError('Classificação só é aceita na carteira')
                         resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
                             visao=params.get('visao', 'resumo'), limite=limit, inicio_pagina=offset, versao=versao,
                             busca=params.get('busca', ''), status=params.get('status', 'todos'),
