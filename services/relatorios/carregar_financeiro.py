@@ -10,7 +10,7 @@ from time import perf_counter, sleep
 from os import umask
 
 from estoque_rsys import ESCOPOS
-from financeiro_rsys import contas, exercicios, iniciar_snapshot, lancamentos
+from financeiro_rsys import MAX_LINHAS_LOTE, contas, exercicios, iniciar_snapshot, lancamentos
 from sincronizar_produtos import conectar
 
 
@@ -102,7 +102,7 @@ def garantir_saldos(destino):
 
 
 def carregar(destino, empresa, filial, periodo, conectar_fonte, *, lote=2000, pausa=1.5, max_lotes=None, amostra=False):
-    if not 1 <= lote <= 2000 or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
+    if not 1 <= lote <= MAX_LINHAS_LOTE or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
         raise ValueError('Cadência da captura contábil inválida')
     if amostra and max_lotes != 1:
         raise ValueError('Amostra contábil limitada a um lote')

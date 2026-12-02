@@ -9,6 +9,7 @@ CHAVE_LANCAMENTO = ('NumLote', 'NumLancamento', 'NumSequencia', 'TipoLancamento'
 LIMITES_LANCAMENTO = (999, 999_999_999, 999_999, None, 999_999, 999_999)
 TABELAS_CONTABEIS = ('ExercicioContabil', 'PlanoContas', 'LancamentosContabeis')
 MAX_ALTERACOES = 10_000
+MAX_LINHAS_LOTE = 10_000
 
 
 def iniciar_snapshot(cursor, empresa, *, watermark=None, amostra=False):
@@ -91,7 +92,7 @@ def _valores_origem(data, gravacao, valor):
 def lancamentos(cursor, empresa, filial, periodo, *, depois=None, tamanho=500):
     _filial(empresa, filial)
     _periodo(periodo)
-    if type(tamanho) is not int or not 1 <= tamanho <= 2000:
+    if type(tamanho) is not int or not 1 <= tamanho <= MAX_LINHAS_LOTE:
         raise ValueError('Tamanho do lote contábil inválido')
     params = [filial, periodo]
     filtro = ''

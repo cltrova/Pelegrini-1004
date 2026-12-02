@@ -2,14 +2,24 @@ from contextlib import closing
 from datetime import datetime, timezone
 import sqlite3
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from carregar_financeiro import ESQUEMA, estado_atual, garantir_saldos, gravar_lote, resumir_livro
+from carregar_livros_financeiros import CARGAS_EM_CURSO, aguardar_outras_cargas
 from financeiro_rsys import iniciar_snapshot
 from sincronizar_financeiro import aplicar
 
 
 class CapturaFinanceiroTest(unittest.TestCase):
+    def test_aguarda_terminar_as_duas_cargas_antes_de_ler_o_sql(self):
+        with (patch('carregar_livros_financeiros.check_output',
+                    side_effect=['activating', 'active', 'inactive', 'active', 'inactive', 'inactive']) as estado,
+              patch('carregar_livros_financeiros.sleep') as aguardar):
+            aguardar_outras_cargas()
+        self.assertEqual([chamada.args[0][-1] for chamada in estado.call_args_list],
+                         list(CARGAS_EM_CURSO) * 3)
+        self.assertEqual(aguardar.call_count, 2)
+
     def test_marcador_e_lancamentos_gravados_na_mesma_transacao(self):
         fonte = ('banco:fork', 2, datetime(2026, 12, 2, tzinfo=timezone.utc))
         escopo = ('10041', 2, '2015')
