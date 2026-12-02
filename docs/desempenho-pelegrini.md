@@ -387,6 +387,10 @@ A projeção do portal agora classifica os códigos pelos planos de cada casa. O
 
 A rota `/api/financeiro/preparado/dre` foi instalada no gateway com a permissão `modulo_dre`. Ela responde HTTP 401 sem sessão e recusa uma casa que o perfil não pode abrir. A aplicação interna respondeu a todo o histórico da Transmissão em 218 ms, com 358.790 bytes compactados e 5,03 s de idade da fonte. A filial 2 da Chevrolet respondeu HTTP 503 durante a captura. O site continuou na versão `2.12.1`. O frontend candidato usa a rota com `VITE_DRE_PREPARADA` quando o módulo está habilitado. A ativação em produção e a medição autenticada permanecem pendentes.
 
+A versão pública `2.12.4`, revisão `f7d82bdb72de4e071b7d4e574ee5448ce64e3c80`, ativou a DRE da Transmissão com `VITE_DRE_PREPARADA=1004`. A seleção segue a filial visível e respeita o acesso que a guarda da tela e o gateway já concedem à conta Master. O livro reconciliado retornou 24.450 saldos em 322 meses, de setembro de 2000 a janeiro de 2028. Uma leitura interna completa levou 391 ms.
+
+Na sessão Master da Transmissão, sem filtros e com o cache normal de arquivos do navegador, o gráfico de evolução mensal ficou visível em 4,662 s, 4,119 s e 4,883 s desde a navegação. A medição inclui abrir Filtros e acionar Buscar. A partir de Buscar, as três rodadas levaram 1,678 s, 1,561 s e 2,452 s. Todas as consultas observadas à rota preparada retornaram HTTP 200. Com os dados carregados, Comparativo abriu em 2,692 s, Detalhe em 1,895 s e Assistente em 1,519 s. A ativação da Chevrolet continua vinculada ao término da cópia e à reconciliação do seu livro.
+
 #### Duplicatas
 
 A captura privada lê `Duplicatas` e `MovDuplicata` em até 2.000 linhas por lote. Cada consulta retoma a chave primária inteira. A filial é a do título, inclusive quando outra filial registrou a baixa. O SQL Server envia campos brutos pelo túnel SQL. A VPS grava valores em centavos e calcula saldo, atraso e data de fluxo. As duas casas usam a mesma regra do RSYS para finais de semana, feriados e prazo de liberação bancária.

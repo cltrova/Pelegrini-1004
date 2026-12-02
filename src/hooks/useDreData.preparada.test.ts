@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DreRecord } from '@/types/dre';
 import { calculateGroupSummary, calculateIndicators, getLeafRecords, useDreData } from './useDreData';
 
+const contexto = vi.hoisted(() => ({ modulo: true, master: false, filial: 'chevrolet' }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({
-  empresa: { cod_empresa_bi: '1004', modulo_dre: true },
-  codEmpresaAtiva: '1004', usuarioId: 'usuario', isLoading: false,
+  empresa: { cod_empresa_bi: '1004', modulo_dre: contexto.modulo },
+  codEmpresaAtiva: '1004', usuarioId: 'usuario', isLoading: false, isMaster: contexto.master,
 }) }));
-vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: 'chevrolet' }) }));
+vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: contexto.filial }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({
   data: { session: { user: { id: 'usuario' }, access_token: 'token' } },
 }) } } }));
@@ -18,6 +19,7 @@ describe('DRE da réplica', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    Object.assign(contexto, { modulo: true, master: false, filial: 'chevrolet' });
   });
 
   it('consulta a casa selecionada e descarta os dados de outra casa', async () => {
@@ -54,5 +56,25 @@ describe('DRE da réplica', () => {
     const indicadores = calculateIndicators(dados);
     expect(indicadores.find(linha => linha.label === 'Receita Bruta')?.value).toBe(100);
     expect(indicadores.find(linha => linha.label === 'Resultado')?.value).toBe(57);
+  });
+
+  it('usa a réplica da filial visível para a Master, com o mesmo acesso da guarda da tela', async () => {
+    Object.assign(contexto, { modulo: false, master: true, filial: 'transmissao' });
+    vi.stubEnv('VITE_DRE_PREPARADA', '1004');
+    const registro = { cod_empresa_bi: '1004', empresa: '1', ano_mes: '2000-09', descricao: 'Vendas',
+      codigo: '3.1.1.01.01.00001', nivel: 6, ordem: 1, lancamento_direto: true, grupo: 'Receitas', valor: 10 };
+    const fetcher = vi.fn().mockResolvedValue(Response.json([registro], {
+      headers: { 'X-Data-As-Of': new Date().toISOString() },
+    }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, unmount } = renderHook(useDreData, {
+      wrapper: ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => expect(result.current.data).toEqual([registro]));
+    expect(fetcher).toHaveBeenCalledWith('/api/financeiro/preparado/dre?cod_empresa_bi=1004',
+      expect.objectContaining({ headers: { Authorization: 'Bearer token' } }));
+    unmount();
+    client.clear();
   });
 });
