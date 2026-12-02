@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from pymssql import OperationalError
 
-from carregar_estoque_retroativo import SessaoMovimentos, _ler_origem
+from carregar_estoque_retroativo import ESQUEMA_CATALOGO, PROJECAO_CATALOGO, SessaoLeitura, _ler_origem, carregar_catalogo
 from conferir_carga_retroativa import pronta
 
 
@@ -17,7 +17,7 @@ class EstoqueRetroativoSessaoTest(TestCase):
         fonte = Mock(side_effect=[primeira, segunda])
         ler = Mock(side_effect=[[1], OperationalError(20017, 'EOF'), [2], [3]])
         with (
-            closing(SessaoMovimentos(fonte)) as sessao,
+            closing(SessaoLeitura(fonte)) as sessao,
             patch('carregar_estoque_retroativo.iniciar_leitura', return_value='origem'),
             patch('carregar_estoque_retroativo.sleep'),
             patch('builtins.print'),
@@ -29,6 +29,30 @@ class EstoqueRetroativoSessaoTest(TestCase):
             self.assertEqual(primeira.cursor.return_value.execute.call_count, 1)
             self.assertEqual(segunda.cursor.return_value.execute.call_count, 2)
         segunda.close.assert_called_once()
+
+    def test_catalogo_reaproveita_a_conexao_e_avanca_sem_perder_o_marcador(self):
+        fonte = Mock()
+        lidos = []
+
+        def ler(_, __, *, depois):
+            lidos.append(depois)
+            return ([(depois + 1, 'Produto', None, None, None, None, None, None, None)], [], [])
+
+        identidade = f'origem:{PROJECAO_CATALOGO}'
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(ESQUEMA_CATALOGO)
+            with db:
+                db.execute('INSERT INTO captura_catalogo VALUES(1,?,?,?,?,?,0)', ('1004', identidade, 10, '2026-12-02', 5))
+            with (
+                patch('carregar_estoque_retroativo.iniciar_leitura', return_value='origem'),
+                patch('carregar_estoque_retroativo.cadastro', ler), patch('carregar_estoque_retroativo.sleep'),
+            ):
+                carregar_catalogo(db, '1004', fonte, max_lotes=2)
+            self.assertEqual(lidos, [5, 6])
+            self.assertEqual(db.execute('SELECT ultimo FROM captura_catalogo').fetchone(), (7,))
+            fonte.assert_called_once()
+            self.assertEqual(fonte.return_value.cursor.return_value.execute.call_count, 2)
+            fonte.return_value.close.assert_called_once()
 
     def test_fila_espera_as_duas_bases_completas(self):
         with TemporaryDirectory() as pasta:

@@ -82,7 +82,7 @@ def gravar_lote(destino, inicio, fim, linhas):
         destino.executemany(INSERIR, _serializar(linhas))
 
 
-class SessaoMovimentos:
+class SessaoLeitura:
     def __init__(self, conectar):
         self.conectar = conectar
         self.conexao = None
@@ -138,7 +138,7 @@ def carregar(destino, empresa, abrir_origem, *, lote=5000, pausa=8, max_lotes=No
 
     anterior = {'identidade': identidade, 'watermark': watermark}
     numero = 0
-    with closing(SessaoMovimentos(abrir_origem)) as sessao:
+    with closing(SessaoLeitura(abrir_origem)) as sessao:
         while inicio < ultimo:
             instante = perf_counter()
             fim = min(inicio + lote, ultimo)
@@ -201,15 +201,16 @@ def carregar_catalogo(destino, empresa, abrir_origem, *, pausa=8, max_lotes=None
         return
     anterior = {'identidade': identidade, 'watermark': versao}
     numero = 0
-    while True:
-        _, pagina = _ler_origem(abrir_origem, empresa, anterior,
-                                lambda cur: cadastro(cur, empresa, depois=ultimo), **opcoes)
-        ultimo = _gravar_pagina_catalogo(destino, ultimo, *pagina)
-        print(empresa, 'catálogo', len(pagina[0]), flush=True)
-        numero += 1
-        if not pagina[0] or numero == max_lotes:
-            return
-        sleep(pausa)
+    with closing(SessaoLeitura(abrir_origem)) as sessao:
+        while True:
+            _, pagina = _ler_origem(abrir_origem, empresa, anterior,
+                                    lambda cur: cadastro(cur, empresa, depois=ultimo), sessao=sessao, **opcoes)
+            ultimo = _gravar_pagina_catalogo(destino, ultimo, *pagina)
+            print(empresa, 'catálogo', len(pagina[0]), flush=True)
+            numero += 1
+            if not pagina[0] or numero == max_lotes:
+                return
+            sleep(pausa)
 
 
 if __name__ == '__main__':
