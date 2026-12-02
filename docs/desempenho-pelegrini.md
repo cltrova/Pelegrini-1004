@@ -312,3 +312,11 @@ A API de compatibilidade tira o tratamento em Python do executável para as rota
 O teste de linhas de Produtos comparou chaves, quantidade e valor líquido por filial. Em 27/11 as duas fontes coincidiram, com 135 linhas na Transmissão e 373 na Chevrolet. A Transmissão também coincidiu em 03/11/2020 e 26/11/2026. Já na Chevrolet, a API de origem retornou uma linha a mais em 03/11/2021 e duas a mais em 26/11/2026. O painel atual tem regras de exclusão adicionais. A consulta paginada de linhas da réplica foi implementada e testada em homologação, mas não foi ligada ao Dashboard. O consumo de linhas do Dashboard e da Comissão depende de reproduzir os registros da API de origem antes de abandonar a leitura pelo túnel.
 
 No ensaio da API compatível para Estoque, o Consolidado da Transmissão em uma página de 16 itens levou 10,73 s e o Detalhado levou 3,78 s. O Consolidado da Chevrolet excedeu os 15 s do teste. Essas rotas continuam pendentes. O teste foi interno e não mede a abertura no navegador.
+
+#### Central de Estoque
+
+As três consultas de metadados de Estoque passaram a responder pela VPS nos dois endereços do proxy. A verificação da Central manteve a paginação, a ordenação por grupo, marca e produto e os cinco filtros de coluna. Essa troca não altera a origem das linhas da Central.
+
+O serviço `pelegrini-central-estoque-carga.service` grava uma captura privada e retomável em `/var/lib/pelegrini-central-estoque`. Ele lê uma casa por vez com lotes de 200 produtos, pausa de oito segundos e limite de um núcleo por consulta no SQL Server. A amostra com referências de movimento levou 4,119 s para 200 linhas na Transmissão e 6,730 s para 400 linhas na Chevrolet, que tem duas filiais físicas. A captura preserva as linhas por filial, localização, custos e as últimas datas de movimento, compra, venda e transferência. As referências dos movimentos permitem identificar os produtos afetados por edições ou exclusões no RSYS.
+
+Os arquivos dessa captura ainda não atendem à Central. Antes da publicação, reconciliar a captura pelo Change Tracking desde a versão de origem, reproduzir a classificação baseada nos movimentos recentes e conferir os totais e os filtros do Consolidado e do Detalhado no navegador nas duas casas.
