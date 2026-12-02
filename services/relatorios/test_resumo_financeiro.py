@@ -16,7 +16,7 @@ from carregar_pedidos_abertos import _gravar as gravar_pedidos, preparar as prep
 from duplicatas_rsys import CAMPOS_TITULO
 from historico import RelatorioVencido, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
-from resumo_financeiro import BRASIL, _pedidos, consultar
+from resumo_financeiro import BRASIL, _pedidos, _titulos, consultar
 from resumo_vigente import DiagnosticosVigentes
 from servidor import servidor
 
@@ -134,6 +134,31 @@ class ResumoFinanceiroTest(TestCase):
         self.assertEqual(painel['clientes'][1]['pontualidadeScore'], 100)
         self.assertEqual({a['tipo'] for a in painel['alertas']}, {'CONCENTRACAO', 'CLIENTE_RISCO'})
         self.assertAlmostEqual(sum(f['percentual'] for f in painel['funil']), 100)
+
+    def test_perfil_do_cliente_conserva_metricas_na_troca_de_pagina_e_filial(self):
+        primeira = self.ler(2, visao='perfil-cliente', cliente=' 002 ', limite=1, ordem='vencimento')
+        segunda = self.ler(2, visao='perfil-cliente', cliente='002', limite=1, inicio_pagina=1,
+                           ordem='vencimento', versao=primeira['versao'])
+        d1, d2 = primeira['dados'], segunda['dados']
+        self.assertEqual(d1['perfil'], d2['perfil'])
+        perfil = d1['perfil']
+        self.assertEqual((perfil['cliente'], perfil['primeiraOperacao'], perfil['ultimaOperacao']),
+                         ('Comércio Dois', '2008-01-01', '2026-12-01'))
+        self.assertEqual((perfil['qtdDuplicatas'], perfil['qtdPagasEmAtraso'], perfil['atrasoMedioHistorico']), (3, 1, 1))
+        self.assertEqual((perfil['totalAberto'], perfil['totalRecebido']), (183, 115))
+        self.assertEqual(d1['totais']['pedidos_centavos'], 4002)
+        self.assertNotEqual(d1['itens'][0]['codigo'],d2['itens'][0]['codigo'])
+        filial_sem_cliente = self.ler(3, visao='perfil-cliente', cliente='002')['dados']
+        self.assertEqual(filial_sem_cliente['itens'], [])
+        self.assertEqual(filial_sem_cliente['perfil']['cliente'], '002')
+        with self.assertRaises(ValueError):
+            self.ler(2, visao='perfil-cliente')
+
+    def test_perfil_usa_indice_da_filial_e_do_cliente(self):
+        with closing(sqlite3.connect(self.arquivo)) as db:
+            plano = [linha[-1] for linha in db.execute('EXPLAIN QUERY PLAN ' + _titulos([2],None,None,'002'),
+                                                       {'hoje': '2026-12-02', 'cliente': '002'})]
+        self.assertTrue(any('duplicatas_por_cliente' in passo and '<expr>=?' in passo for passo in plano), plano)
 
     def test_diagnostico_pronto_expira_por_idade_e_isola_as_filiais(self):
         agora = datetime.now(timezone.utc)

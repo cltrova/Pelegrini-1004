@@ -61,6 +61,8 @@ def preparar(destino):
             ON Duplicatas(Empresa,TipoDuplicata,DataDocumento,CodDuplicata);
         CREATE INDEX IF NOT EXISTS duplicatas_por_nota
             ON Duplicatas(Empresa,TipoControle,CodControle,TipoDuplicata);
+        CREATE INDEX IF NOT EXISTS duplicatas_por_cliente
+            ON Duplicatas(Empresa,TipoDuplicata,trim(CodEntidade),DataVencimento,CodDuplicata);
         CREATE INDEX IF NOT EXISTS duplicatas_por_pedido
             ON Duplicatas(Empresa,CodPedido,TipoDuplicata) WHERE CodPedido>0;
         CREATE INDEX IF NOT EXISTS notas_duplicatas_por_pedido

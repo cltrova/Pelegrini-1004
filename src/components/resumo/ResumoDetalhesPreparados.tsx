@@ -6,13 +6,15 @@ import { PedidosAbertosTable } from '@/components/resumo/PedidosAbertosTable';
 import { ResumoDuplicatasTable } from '@/components/resumo/ResumoDuplicatasTable';
 import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
 import { supabase } from '@/integrations/supabase/client';
-import type { AgingFaixa, AlertaCritico, ClienteRisco, DuplicataAgregada, FunilSegmento, PDDResultado,
+import type { AgingFaixa, AlertaCritico, ClienteAnalytics, ClienteRisco, DuplicataAgregada, FunilSegmento, PDDResultado,
   PedidoAberto, ProjecaoBucket, ResumoFilters, ResumoKPIs } from '@/types/resumo';
 
 const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
 const ORDEM = { cliente: 'cliente', dataVencimento: 'vencimento', valor: 'valor', situacao: 'situacao' } as const;
 type Visao = 'duplicatas' | 'pedidos';
 type Ordem = keyof typeof ORDEM;
+export type FontePerfilFinanceiro = { empresa: string; usuario: string };
+export const TITULOS_POR_PERFIL = 25;
 
 export function filiaisDoResumo(empresa: string) {
   return empresa === '1004' ? [FILIAIS[1]] : [FILIAIS[2], FILIAIS[3]];
@@ -32,6 +34,7 @@ interface Linha {
   vencimento?: string | null;
   pagamento?: string | null;
   saldo?: number | null;
+  original?: number | null;
   recebido?: number | null;
   pedido?: number | null;
   valor?: number | null;
@@ -60,6 +63,7 @@ interface Resposta {
   pagina: number;
   hoje: string;
   diagnostico?: Diagnostico;
+  perfil?: ClienteAnalytics;
 }
 
 async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
@@ -102,7 +106,17 @@ async function carregar(consulta: URLSearchParams, usuario: string, pagina: numb
       projecao: d.projecao.map((f: ProjecaoBucket) => ({ ...f, ateDias: f.ateDias ?? Infinity })),
     };
   }
-  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico };
+  let perfil: ClienteAnalytics | undefined;
+  if (consulta.get('visao') === 'perfil-cliente') {
+    const codigo = consulta.get('cliente');
+    if (body.perfil?.codCliente !== codigo || typeof body.perfil?.cliente !== 'string' ||
+        !Number.isSafeInteger(body.perfil?.qtdDuplicatas) || !Number.isFinite(body.perfil?.pontualidadeScore) ||
+        body.itens.some((item: Linha) => item.cliente !== codigo)) {
+      throw new Error('Perfil financeiro indisponível para este cliente.');
+    }
+    perfil = body.perfil;
+  }
+  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico, perfil };
 }
 
 export function useResumoDiagnosticoPreparado(empresa: string, usuario: string, filial: string, habilitado: boolean) {
@@ -128,6 +142,33 @@ function diasCorridos(hoje: string, data?: string | null) {
 
 function centavos(valor?: number | null) {
   return typeof valor === 'number' && Number.isSafeInteger(valor) ? valor / 100 : 0;
+}
+
+function tituloDaCarteira(item: Linha, hoje: string): DuplicataAgregada {
+  return {
+    id: String(item.codigo), cliente: item.nome_cliente || item.cliente || '—', codCliente: item.cliente ?? '',
+    empresas: [FILIAIS[item.filial]], valor: centavos(item.saldo), valorRecebido: centavos(item.recebido),
+    status: item.pagamento ? 'PAGO' : 'A_RECEBER', data: item.documento, dataVencimento: item.vencimento ?? null,
+    dataPagamento: item.pagamento ?? null, diasAtraso: item.pagamento ? 0 : diasCorridos(hoje, item.vencimento),
+    pedidosVinculados: item.pedido ? [String(item.pedido)] : [], situacao: item.situacao ?? 'a_vencer',
+  };
+}
+
+export function useResumoPerfilPreparado(fonte: FontePerfilFinanceiro | undefined, cliente: string, pagina: number, versao?: string) {
+  const query = useQuery({
+    queryKey: ['resumo-perfil-vps', fonte?.empresa, fonte?.usuario, cliente, pagina, versao],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ cod_empresa_bi: fonte!.empresa, visao: 'perfil-cliente', cliente,
+        limit: String(TITULOS_POR_PERFIL), offset: String(pagina * TITULOS_POR_PERFIL), ordem: 'vencimento', direcao: 'desc' });
+      const dados = await carregar(params, fonte!.usuario, pagina, versao, signal);
+      return { perfil: dados.perfil!, titulos: dados.itens.map(item => ({ ...tituloDaCarteira(item, dados.hoje), valor: centavos(item.original) })),
+        origem: dados.origem, versao: dados.versao, pagina: dados.pagina, total: dados.totais.titulos };
+    },
+    enabled: !!fonte && !!cliente, retry: false, staleTime: 15_000, refetchInterval: 30_000, placeholderData: keepPreviousData,
+  });
+  const vigente = useOrigemVigente(query.data?.origem);
+  return { ...query, data: vigente && !query.isError ? query.data : undefined,
+    error: query.error ?? (!vigente ? new Error('O perfil financeiro aguarda atualização.') : null) };
 }
 
 export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atualizacao = 0 }: {
@@ -191,13 +232,7 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
     setPagina(nova);
   };
   if (duplicatas) {
-    const linhas: DuplicataAgregada[] = dados.itens.map(item => ({
-      id: String(item.codigo), cliente: item.nome_cliente || item.cliente || '—', codCliente: item.cliente ?? '',
-      empresas: [FILIAIS[item.filial]], valor: centavos(item.saldo), valorRecebido: centavos(item.recebido),
-      status: item.pagamento ? 'PAGO' : 'A_RECEBER', data: item.documento, dataVencimento: item.vencimento ?? null,
-      dataPagamento: item.pagamento ?? null, diasAtraso: item.pagamento ? 0 : diasCorridos(hoje, item.vencimento),
-      pedidosVinculados: item.pedido ? [String(item.pedido)] : [], situacao: item.situacao ?? 'a_vencer',
-    }));
+    const linhas = dados.itens.map(item => tituloDaCarteira(item, hoje));
     return <div aria-busy={consulta.isFetching}><ResumoDuplicatasTable duplicatas={linhas} paginaRemota={{
       pagina: dados.pagina, total: dados.totais.titulos, aberto: centavos(dados.totais.saldo_aberto_centavos),
       recebido: centavos(dados.totais.recebido_centavos), ordem, direcao, selecionar,

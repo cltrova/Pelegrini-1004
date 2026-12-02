@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ResumoDetalhesPreparados } from './ResumoDetalhesPreparados';
+import { ResumoDetalhesPreparados, useResumoPerfilPreparado } from './ResumoDetalhesPreparados';
 import type { ResumoFilters } from '@/types/resumo';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({
@@ -42,5 +43,32 @@ it('consulta filtros na VPS e mantém o total do recorte ao trocar de página', 
   expect(String(fetcher.mock.calls[2][0])).not.toContain('versao=');
   expect(screen.getByText('Página 2 de 2')).toBeInTheDocument();
   tela.unmount();
+  client.clear();
+});
+
+it('consulta e pagina somente os títulos do cliente selecionado', async () => {
+  const resposta = (codigo: string, cliente: string) => Response.json({
+    cod_empresa_bi: '10041', filiais: [2, 3], hoje: '2026-12-02',
+    perfil: { codCliente: '001', cliente: 'Metal Peças', qtdDuplicatas: 26, pontualidadeScore: 90 },
+    itens: [{ filial: 2, codigo, cliente, documento: '2020-02-01', original: 1200, saldo: 0 }],
+    totais: { titulos: 26, saldo_aberto_centavos: 0, recebido_centavos: 1200, pedidos_abertos: 0, pedidos_centavos: 0 },
+  }, { headers: { 'X-Data-As-Of': new Date().toISOString(), 'X-Data-Version': 'p1' } });
+  const fetcher = vi.fn().mockResolvedValueOnce(resposta('A', '001')).mockResolvedValueOnce(resposta('B', '002'));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { result, rerender, unmount } = renderHook(({ pagina, versao }: { pagina: number; versao?: string }) =>
+    useResumoPerfilPreparado({ empresa: '10041', usuario: 'usuario' }, '001', pagina, versao), {
+    initialProps: { pagina: 0 },
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.data?.titulos[0]?.valor).toBe(12));
+  expect(result.current.data?.perfil.qtdDuplicatas).toBe(26);
+  rerender({ pagina: 1, versao: 'p1' });
+  await waitFor(() => expect(result.current.error?.message).toContain('cliente'));
+  expect(result.current.data).toBeUndefined();
+  expect(fetcher.mock.calls[0][0]).toContain('visao=perfil-cliente&cliente=001');
+  expect(fetcher.mock.calls[1][0]).toContain('offset=25');
+  expect(fetcher.mock.calls[1][0]).toContain('versao=p1');
+  unmount();
   client.clear();
 });

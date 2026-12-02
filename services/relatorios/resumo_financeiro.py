@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
-from resumo_diagnostico import diagnosticar
+from resumo_diagnostico import diagnosticar, perfil_cliente
 
 
 VALOR_PEDIDO = CAMPOS.index('ValorTotalPedido')
@@ -54,8 +54,9 @@ def _fim_exclusivo(fim):
     return ((fim + timedelta(days=1)).isoformat() if fim < date.max else '9999-12-31T24:00:00') if fim else None
 
 
-def _titulos(filiais, inicio, fim):
+def _titulos(filiais, inicio, fim, cliente=''):
     periodo = _intervalo('D.DataDocumento', inicio, fim)
+    filtro_cliente = ' AND trim(D.CodEntidade)=:cliente' if cliente else ''
     lista = ','.join(map(str, filiais))
     return f'''SELECT D.Empresa filial,D.CodDuplicata codigo,trim(D.CodEntidade) cliente,C.nome nome_cliente,D.CodVendInterno vendedor,
         D.DataDocumento documento,IIF(D.DataVencimento>='1901-01-01',D.DataVencimento,NULL) vencimento,
@@ -71,17 +72,18 @@ def _titulos(filiais, inicio, fim):
         FROM Duplicatas D LEFT JOIN notas_duplicatas N
           ON N.empresa=D.Empresa AND N.tipo=D.TipoControle AND N.controle=D.CodControle
         LEFT JOIN clientes_duplicatas C ON C.codigo=trim(D.CodEntidade)
-        WHERE D.Empresa IN ({lista}) AND D.TipoDuplicata={RECEBER}{periodo}'''
+        WHERE D.Empresa IN ({lista}) AND D.TipoDuplicata={RECEBER}{periodo}{filtro_cliente}'''
 
 
-def _pedidos(filiais, inicio, fim):
+def _pedidos(filiais, inicio, fim, cliente=''):
     periodo = _intervalo('P.data', inicio, fim)
+    filtro_cliente = ' AND trim(P.cliente)=:cliente' if cliente else ''
     # O + remove a afinidade do lado direito, preservando a busca pelas chaves brutas do título.
     return ' UNION ALL '.join(f'''SELECT {f} filial,P.pedido codigo,P.data documento,P.cliente,P.interno vendedor,
         json_extract(E.dados,'$[0]') nome_cliente,
         centavos(json_extract(P.dados,'$[{VALOR_PEDIDO}]')) valor
         FROM p{f}.pedidos P LEFT JOIN p{f}.cadastros E ON E.tabela='Entidades' AND E.codigo=P.cliente
-        WHERE P.pedido>0{periodo} AND NOT EXISTS (
+        WHERE P.pedido>0{periodo}{filtro_cliente} AND NOT EXISTS (
             SELECT 1 FROM Duplicatas D WHERE D.Empresa={f} AND D.TipoDuplicata={RECEBER}
               AND D.CodPedido=+P.pedido AND D.CodPedido>0
         ) AND NOT EXISTS (
@@ -111,31 +113,34 @@ def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
               limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
               venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc', desde_versao=None,
-              derivar_filial=False):
+              derivar_filial=False, cliente=''):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
-            or visao not in ('resumo','diagnostico','duplicatas','pedidos')
+            or visao not in ('resumo','diagnostico','duplicatas','pedidos','perfil-cliente')
             or type(limite) is not int or not 1 <= limite <= 500
             or type(inicio_pagina) is not int or not 0 <= inicio_pagina <= 2_147_483_647):
         raise ValueError('Escopo, intervalo ou página financeira inválidos')
+    cliente = cliente.strip()
     if (status not in STATUS or ordem not in ORDENS or direcao not in ('asc','desc') or len(busca) > 100
             or (venc_inicio is not None and type(venc_inicio) is not date) or (venc_fim is not None and type(venc_fim) is not date)
             or (venc_inicio is not None and venc_fim is not None and venc_inicio > venc_fim)
             or len(anos) > 100 or any(not re.fullmatch(r'[0-9]{4}', ano) for ano in anos)
             or len(meses) > 12 or any(not re.fullmatch(r'0[1-9]|1[0-2]', mes) for mes in meses)
-            or (visao == 'pedidos' and ordem != 'documento')):
+            or (visao == 'pedidos' and ordem != 'documento')
+            or (cliente and (len(cliente) > 32 or not cliente.isprintable()))
+            or (visao == 'perfil-cliente' and not cliente)):
         raise ValueError('Filtro ou ordenação financeira inválidos')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
     agora = agora or datetime.now(timezone.utc)
     busca = busca.strip().casefold()
     params = dict(inicio=inicio.isoformat() if inicio else None, fim=_fim_exclusivo(fim),
                   hoje=agora.astimezone(BRASIL).date().isoformat(), limite=limite, inicio_pagina=inicio_pagina,
-                  busca=busca, anos=json.dumps(anos), meses=json.dumps(meses),
+                  busca=busca, anos=json.dumps(anos), meses=json.dumps(meses), cliente=cliente,
                   venc_inicio=venc_inicio.isoformat() if venc_inicio else None, venc_fim=_fim_exclusivo(venc_fim))
-    titulos = _filtrar_titulos(_titulos(filiais, inicio, fim), status, busca if visao != 'pedidos' else '',
+    titulos = _filtrar_titulos(_titulos(filiais, inicio, fim, cliente), status, busca if visao != 'pedidos' else '',
                               anos, meses, venc_inicio, venc_fim)
-    pendentes = _pedidos(filiais, inicio, fim)
+    pendentes = _pedidos(filiais, inicio, fim, cliente)
     if busca and visao == 'pedidos':
         pendentes = f'''SELECT * FROM ({pendentes}) WHERE
             instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0'''
@@ -174,6 +179,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             itens = []
             totais = {**totais_titulos, **totais_pedidos}
             diagnostico = diagnosticar(db, titulos, params, totais) if visao == 'diagnostico' else None
+            perfil = perfil_cliente(db, titulos, params, totais) if visao == 'perfil-cliente' else None
             escopo_equivalente = None
             if diagnostico is not None and derivar_filial and len(filiais) > 1:
                 filiais_com_dados = [f for f in filiais if db.execute('''SELECT 1 FROM Duplicatas
@@ -183,8 +189,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                     f = filiais_com_dados[0]
                     estado_local = origens[0], origens[1 + filiais.index(f)]
                     escopo_equivalente = f, min(d for d, _ in estado_local), '|'.join(v for _, v in estado_local)
-            if visao in ('duplicatas','pedidos'):
-                consulta = titulos if visao == 'duplicatas' else pendentes
+            if visao in ('duplicatas','pedidos','perfil-cliente'):
+                consulta = pendentes if visao == 'pedidos' else titulos
                 itens = [dict(r) for r in db.execute(f'''SELECT * FROM ({consulta})
                     ORDER BY {ORDENS[ordem]} {direcao},filial,codigo LIMIT :limite OFFSET :inicio_pagina''', params)]
     except sqlite3.DatabaseError as erro:
@@ -192,6 +198,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
     dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'], itens=itens, totais=totais)
     if diagnostico is not None:
         dados['diagnostico'] = diagnostico
+    if perfil is not None:
+        dados['perfil'] = perfil
     resultado = dict(dados=dados, origem=dados_em, versao=versao_atual)
     if escopo_equivalente:
         f, origem, identificador = escopo_equivalente

@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
+import { TITULOS_POR_PERFIL, useResumoPerfilPreparado, type FontePerfilFinanceiro } from './ResumoDetalhesPreparados';
 import { ClienteAnalytics, DuplicataAgregada, ClassificacaoCliente, PedidoAberto } from '@/types/resumo';
 import { formatCurrency, formatInteger, formatPercent } from '@/utils/formatters';
 import { Search, ArrowUp, ArrowDown, ArrowUpDown, Users, X } from 'lucide-react';
@@ -14,6 +17,7 @@ interface Props {
   duplicatas: DuplicataAgregada[];
   pedidos?: PedidoAberto[];
   empresas?: string[];
+  fontePerfil?: FontePerfilFinanceiro;
 }
 
 const CLASS_COLORS: Record<ClassificacaoCliente, string> = {
@@ -55,7 +59,7 @@ interface ClienteRow extends ClienteAnalytics {
   fQtdPedidos: number;
 }
 
-export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas = [] }: Props) {
+export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas = [], fontePerfil }: Props) {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<ClassificacaoCliente | 'TODOS'>('TODOS');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
@@ -406,8 +410,10 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
 
       {/* Drawer de detalhe */}
       <ClienteDetalheDrawer
+        key={selected?.codCliente || selected?.cliente}
         cliente={selected}
         duplicatas={duplicatas}
+        fonte={fontePerfil}
         onClose={() => setSelected(null)}
       />
     </div>
@@ -487,35 +493,55 @@ function ScoreBadge({ score, classificacao }: { score: number; classificacao: Cl
 /* ============== Drawer ============== */
 
 function ClienteDetalheDrawer({
-  cliente, duplicatas, onClose,
-}: { cliente: ClienteAnalytics | null; duplicatas: DuplicataAgregada[]; onClose: () => void }) {
-  const open = !!cliente;
+  cliente: selecionado, duplicatas, fonte, onClose,
+}: { cliente: ClienteAnalytics | null; duplicatas: DuplicataAgregada[]; fonte?: FontePerfilFinanceiro; onClose: () => void }) {
+  const [pagina, setPagina] = useState(0);
+  const [versao, setVersao] = useState<string>();
+  const preparado = Boolean(fonte && selecionado?.codCliente);
+  const consulta = useResumoPerfilPreparado(fonte, selecionado?.codCliente ?? '', pagina, versao);
+  const cliente = preparado ? consulta.data?.perfil : selecionado;
 
-  const dupsCliente = useMemo(() => {
-    if (!cliente) return [];
+  const legados = useMemo(() => {
+    if (preparado || !selecionado) return [];
     return duplicatas
-      .filter((d) => (d.codCliente || d.cliente) === (cliente.codCliente || cliente.cliente))
+      .filter((d) => (d.codCliente || d.cliente) === (selecionado.codCliente || selecionado.cliente))
       .sort((a, b) => {
         const da = a.dataVencimento ? new Date(a.dataVencimento).getTime() : 0;
         const db = b.dataVencimento ? new Date(b.dataVencimento).getTime() : 0;
         return db - da;
       });
-  }, [cliente, duplicatas]);
+  }, [preparado, selecionado, duplicatas]);
 
-  if (!cliente) return null;
+  const dupsCliente = consulta.data?.titulos ?? legados;
+  const total = consulta.data?.total ?? dupsCliente.length;
+  const atual = consulta.data?.pagina ?? 0;
+  const paginas = Math.max(1, Math.ceil(total / TITULOS_POR_PERFIL));
+  useEffect(() => {
+    if (consulta.data && !consulta.isPlaceholderData && pagina >= paginas) setPagina(paginas - 1);
+  }, [consulta.data, consulta.isPlaceholderData, pagina, paginas]);
+  if (!selecionado) return null;
+  const navegar = (destino: number) => {
+    if (consulta.isPlaceholderData || !consulta.data) return;
+    setVersao(consulta.data.versao);
+    setPagina(destino);
+  };
 
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="financial-overlay w-full sm:max-w-2xl overflow-y-auto">
         <SheetHeader>
           <SheetTitle className="text-left">
             <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground mb-1">
               Perfil de Cliente
             </div>
-            <div className="text-xl font-medium">{cliente.cliente || '—'}</div>
+            <div className="text-xl font-medium">{cliente?.cliente || selecionado.cliente || '—'}</div>
           </SheetTitle>
         </SheetHeader>
 
+        {preparado && consulta.error && <ErrorState title="Perfil financeiro indisponível" message={consulta.error.message}
+          onRetry={() => consulta.refetch()} />}
+        {preparado && !consulta.error && !cliente && <LoadingState message="Carregando perfil financeiro" variant="content" />}
+        {cliente && <div aria-busy={preparado && consulta.isFetching}>
         {/* Score Hero */}
         <div className={cn('mt-5 p-5 rounded-lg border', CLASS_COLORS[cliente.classificacao])}>
           <div className="flex items-center justify-between">
@@ -568,7 +594,7 @@ function ClienteDetalheDrawer({
         {/* Timeline */}
         <div className="mt-5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-3">
-            Histórico de Duplicatas ({dupsCliente.length})
+            Histórico de Duplicatas ({formatInteger(total)})
           </div>
           <div className="border-l-2 border-border ml-2 pl-4 space-y-3 max-h-[400px] overflow-y-auto">
             {dupsCliente.map((d) => {
@@ -577,7 +603,7 @@ function ClienteDetalheDrawer({
                 d.situacao === 'vencida' ? 'rose' :
                 d.situacao === 'vence_hoje' ? 'amber' : 'sky';
               return (
-                <div key={d.id} className="relative">
+                <div key={`${d.empresas.join(',')}:${d.id}`} className="relative">
                   <div
                     className={cn(
                       'absolute -left-[22px] size-3 rounded-full border-2 border-background',
@@ -608,7 +634,19 @@ function ClienteDetalheDrawer({
               );
             })}
           </div>
+          {preparado && paginas > 1 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Página {atual + 1} de {paginas}</span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={atual === 0 || consulta.isFetching}
+                  onClick={() => navegar(atual - 1)}>Anterior</Button>
+                <Button variant="outline" size="sm" disabled={atual + 1 >= paginas || consulta.isFetching}
+                  onClick={() => navegar(atual + 1)}>Próxima</Button>
+              </div>
+            </div>
+          )}
         </div>
+        </div>}
       </SheetContent>
     </Sheet>
   );

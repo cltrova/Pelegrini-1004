@@ -229,7 +229,8 @@ export default function ResumoPage() {
           </TabsContent>
 
           <TabsContent value="clientes" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
-            <AnaliseClienteTab clientes={clientesAnalytics} duplicatas={duplicatas} pedidos={pedidos} empresas={empresasDisponiveis} />
+            <AnaliseClienteTab clientes={clientesAnalytics} duplicatas={duplicatas} pedidos={pedidos} empresas={empresasDisponiveis}
+              fontePerfil={detalhesPreparados && usuarioId ? { empresa: codigo, usuario: usuarioId } : undefined} />
           </TabsContent>
 
           <TabsContent value="duplicatas" className="financial-data-viewport mt-2 min-h-0 flex-1 space-y-3 overflow-auto">

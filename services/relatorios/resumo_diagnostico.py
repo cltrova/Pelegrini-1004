@@ -152,3 +152,37 @@ def diagnosticar(db, titulos, params, totais):
                  ('FATURADO_A_RECEBER','Faturado a Receber',aberto,qtd_abertos), ('RECEBIDO','Recebido',pago,qtd_pagos))]
     return dict(**faixas, kpis=kpis, clientes=ranking, funil=funil,
                 alertas=_alertas(faixas,ranking,criticos,vencido,quantidade_hoje,vencem_hoje))
+
+
+def perfil_cliente(db, titulos, params, totais):
+    """Calcula o perfil e os prazos do cliente antes de paginar a linha do tempo."""
+    linha = db.execute(f'''WITH T AS ({titulos}), P AS (
+        SELECT *,substr(vencimento,1,10) dia_venc,substr(pagamento,1,10) dia_pago,
+            IIF(documento>='1901-01-01',substr(documento,1,10),NULL) dia_documento
+        FROM T)
+        SELECT COUNT(*) titulos, COUNT(pagamento) pagas,
+            COUNT(*) FILTER (WHERE situacao='vencida') vencidas,
+            COUNT(*) FILTER (WHERE dia_pago<=dia_venc) pagas_no_prazo,
+            COUNT(*) FILTER (WHERE dia_pago>dia_venc) pagas_em_atraso,
+            COALESCE(SUM(CAST(julianday(dia_pago)-julianday(dia_venc) AS INTEGER))
+                FILTER (WHERE dia_pago>dia_venc),0) atraso_historico,
+            COALESCE(SUM(CAST(julianday(:hoje)-julianday(dia_venc) AS INTEGER))
+                FILTER (WHERE situacao='vencida'),0) atraso_atual,
+            COALESCE(CAST(julianday(:hoje)-julianday(MIN(dia_venc) FILTER (WHERE situacao='vencida')) AS INTEGER),0) maior_atraso,
+            COALESCE(SUM(CAST(julianday(dia_venc)-julianday(dia_documento) AS INTEGER)),0) prazo_acordado,
+            COALESCE(SUM(CAST(julianday(dia_pago)-julianday(dia_documento) AS INTEGER)),0) prazo_real,
+            MIN(dia_documento) primeira_operacao,MAX(dia_documento) ultima_operacao FROM P''', params).fetchone()
+    score, classificacao = _comportamento(linha)
+    nome = (db.execute('SELECT nome FROM clientes_duplicatas WHERE codigo=?', (params['cliente'],)).fetchone()
+            if linha['titulos'] or totais['pedidos_abertos'] else None)
+    comparaveis = linha['pagas_no_prazo'] + linha['pagas_em_atraso']
+    return dict(codCliente=params['cliente'], cliente=(nome[0] if nome else None) or params['cliente'],
+        totalAberto=totais['saldo_aberto_centavos']/100, totalVencido=totais['saldo_vencido_centavos']/100,
+        totalRecebido=totais['recebido_centavos']/100, qtdDuplicatas=linha['titulos'], qtdPagas=linha['pagas'],
+        qtdVencidas=linha['vencidas'], qtdPagasNoPrazo=linha['pagas_no_prazo'], qtdPagasEmAtraso=linha['pagas_em_atraso'],
+        atrasoMedioHistorico=_dividir(linha['atraso_historico'],linha['pagas_em_atraso']),
+        atrasoMedioAtual=_dividir(linha['atraso_atual'],linha['vencidas']), maiorAtraso=linha['maior_atraso'],
+        prazoMedioAcordado=_dividir(linha['prazo_acordado'],linha['titulos']),
+        prazoMedioReal=_dividir(linha['prazo_real'],linha['pagas']), pontualidadeScore=score,
+        classificacao=classificacao, percentualNoPrazo=100*_dividir(linha['pagas_no_prazo'],comparaveis) if comparaveis else 100,
+        primeiraOperacao=linha['primeira_operacao'], ultimaOperacao=linha['ultima_operacao'])
