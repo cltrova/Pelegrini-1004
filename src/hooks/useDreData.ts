@@ -394,7 +394,7 @@ export function useDreData() {
     ? '1004'
     : String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
   const configuracao = import.meta.env.VITE_DRE_PREPARADA;
-  const preparada = !!empresa?.modulo_dre &&
+  const preparada = (isMaster || !!empresa?.modulo_dre) &&
     ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo);
   const consulta = useQuery({
     queryKey: ['dre', preparada ? codigo : codEmpresaAtiva, filialAtiva, empresa?.endpoint_url, empresa?.json_path_dre,
