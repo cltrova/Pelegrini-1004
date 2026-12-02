@@ -73,5 +73,6 @@ if __name__ == '__main__':
             estado = db.execute('SELECT carregado FROM estado').fetchone()
             if not estado or not estado[0]:
                 raise SystemExit(0)
+        db.execute('PRAGMA journal_mode=WAL')
         print(sincronizar(db, args.empresa, lambda: conectar(args.sql, args.empresa, timeout=15,
                                                            porta_tunel=args.tunel)), flush=True)

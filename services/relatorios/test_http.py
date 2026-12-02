@@ -63,7 +63,7 @@ class RelatoriosHttpTest(unittest.TestCase):
 
 class EstoqueHttpTest(unittest.TestCase):
     def setUp(self):
-        self.server = servidor({}, 't' * 48, 0, estoque={'1004': object()})
+        self.server = servidor({}, 't' * 48, 0, estoque={'1004': object()}, central=Path('/tmp'))
         Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -93,6 +93,23 @@ class EstoqueHttpTest(unittest.TestCase):
             with self.subTest(query=query), self.assertRaises(HTTPError) as erro:
                 self.get(query, token)
             self.assertEqual(erro.exception.code, status)
+
+    def test_central_aceita_multisselecao_so_depois_de_autorizar_a_empresa(self):
+        origem = datetime.now(timezone.utc)
+        consulta = 'cod_empresa_bi=1004&painel=central&modo=detalhado&formato=pagina&marca=A&marca=B'
+        with patch('central_estoque.consultar_central', return_value={
+            'dados': {'origem_dados': origem.isoformat(), 'total_itens': 32}, 'origem': origem, 'versao': '8:9'
+        }) as consultar:
+            for query, token, status in [(consulta, 'indevido', 401),
+                    (consulta.replace('1004','10041'), 't' * 48, 403), (consulta + '&filial=2', 't' * 48, 422)]:
+                with self.subTest(query=query), self.assertRaises(HTTPError) as erro:
+                    self.get(query, token)
+                self.assertEqual(erro.exception.code, status)
+            consultar.assert_not_called()
+            with self.get(consulta) as resposta:
+                self.assertEqual(resposta.headers['X-Data-As-Of'], origem.isoformat())
+                self.assertEqual(json.load(resposta)['total_itens'], 32)
+            self.assertEqual(consultar.call_args.args[2].listas['marca'], {'a','b'})
 
     def test_usuarios_simultaneos_compartilham_consulta_sem_misturar_filtros(self):
         origem = datetime.now(timezone.utc)

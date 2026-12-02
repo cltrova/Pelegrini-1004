@@ -25,11 +25,11 @@ FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_
 
 class CacheEstoque:
     """Compartilha consultas iguais e limita o trabalho simultâneo na VPS."""
-    def __init__(self):
+    def __init__(self, simultaneas=2):
         self._lock = Lock()
         self._ativos = {}
         self._resultados = OrderedDict()
-        self._limite = BoundedSemaphore(2)
+        self._limite = BoundedSemaphore(simultaneas)
 
     def obter(self, chave, calcular, *, renovar=False):
         while True:
@@ -108,12 +108,13 @@ def aceita_gzip(header):
     return False
 
 
-def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None):
+def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(10)
     cache_estoque = cache_estoque or CacheEstoque()
+    cache_central = CacheEstoque(simultaneas=1) if central is not None else None
     rotas = {ROTA: bases}
     if produtividade is not None:
         rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
@@ -168,12 +169,14 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             try:
                 filtros = (FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
-                pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(filtros))
-                if set(pares) - filtros or any(len(v) != 1 for v in pares.values()):
+                aceita_central = url.path == ROTA_ESTOQUE and central is not None
+                pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=256 if aceita_central else len(filtros))
+                pagina_central = aceita_central and pares.get('painel') == ['central']
+                if not pagina_central and (set(pares) - filtros or any(len(v) != 1 for v in pares.values())):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {key: value[0] for key, value in pares.items()}
                 meses = int(params.get('periodo_meses', 3))
-                giro = url.path == ROTA_ESTOQUE and 'painel' in params
+                giro = url.path == ROTA_ESTOQUE and 'painel' in params and not pagina_central
                 if giro and (params['painel'] != 'giro' or params.get('cod_empresa_bi') != '10041'
                         or meses != 3 or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
                     raise ValueError('Recorte de Giro inválido')
@@ -228,6 +231,11 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     dados = consultar_produtividade(base, int(filial), params.get('data_ini'), params.get('data_fim'),
                         params.get('visao','resumo'), offset, limit, versao)
                     resultado = {'dados': dados, 'origem': datetime.fromisoformat(dados['origem_dados']), 'versao': dados['versao']}
+                elif pagina_central:
+                    from central_estoque import consultar_central, ler_filtros
+                    filtros_central = ler_filtros(pares, empresa)
+                    chave = (base, 'central', tuple(sorted((k, tuple(v)) for k, v in pares.items())))
+                    resultado = cache_central.obter(chave, lambda: consultar_central(base, central, filtros_central))
                 elif giro:
                     from giro_chevrolet import primeira_pagina
                     resultado = cache_estoque.obter((base, 'giro', params.get('recorte','')), lambda: primeira_pagina(base, filtros=filtros_giro))
@@ -274,6 +282,7 @@ def main():
     parser.add_argument('--estoque-diretorio', type=Path)
     parser.add_argument('--estoque-sql-credencial', type=Path)
     parser.add_argument('--estoque-porta-tunel', type=int)
+    parser.add_argument('--estoque-central-diretorio', type=Path)
     parser.add_argument('--somente-estoque', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
@@ -288,6 +297,8 @@ def main():
         parser.error('Estoque exige diretório e credencial SQL')
     if options.somente_estoque and (not options.estoque_diretorio or options.somente_produtos):
         parser.error('--somente-estoque exige a configuração de estoque')
+    if options.estoque_central_diretorio and not options.estoque_diretorio:
+        parser.error('Central exige a réplica de movimentos de estoque')
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     with ExitStack() as cleanup:
         bases = {} if options.somente_produtos or options.somente_estoque else {
@@ -324,7 +335,8 @@ def main():
                 options.estoque_sql_credencial, porta_tunel=options.estoque_porta_tunel,
                 preparar_abertura=preparar_abertura))
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      produtos=produtos, estoque=estoque, cache_estoque=cache_estoque) as api:
+                      produtos=produtos, estoque=estoque, cache_estoque=cache_estoque,
+                      central=options.estoque_central_diretorio) as api:
             api.serve_forever()
 
 

@@ -4,13 +4,13 @@ import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { defaultStockPageQuery, type StockPageQuery } from '@/components/operacional/estoque/stockPagedApi';
 import { estoqueFixtureComTresItens, giroFixture } from '@/components/operacional/estoque/estoqueFixtures';
-const context = vi.hoisted(() => ({ filial: 'chevrolet' }));
-vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: '1004', modulo_operacional: true, vps_cliente_identificador: 'pelegrini' }, codEmpresaAtiva: '1004', isLoading: false }) }));
+const context = vi.hoisted(() => ({ filial: 'chevrolet', usuario: '' }));
+vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: '1004', modulo_operacional: true, vps_cliente_identificador: 'pelegrini' }, codEmpresaAtiva: '1004', isLoading: false, usuarioId: context.usuario || undefined }) }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: context.filial }) }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: null } }) } } }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: context.usuario ? { user: { id: context.usuario }, access_token: 'teste' } : null } }) } } }));
 vi.mock('@/utils/apiEndpointResolver', () => ({ buildApiProxyUrl: (_: unknown, path: string) => `https://api.test${path}` }));
 import { useEstoqueData } from './useEstoqueData';
-afterEach(() => { vi.unstubAllGlobals(); context.filial = 'chevrolet'; });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); context.filial = 'chevrolet'; context.usuario = ''; });
 const version = { release: 'pelegrini-estoque-colunas-20261109-r15', formatos_estoque: ['pagina'], ordenacoes_adicionais: ['grupo_marca_produto'], filtros_coluna: { multipla: ['grupo', 'marca', 'filial', 'localizacao', 'situacao'] } };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 
@@ -78,4 +78,30 @@ it('does not replace a failed filtered page with cached giro or recovery rows', 
   expect(result.current.consolidadoData).toEqual([]);
   expect(result.current.partialSources.consolidado).toBe(false);
   expect(result.current.recoveredSources.consolidado).toBe(false);
+});
+
+it('loads and refreshes Central through the replica without calling the old API on errors', async () => {
+  vi.stubEnv('VITE_ESTOQUE_CENTRAL_PREPARADA', 'true');
+  context.usuario = 'gestor-teste';
+  const origem = new Date(Date.now() - 1000).toISOString();
+  const payload = { release: 'pelegrini-central-replica', cod_empresa_bi: 10041, cod_empresas: [2, 3],
+    origem_dados: origem, pagina: 1, total_itens: 0, total_registros: 0, total_paginas: 0, tamanho_pagina: 50,
+    totais: {}, opcoes: { marcas: [], grupos: [], linhas: [] }, itens: [] };
+  const fetcher = vi.fn<(url: string) => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(JSON.stringify(payload), { headers: { 'X-Data-As-Of': origem } }))
+    .mockImplementation(async () => json({}, 503));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useEstoqueData(3, 'central', undefined, 'detalhado'),
+    { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(fetcher.mock.calls[0][0]).toContain('painel=central');
+  expect(result.current.stockColumnFiltersSupported).toBe(true);
+  await waitFor(() => expect(result.current.stockPage?.origem_dados,
+    String(result.current.sourceErrors.detalhado)).toBe(origem));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.sourceErrors.detalhado).toBeTruthy());
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/operacional/preparado/estoque?')
+    && url.includes('painel=central') && url.includes('modo=detalhado'))).toBe(true);
 });

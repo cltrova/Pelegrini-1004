@@ -142,8 +142,23 @@ async function fetchPelegriniStockPage(
   viewMode: ViewMode,
   filters: StockPageQuery,
   signal?: AbortSignal,
+  usuarioPreparado?: string,
 ): Promise<PelegriniStockPage> {
   const params = buildStockPageParams(codEmpresaBi, filters);
+  if (usuarioPreparado) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session || session.user.id !== usuarioPreparado) throw new PreparedStockError(401);
+    params.set('painel', 'central');
+    params.set('modo', viewMode);
+    const response = await fetch(`/api/operacional/preparado/estoque?${params}`, {
+      signal, cache: 'no-store', headers: { Accept: 'application/json', Authorization: `Bearer ${session.access_token}` },
+    });
+    if (!response.ok) throw new PreparedStockError(response.status);
+    const page = validateStockPage(await response.json(), codEmpresaBi);
+    if (response.headers.get('X-Data-As-Of') !== page.origem_dados || !page.origem_dados
+        || !stockDataIsCurrent(page.origem_dados)) throw new PreparedStockError(503);
+    return page;
+  }
 
   const endpoint = viewMode === 'detalhado' ? 'detalhado' : 'consolidado';
   const path = `/operacional/estoque/${endpoint}?${params.toString()}`;
@@ -374,7 +389,7 @@ export function useEstoqueData(
   const isCT = String(estoqueCompanyCode) === '1004';
   const isPelegriniVps = empresa?.vps_cliente_identificador === 'pelegrini';
   const overviewPreparado = isPelegriniVps && (isCT ? import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true'
-    : (isMaster || isGerencial) && String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
+    : !!(isMaster || isGerencial) && String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
   const periodMonths = requestedMonths ?? (activeTab === 'overview' && overviewPreparado ? 0 : 3);
   const overviewBranch = overviewPreparado
     ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
@@ -387,6 +402,10 @@ export function useEstoqueData(
     staleTime: 5_000, refetchInterval: 20_000, retry: false,
   });
   const isPelegriniCentral = isPelegriniVps && activeTab === 'central';
+  const centralPreparada = isPelegriniCentral && import.meta.env.VITE_ESTOQUE_CENTRAL_PREPARADA === 'true'
+    && (isCT || String(estoqueCompanyCode) === '10041');
+  const origemCentral = centralPreparada ? 'replica' : 'r15';
+  const paginaEstoqueKey = `estoque-pagina-${origemCentral}`;
   const stockPageQueryKey = [stockPageQuery.page, stockPageQuery.search, stockPageQuery.quickFilter,
     [...stockPageQuery.brands].sort(), [...stockPageQuery.groups].sort(), [...stockPageQuery.lines].sort(), stockPageQuery.sortMode, stockPageQuery.columnFilters];
   const stockVersionQuery = useQuery({
@@ -407,13 +426,14 @@ export function useEstoqueData(
       if (!supportsStockColumnFilters(capabilities)) throw new Error('A API de estoque não informa capacidades de paginação compatíveis.');
       return capabilities;
     },
-    enabled: isPelegriniCentral,
+    enabled: isPelegriniCentral && !centralPreparada,
     staleTime: 60 * 1000,
     retry: false,
   });
   const isServerPagedStock = isPelegriniCentral;
-  const stockColumnFiltersSupported = supportsStockColumnFilters(stockVersionQuery.data);
-  const waitingForStockVersion = isPelegriniCentral && stockVersionQuery.isLoading;
+  const stockColumnFiltersSupported = centralPreparada || supportsStockColumnFilters(stockVersionQuery.data);
+  const waitingForStockVersion = isPelegriniCentral && !centralPreparada && stockVersionQuery.isLoading;
+  const podeConsultarCentral = centralPreparada ? !!usuarioId : !!stockVersionQuery.data;
   const [debouncedStockSearch, setDebouncedStockSearch] = useState(stockPageQuery.search);
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedStockSearch(stockPageQuery.search), 300);
@@ -461,14 +481,14 @@ export function useEstoqueData(
     isError: overviewQuery.isError || !overviewAtual && !overviewQuery.isFetching && !!overviewQuery.data });
   const consolidadoQuery = useQuery({
     queryKey: isServerPagedStock
-      ? ['estoque-pagina-r15', estoqueCompanyCode, 'consolidado', usuarioId, ...stockPageQueryKey]
+      ? [paginaEstoqueKey, estoqueCompanyCode, 'consolidado', usuarioId, ...stockPageQueryKey]
       : [isCT ? 'estoque-produtos-ct-v2' : 'estoque-consolidado', estoqueCompanyCode],
     queryFn: async ({ signal }) => isServerPagedStock
-      ? fetchPelegriniStockPage(empresa!, String(estoqueCompanyCode), 'consolidado', pagedFilters, signal)
+      ? fetchPelegriniStockPage(empresa!, String(estoqueCompanyCode), 'consolidado', pagedFilters, signal, centralPreparada ? usuarioId! : undefined)
       : isCT ? currentCT() : fetchEstoqueSource(empresa!, 'consolidado', estoqueCompanyCode),
-    placeholderData: (previous, previousQuery) => isServerPagedStock && previousQuery?.queryKey[0] === 'estoque-pagina-r15' && previousQuery.queryKey[1] === estoqueCompanyCode && previousQuery.queryKey[2] === 'consolidado' && previousQuery.queryKey[3] === usuarioId ? previous : undefined,
+    placeholderData: (previous, previousQuery) => isServerPagedStock && previousQuery?.queryKey[0] === paginaEstoqueKey && previousQuery.queryKey[1] === estoqueCompanyCode && previousQuery.queryKey[2] === 'consolidado' && previousQuery.queryKey[3] === usuarioId ? previous : undefined,
     enabled: carregarBase && !!empresa && !!empresa.modulo_operacional && activeTab !== 'overview'
-      && !waitingForStockVersion && (!isServerPagedStock || Boolean(stockVersionQuery.data) && viewMode === 'consolidado')
+      && !waitingForStockVersion && (!isServerPagedStock || podeConsultarCentral && viewMode === 'consolidado')
       && stockSearchSettled,
     refetchInterval: q => isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
     staleTime: 5 * 60 * 1000,
@@ -477,14 +497,14 @@ export function useEstoqueData(
 
   const detalhadoQuery = useQuery({
     queryKey: isServerPagedStock
-      ? ['estoque-pagina-r15', estoqueCompanyCode, 'detalhado', usuarioId, ...stockPageQueryKey]
+      ? [paginaEstoqueKey, estoqueCompanyCode, 'detalhado', usuarioId, ...stockPageQueryKey]
       : [isCT ? 'estoque-produtos-ct-v2' : 'estoque-detalhado', estoqueCompanyCode],
     queryFn: async ({ signal }) => isServerPagedStock
-      ? fetchPelegriniStockPage(empresa!, String(estoqueCompanyCode), 'detalhado', pagedFilters, signal)
+      ? fetchPelegriniStockPage(empresa!, String(estoqueCompanyCode), 'detalhado', pagedFilters, signal, centralPreparada ? usuarioId! : undefined)
       : isCT ? currentCT() : fetchEstoqueSource(empresa!, 'detalhado', estoqueCompanyCode),
-    placeholderData: (previous, previousQuery) => isServerPagedStock && previousQuery?.queryKey[0] === 'estoque-pagina-r15' && previousQuery.queryKey[1] === estoqueCompanyCode && previousQuery.queryKey[2] === 'detalhado' && previousQuery.queryKey[3] === usuarioId ? previous : undefined,
+    placeholderData: (previous, previousQuery) => isServerPagedStock && previousQuery?.queryKey[0] === paginaEstoqueKey && previousQuery.queryKey[1] === estoqueCompanyCode && previousQuery.queryKey[2] === 'detalhado' && previousQuery.queryKey[3] === usuarioId ? previous : undefined,
     enabled: !!empresa && !!empresa.modulo_operacional && activeTab === 'central' && !waitingForStockVersion
-      && (!isServerPagedStock || Boolean(stockVersionQuery.data) && viewMode === 'detalhado') && stockSearchSettled,
+      && (!isServerPagedStock || podeConsultarCentral && viewMode === 'detalhado') && stockSearchSettled,
     refetchInterval: q => isServerPagedStock && (q.state.data as PelegriniStockPage | undefined)?.origem_dados ? 15_000 : false,
     staleTime: 5 * 60 * 1000,
     retry: false,
