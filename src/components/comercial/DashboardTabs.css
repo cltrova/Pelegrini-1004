@@ -328,8 +328,23 @@
 }
 
 .dashboard-meta-row {
+  position: relative;
   grid-template-columns: minmax(10rem, 1.35fr) minmax(0, 7fr);
   min-block-size: 3.5rem;
+  border-inline-start-width: 1px;
+  border-inline-start-color: hsl(var(--border));
+  border-radius: 0.625rem;
+}
+
+.dashboard-meta-row::before {
+  position: absolute;
+  inset-block: 0.625rem;
+  inset-inline-start: 0.25rem;
+  inline-size: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pelegrini-primary, hsl(var(--primary))) 72%, hsl(var(--foreground) / 0.55));
+  pointer-events: none;
+  content: '';
 }
 
 .dashboard-meta-seller {

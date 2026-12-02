@@ -17,7 +17,6 @@ const {
   empresaState,
   filialState,
   fetchingState,
-  insightsQueryState,
   dailyInsightsState,
   produtosState,
   produtosTotalizadoresState,
@@ -42,7 +41,6 @@ const {
     },
   },
   fetchingState: { value: 0 },
-  insightsQueryState: { value: { data: [], isFetching: false } },
   dailyInsightsState: { data: null as {
     dia: string;
     periodo: { inicio: string; fim: string };
@@ -72,7 +70,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   return {
     ...actual,
     useIsFetching: vi.fn(),
-    useQuery: vi.fn(({ queryKey }) => queryKey[0] === 'analises-comerciais-diarias' ? dailyInsightsState : insightsQueryState.value),
+    useQuery: vi.fn(({ queryKey }) => queryKey[0] === 'analises-comerciais-diarias' ? dailyInsightsState : { data: [], isFetching: false }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   };
 });
@@ -606,7 +604,6 @@ describe('MetasVendedoresPage commercial dashboard', () => {
 describe('CampanhasTab loading lifecycle', () => {
   beforeEach(() => {
     fetchingState.value = 0;
-    insightsQueryState.value = { data: [], isFetching: false };
     produtosState.value = {
       produtos: [],
       receitaTotalizada: 0,
@@ -739,6 +736,10 @@ describe('CampanhasTab loading lifecycle', () => {
     expect(screen.getByText('Meta total da CT')).toBeInTheDocument();
     expect(screen.getByText('Campanha ativa')).toBeInTheDocument();
     expect(screen.getAllByText(/1\.250,00/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('region', { name: 'Alertas e oportunidades' })).not.toBeInTheDocument();
+    expect(useQuery).not.toHaveBeenCalledWith(expect.objectContaining({
+      queryKey: expect.arrayContaining(['campanhas-insights']),
+    }));
 
     produtosState.value = { ...produtosState.value, isFetching: true };
     produtosTotalizadoresState.value = { ...produtosState.value };

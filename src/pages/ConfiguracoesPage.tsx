@@ -214,12 +214,12 @@ function ConfiguracoesPageContent() {
       <div className="max-w-6xl mx-auto space-y-4">
         <h1 className="sr-only">Administração</h1>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={() => navigate('/')}
             className="gap-2 text-muted-foreground hover:text-foreground"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
             Voltar
           </Button>
 

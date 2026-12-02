@@ -39,7 +39,7 @@ function UsuariosPageContent() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <h1 className="sr-only">Gestão de Usuários</h1>
       <div className="container mx-auto flex shrink-0 items-center justify-between gap-2 px-4 pt-2">
-        <Button variant="ghost" size="icon" aria-label="Voltar"
+        <Button variant="outline" size="icon" aria-label="Voltar"
           onClick={() => navigate(isMaster ? '/configuracoes' : '/')}>
           <ArrowLeft aria-hidden="true" className="h-5 w-5" />
         </Button>

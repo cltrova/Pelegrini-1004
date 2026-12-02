@@ -199,11 +199,10 @@ export default function EmpresasPage() {
       <div className="relative mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col overflow-hidden px-4 py-4">
         <h1 className="sr-only">Gestão de Empresas</h1>
         <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-          <button type="button" onClick={() => navigate('/configuracoes')}
-            className="group inline-flex items-center gap-1.5 px-2 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
-            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate('/configuracoes')} className="text-muted-foreground">
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
             Voltar
-          </button>
+          </Button>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium tabular-nums text-muted-foreground">
             <Building2 aria-hidden="true" className="h-3 w-3 text-primary" />
             {lista.length} {lista.length === 1 ? 'empresa' : 'empresas'}

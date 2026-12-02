@@ -29,7 +29,7 @@
   .premium-card, .premium-hover-card, .dashboard-header-card,
   .commercial-dashboard-panel, .commercial-table-frame, .commercial-chart-frame,
   .commercial-scenario-panel, .commercial-metric-strip, .commercial-detail-panel:not(.commercial-overlay),
-  .dashboard-meta-panel, .dashboard-comparison-panel, .geo-panel, .seller-geo-panel,
+  .dashboard-meta-row, .dashboard-comparison-panel, .geo-panel, .seller-geo-panel,
   .operational-panel, .operational-table-frame, .operational-chart-panel, .operational-metric-strip,
   .operational-kpi-grid > *, .financial-metric-strip,
   .ec-panel, .ec-settings-card, .ec-metric, .ec-sync, .ec-attention,
@@ -71,9 +71,28 @@
   }
 }
 
-:root :is(.pelegrini-glass-control, .pelegrini-glass-quiet:is(:hover, :focus-visible, [data-state='open'], [aria-pressed='true']), .pelegrini-home-icon-button, .pelegrini-filter-bar-trigger, .commercial-filter-control, .financial-filter-control, .sidebar-mobile-control, .sidebar-item-active, .sidebar-action:is(:hover, :focus-visible), [role='tablist'], [role='tab'][data-state='active'], [role='tab'][aria-selected='true'], [role='switch'], [role='combobox']:is(button, select), .visita-wizard__categorias button, .ec-button, .ec-period, .ec-switch, .ec-icon-button, .ec-select, .ec-chip):not(.pelegrini-glass) {
+:root :is(
+  .pelegrini-glass-control, .pelegrini-glass-quiet:is(:hover, :focus-visible, [data-state='open'], [aria-pressed='true']),
+  .pelegrini-home-icon-button, .pelegrini-filter-bar-trigger, .commercial-filter-control, .financial-filter-control,
+  .sidebar-mobile-control, .sidebar-item-active, .sidebar-action:is(:hover, :focus-visible),
+  [role='tablist'], [role='tab'][aria-selected='true'], [role='switch'], [role='combobox']:is(button, select),
+  button[aria-pressed='true'], .visita-wizard__categorias button,
+  .ec-button, .ec-period, .ec-switch, .ec-icon-button, .ec-select, .ec-chip
+):not(.pelegrini-glass) {
   background-image: var(--glass-ui-lens);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--glass-ui-inset), var(--tw-shadow, 0 0 #0000);
+}
+
+:root :is(
+  [role='tab'][aria-selected='true'], button[aria-pressed='true'], [data-workspace-active='true'],
+  :is(.pelegrini-glass-control, .pelegrini-glass-quiet, [role='combobox']):is([data-state='open'], [aria-expanded='true'])
+):not(:disabled, [aria-disabled='true'], .pelegrini-glass) {
+  outline: 1px solid hsl(var(--ring) / 0.9);
+  outline-offset: -2px;
+  box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+    inset 0 0 0 3px hsl(var(--ring) / 0.16),
+    var(--glass-ui-inset), var(--tw-shadow, 0 0 #0000);
 }
 
 :root :is(.pelegrini-glass-field, .pelegrini-login-field, .visita-wizard__campo input, .visita-wizard__campo textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='file'], .pelegrini-login-form input) {

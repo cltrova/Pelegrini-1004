@@ -2,8 +2,7 @@ import { useCallback, useMemo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useCampanhas, type Campanha, type CampanhaInput, type CampanhaMarca } from '@/hooks/useCampanhas';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
-import { postAiJson } from '@/lib/aiApi';
-import { keepPreviousData, useIsFetching, useQuery } from '@tanstack/react-query';
+import { useIsFetching } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +27,7 @@ import {
 } from '@/components/ui/tooltip';
 import {
   Trophy, Plus, Pencil, Trash2, Target, Sparkles, Calendar, Gift,
-  TrendingUp, AlertTriangle, ArrowUpRight, Minus, Crown, Medal,
+  TrendingUp, ArrowUpRight, Crown, Medal,
   Award, DollarSign, Wallet, X, MessageSquare, Info, ChevronDown,
   Calculator, Zap,
 } from 'lucide-react';
@@ -603,30 +602,6 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
     return { metaMensal, metaTotal, realizadoTotal, premioTotal, progressoGeral, faltante, variacaoMes, campanhasAtivasCount, diarioSugerido };
   }, [campanhasAtivasResumo, produtos]);
 
-  // Insights IA (consolidados)
-  const insightsQuery = useQuery({
-    queryKey: ['campanhas-insights', campanhasFiltradas.map(c => `${c.id}:${Math.round(c.realizadoTotal)}`).join(',')],
-    enabled: campanhasFiltradas.length > 0,
-    staleTime: 5 * 60 * 1000,
-    placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const payload = campanhasFiltradas.map(c => ({
-        id: c.id, nome: c.nome, status: c.status,
-        meta_geral: c.metaCampanhaTotal, realizado: c.realizadoTotal,
-        progresso: c.progressoGeral, dias_restantes: c.diasRestantes,
-        marcas: c.marcasCalc.map(m => ({
-          marca: m.marca, meta: Number(m.meta_mensal) * monthsBetween(new Date(c.data_inicio), new Date(c.data_fim)),
-          realizado: m.realizado, progresso: m.progresso,
-        })),
-      }));
-      const data = await postAiJson<{ insights?: Array<{ tipo: string; titulo: string; descricao: string }> }>(
-        'campanhas-insights',
-        { campanhas: payload },
-      );
-      return data?.insights || [];
-    },
-  });
-
   const hasRealCampaignData = campanhas.length > 0;
   useEffect(() => {
     const isCampaignsQueryEnabled = Boolean(user && codEmpresaCampanhas);
@@ -637,13 +612,13 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
 
   const hasVisibleCampaignData = hasResolvedData || hasRealCampaignData;
   const showInitialLoading = isLoading && !hasVisibleCampaignData;
-  const isFetching = campanhasFetchCount > 0 || isFetchingProdutos || insightsQuery.isFetching;
+  const isFetching = campanhasFetchCount > 0 || isFetchingProdutos;
   const isRefreshing = isFetching && hasVisibleCampaignData;
 
   const campaignFilterFields = (
     <>
       <Select value={statusFilter} onValueChange={setStatusFilter}>
-        <SelectTrigger aria-label="Status da campanha" className="h-9 w-[150px] rounded-md">
+        <SelectTrigger aria-label="Status da campanha" data-workspace-active={statusFilter !== 'todas' || undefined} className="h-9 w-[150px] rounded-md">
           <SelectValue placeholder="Status" />
         </SelectTrigger>
         <SelectContent className="commercial-overlay">
@@ -655,7 +630,7 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
       </Select>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" className="h-9 min-w-[160px] justify-between gap-1.5 rounded-md font-normal">
+          <Button variant="outline" size="sm" data-workspace-active={marcaFilter.length > 0 || undefined} className="h-9 min-w-[160px] justify-between gap-1.5 rounded-md font-normal">
             <span className="truncate">
               {marcaFilter.length === 0
                 ? 'Todas as marcas'
@@ -823,32 +798,6 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
           className={compactDashboard ? 'dashboard-frame dashboard-campaign-list' : 'space-y-2 pr-1'}
         >
           {compactDashboard && <DashboardPanelHeading title="Campanhas" icon={Trophy} />}
-          {(insightsQuery.data && insightsQuery.data.length > 0) && (
-          <section aria-label="Alertas e oportunidades" className="commercial-dashboard-panel rounded-md border border-border/70 bg-card">
-            <div className="border-b border-border/60 px-3 py-2 text-xs font-semibold">Alertas e oportunidades</div>
-            <div className="grid grid-cols-1 gap-2 p-2 md:grid-cols-2 lg:grid-cols-3">
-              {insightsQuery.data.map((ins, i) => (
-                <div key={i} className={cn(
-                  'rounded-md border p-3',
-                  ins.tipo === 'alerta' && 'bg-destructive/5 border-destructive/20',
-                  ins.tipo === 'oportunidade' && 'bg-emerald-500/5 border-emerald-500/20',
-                  (ins.tipo !== 'alerta' && ins.tipo !== 'oportunidade') && 'bg-primary/5 border-primary/20',
-                )} style={{ animationDelay: `${i * 60}ms` }}>
-                  <div className="flex items-start gap-2.5">
-                    {ins.tipo === 'alerta' && <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />}
-                    {ins.tipo === 'oportunidade' && <ArrowUpRight className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />}
-                    {ins.tipo !== 'alerta' && ins.tipo !== 'oportunidade' && <Minus className="h-4 w-4 text-primary mt-0.5 shrink-0" />}
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm leading-tight">{ins.titulo}</p>
-                      <p className="commercial-insight-action mt-1 whitespace-normal break-words text-xs leading-relaxed text-muted-foreground">{ins.descricao}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* LISTA DE CAMPANHAS */}
         {campanhasFiltradas.length === 0 ? (
           <EmptyCampanhas onCreate={async (i) => { await create(i); }} isPending={isMutating} />

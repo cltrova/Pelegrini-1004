@@ -28,6 +28,7 @@ export const WorkspaceIconButton = forwardRef<HTMLButtonElement, WorkspaceIconBu
       {...props}
       ref={ref}
       aria-label={label}
+      data-workspace-active={active || undefined}
       title={title}
       type={type}
       variant={variant}
