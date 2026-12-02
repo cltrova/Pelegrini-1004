@@ -334,6 +334,10 @@ A rota `/api/comercial/preparado/comissoes` está publicada com acesso limitado 
 
 A API de compatibilidade tira o tratamento em Python do executável para as rotas liberadas, mas ainda executa as procedures de origem pelo túnel. Para encerrar a migração, conferir as cargas frias e os intervalos históricos por filial e perfil, confirmar que a API Windows não recebe tráfego do portal, medir o custo das leituras na origem e comparar a memória do Windows com a medição anterior. A redução do pico de RAM ainda não foi medida.
 
+#### Pedidos faturados e devoluções
+
+O cálculo candidato separa a leitura dos campos brutos e a apuração de vendas, devoluções, descontos, custos e margem na VPS. Em 26 e 27/11/2026, os 35 campos coincidiram com `sp_api_pedido_venda` na mesma transação do RSYS. Foram 107 registros da Transmissão e 356 da Chevrolet, filial 2. O cálculo local levou 2,81 e 8,10 ms, respectivamente, depois da leitura. A carga histórica, a atualização incremental e o uso pelas telas comerciais ainda estão pendentes.
+
 Em 02/12, os registros dos dois endereços de Nginx mostraram três chamadas a `/pelegrini/operacional/estoque/visao-geral` pelo encaminhamento legado, todas com HTTP 504. No dia anterior houve uma chamada HTTP 200 a `/pelegrini/operacional/estoque/consolidado`. A variante de Visão Geral da Chevrolet para perfis diferentes de Master e Gerencial ainda aponta para a API anterior na interface.
 
 O portal `2.12.8`, revisão `6aac98d7a743110915036a7f365a48900a381bd5`, passou a encaminhar a Visão Geral da Chevrolet à VPS também para os demais perfis. A autorização do gateway exige a filial, o módulo Operacional da empresa e a permissão individual. A regra de acesso por configuração da matriz conserva seu escopo gerencial. Os testes verificaram a consulta de vendedor com permissão explícita da empresa, a recusa sem permissão e o descarte de dados de outra casa. Três testes antigos de renderização falharam igualmente na revisão anterior.
