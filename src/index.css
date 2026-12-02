@@ -1,4 +1,5 @@
 @import './styles/pelegrini-ui.css';
+@import './styles/pelegrini-glass.css';
 
 @font-face {
   font-family: 'Inter';
@@ -2362,8 +2363,22 @@
 .pelegrini-login-caps-lock svg { width: 14px; height: 14px; }
 .pelegrini-login-message { border-left: 2px solid hsl(var(--destructive)); padding: 9px 11px; background: hsl(var(--destructive) / 0.08); color: hsl(var(--destructive)); font-size: 0.78rem; }
 .pelegrini-login-message[data-state='success'] { border-color: hsl(var(--success)); background: hsl(var(--success) / 0.08); color: hsl(var(--success)); }
-.pelegrini-login-submit { height: 44px; border-radius: var(--pelegrini-control-radius); background: var(--login-action); color: hsl(var(--primary-foreground)); transition: background-color var(--pelegrini-motion) ease; }
-.pelegrini-login-submit:hover { background: hsl(var(--primary) / 0.88); }
+.pelegrini-login-submit.pelegrini-glass {
+  --glass-surface: #0b4274;
+  --glass-opacity: 94%;
+  --glass-rim: #d8f0ff70;
+  --glass-edge: #2678ad;
+  --glass-refracted: #06284d48;
+  --glass-shadow: #062f5d30;
+  --glass-sheen: #e1f7ffad;
+  height: 44px;
+  border-radius: 12px;
+  color: #fff;
+  font-weight: 700;
+  transition: border-color var(--pelegrini-motion) ease, transform var(--pelegrini-motion) ease;
+}
+.pelegrini-login-submit.pelegrini-glass:hover:not(:disabled) { border-color: #5cabdf; }
+.pelegrini-login-submit.pelegrini-glass:active:not(:disabled) { transform: translateY(1px); }
 .pelegrini-login-submit:disabled { cursor: wait; opacity: 0.78; }
 
 @keyframes pelegrini-login-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -2395,5 +2410,6 @@
   .pelegrini-login-field,
   .pelegrini-login-field-feedback,
   .pelegrini-login-caps-lock,
-  .pelegrini-login-submit { transition: none; }
+  .pelegrini-login-submit.pelegrini-glass { transition: none; }
+  .pelegrini-login-submit.pelegrini-glass:active:not(:disabled) { transform: none; }
 }

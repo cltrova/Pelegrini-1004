@@ -23,7 +23,8 @@ import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useEmpresaSelecionada } from '@/contexts/EmpresaSelecionadaContext';
 import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import { useUserModulePermissions } from '@/hooks/useUserModulePermissions';
-import { TransmissionFullLogo } from '@/components/pelegrini/TransmissionFullLogo';
+import { TransmissionFullLogo, transmissionFullLogoSrc } from '@/components/pelegrini/TransmissionFullLogo';
+import { ModuleWordmarkReveal } from './ModuleWordmarkReveal';
 import './PelegriniModules.css';
 
 type HomeBranch = 'transmissao' | 'chevrolet';
@@ -62,11 +63,17 @@ const branchPresentation: Record<HomeBranch, {
   },
 };
 
-function LayeredBrandLogo({ branch, className = '', fullWhite = false }: { branch: HomeBranch; className?: string; fullWhite?: boolean }) {
+function LayeredBrandLogo({ branch, className = '', fullWhite = false, reveal = false }: {
+  branch: HomeBranch;
+  className?: string;
+  fullWhite?: boolean;
+  reveal?: boolean;
+}) {
   const presentation = branchPresentation[branch];
+  const useFullTransmissionLogo = branch === 'transmissao' && fullWhite;
   return (
     <span className={`pelegrini-home-logo-stack ${branch} ${fullWhite ? 'full-white' : ''} ${className}`}>
-      {branch === 'transmissao' && fullWhite
+      {useFullTransmissionLogo
         ? <TransmissionFullLogo />
         : (
           <img
@@ -75,6 +82,7 @@ function LayeredBrandLogo({ branch, className = '', fullWhite = false }: { branc
             className={branch === 'chevrolet' ? 'pelegrini-chevrolet-logo' : undefined}
           />
         )}
+      {reveal && <ModuleWordmarkReveal branch={branch} image={useFullTransmissionLogo ? transmissionFullLogoSrc : presentation.logo} />}
     </span>
   );
 }
@@ -219,13 +227,13 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
   const accountActions = (
     <div className="pelegrini-home-account-actions">
       {canAccessSettings && (
-        <button type="button" className={selectedBranch ? 'pelegrini-modules-control' : 'pelegrini-home-icon-button'}
+        <button type="button" className={selectedBranch ? 'pelegrini-modules-control pelegrini-glass' : 'pelegrini-home-icon-button'}
           aria-label="Configurações" title="Configurações" onClick={() => navigate(pelegriniAdminEntry.path)}>
           <Settings aria-hidden="true" />
           {selectedBranch && <span className="pelegrini-modules-control-label">Configurações</span>}
         </button>
       )}
-      <ThemeToggle className={selectedBranch ? 'pelegrini-modules-control pelegrini-modules-theme' : undefined} />
+      <ThemeToggle className={selectedBranch ? 'pelegrini-modules-control pelegrini-modules-theme pelegrini-glass' : undefined} />
       {isAuthenticated && (
         <div className="pelegrini-home-account">
           {user?.email && (
@@ -235,7 +243,7 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
             </span>
           )}
           <Button variant="outline" size={mobile ? 'icon' : 'sm'} onClick={logout} aria-label="Sair"
-            className={selectedBranch ? 'pelegrini-modules-control' : 'gap-2'}>
+            className={selectedBranch ? 'pelegrini-modules-control pelegrini-glass' : 'gap-2'}>
             <LogOut aria-hidden="true" className="size-4" />
             {(selectedBranch || !mobile) && <span className={selectedBranch ? 'pelegrini-modules-control-label' : undefined}>Sair</span>}
           </Button>
@@ -288,7 +296,7 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
       ) : (
         <main className="pelegrini-home-modules-shell" key={selectedBranch}>
           <header className="pelegrini-home-modules-toolbar" role="group" aria-label="Ações da filial">
-            <button type="button" className="pelegrini-modules-control pelegrini-modules-branch" onClick={changeBranch}>
+            <button type="button" className="pelegrini-modules-control pelegrini-modules-branch pelegrini-glass" onClick={changeBranch}>
               <ArrowLeftRight aria-hidden="true" />
               <span>Trocar filial</span>
             </button>
@@ -304,7 +312,7 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
                   <span className="pelegrini-modules-rotor" />
                   <span className="pelegrini-modules-orbit" />
                 </div>
-                <LayeredBrandLogo branch={selectedBranch} fullWhite className="pelegrini-modules-signature" />
+                <LayeredBrandLogo branch={selectedBranch} fullWhite reveal className="pelegrini-modules-signature" />
               </div>
             </section>
 
@@ -316,7 +324,7 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
                     return (
                       <div className="pelegrini-modules-card-entry" key={module.moduloKey}
                         style={{ '--module-order': index } as CSSProperties}>
-                        <button type="button" className="pelegrini-home-module-card" onClick={() => handleModuleClick(module)}
+                        <button type="button" className="pelegrini-home-module-card pelegrini-glass" onClick={() => handleModuleClick(module)}
                           disabled={module.disabled}>
                           <span className="pelegrini-home-module-icon"><Icon aria-hidden="true" /></span>
                           <ArrowRight className="pelegrini-home-module-arrow" aria-hidden="true" />

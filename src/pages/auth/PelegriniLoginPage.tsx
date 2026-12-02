@@ -244,7 +244,7 @@ export function PelegriniLoginPage() {
                 </motion.p>
               )}
             </AnimatePresence>
-            <Button type="submit" className="pelegrini-login-submit h-11 w-full gap-2" disabled={isSubmitting} aria-busy={isSubmitting}>
+            <Button type="submit" className="pelegrini-login-submit pelegrini-glass h-11 w-full gap-2" disabled={isSubmitting} aria-busy={isSubmitting}>
               {isSubmitting ? <LoadingIndicator size="sm" /> : <LogIn />}
               {isSubmitting ? 'Validando acesso...' : 'Entrar no sistema'}
             </Button>

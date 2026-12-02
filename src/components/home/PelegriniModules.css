@@ -7,7 +7,6 @@
 
 .pelegrini-home[data-view="modules"] {
   --modules-page: #edf3fa;
-  --modules-panel: #f8fbff;
   --modules-card: #fcfdff;
   --modules-text: #112741;
   --modules-muted: #435975;
@@ -27,7 +26,6 @@
 
 .dark .pelegrini-home[data-view="modules"] {
   --modules-page: #081323;
-  --modules-panel: #0c192a;
   --modules-card: #0f1e31;
   --modules-text: #f0f5fd;
   --modules-muted: #a6b8cf;
@@ -135,6 +133,7 @@
 }
 
 .pelegrini-home-modules-toolbar .pelegrini-modules-control {
+  --glass-opacity: 66%;
   display: inline-flex;
   width: auto;
   min-width: 40px;
@@ -144,9 +143,7 @@
   justify-content: center;
   gap: 7px;
   padding-inline: 12px;
-  border: 1px solid var(--modules-line);
-  border-radius: 9px;
-  background: var(--modules-panel);
+  border-radius: 11px;
   color: var(--modules-text);
   font-size: .79rem;
   font-weight: 720;
@@ -163,7 +160,7 @@
 }
 
 .pelegrini-home-modules-toolbar .pelegrini-modules-branch {
-  border-color: color-mix(in srgb, var(--modules-ink) 32%, var(--modules-line));
+  --glass-edge: color-mix(in srgb, var(--modules-ink) 46%, var(--modules-line));
   color: var(--modules-ink);
 }
 
@@ -303,20 +300,52 @@
 }
 
 .pelegrini-modules-art .pelegrini-modules-signature {
+  --wordmark-settle: 1180ms;
   position: relative;
   z-index: 1;
   width: min(56%, 342px);
   height: auto;
-  padding-block: 6px;
-  animation: pelegriniModulesLogo 790ms var(--modules-ease) 150ms both;
 }
 
 .pelegrini-modules-art .pelegrini-modules-signature.transmissao {
   width: min(68%, 390px);
 }
 
-.pelegrini-home[data-view="modules"] .pelegrini-modules-art .pelegrini-modules-signature img {
+.pelegrini-home[data-view="modules"] .pelegrini-modules-art .pelegrini-modules-signature img,
+.pelegrini-modules-letter-layer {
   filter: var(--modules-logo-filter);
+}
+
+.pelegrini-modules-signature img {
+  display: block;
+  height: auto;
+}
+
+.pelegrini-modules-letter-layer { display: none; }
+
+@supports (clip-path: inset(0)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pelegrini-modules-signature > img {
+      animation: pelegriniWordmarkRestore var(--wordmark-settle) step-end both;
+    }
+
+    .pelegrini-modules-letter-layer {
+      position: absolute;
+      inset: 0;
+      display: block;
+      pointer-events: none;
+      animation: pelegriniWordmarkClear var(--wordmark-settle) step-end both;
+    }
+
+    .pelegrini-modules-letter-layer > span {
+      position: absolute;
+      inset: 0;
+      background: var(--wordmark-image) center / 100% 100% no-repeat;
+      clip-path: inset(var(--wordmark-inset));
+      animation: pelegriniWordmarkPiece 420ms var(--modules-ease) both;
+      animation-delay: calc(120ms + 42ms * var(--wordmark-order));
+    }
+  }
 }
 
 .pelegrini-home-modules {
@@ -346,10 +375,7 @@
   align-content: start;
   gap: 7px 12px;
   padding: clamp(14px, 2vw, 23px);
-  border: 1px solid var(--modules-line);
-  border-radius: 10px;
-  background-color: var(--modules-card);
-  background-image: linear-gradient(150deg, color-mix(in srgb, var(--modules-ink) 9%, transparent), transparent 48%);
+  border-radius: 16px;
   color: var(--modules-text);
   text-align: start;
   transition: border-color 180ms ease, background-color 180ms ease, transform 230ms var(--modules-ease);
@@ -423,7 +449,6 @@
 .pelegrini-home-module-card:focus-visible,
 .pelegrini-home-modules-toolbar .pelegrini-modules-control:focus-visible {
   border-color: var(--modules-ink);
-  background-color: color-mix(in srgb, var(--modules-ink) 7%, var(--modules-card));
 }
 
 .pelegrini-home-module-card:focus-visible::after {
@@ -433,7 +458,6 @@
 @media (hover: hover) and (pointer: fine) {
   .pelegrini-home-modules-toolbar .pelegrini-modules-control:hover {
     border-color: color-mix(in srgb, var(--modules-ink) 48%, var(--modules-line));
-    background: color-mix(in srgb, var(--modules-ink) 8%, var(--modules-panel));
     color: var(--modules-ink);
   }
 
@@ -443,7 +467,6 @@
   .pelegrini-home-module-card:hover {
     transform: translateY(-3px);
     border-color: color-mix(in srgb, var(--modules-ink) 53%, var(--modules-line));
-    background-color: color-mix(in srgb, var(--modules-ink) 5%, var(--modules-card));
   }
 
   .pelegrini-home-module-card:hover::after { opacity: .8; }
@@ -524,9 +547,19 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes pelegriniModulesLogo {
-  from { opacity: 0; transform: translateY(9px) scale(.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+@keyframes pelegriniWordmarkPiece {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pelegriniWordmarkRestore {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pelegriniWordmarkClear {
+  from { visibility: visible; }
+  to { visibility: hidden; }
 }
 
 @keyframes pelegriniModulesDrawing {
