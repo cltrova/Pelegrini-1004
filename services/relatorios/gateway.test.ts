@@ -108,6 +108,35 @@ test('o resultado da DFC exige Variação e não libera as contas da DRE', async
   assert.equal((await ler('resultado-dfc')).status, 403);
 });
 
+test('restringe o Resumo Financeiro ao perfil gerencial autorizado', async t => {
+  let papel = 'gerencial', autorizado = true;
+  const fonte = await listen(t, createServer((req, res) => {
+    assert.equal(req.url, '/interno/relatorios/resumo-financeiro?cod_empresa_bi=10041&cod_empresa=2&visao=pedidos');
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.end('{"totais":{"pedidos_abertos":1}}');
+  }));
+  const lerPortal: typeof fetch = async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/rest/v1/user_module_permissions') return Response.json([{ modulo_resumo: autorizado }]);
+    if (path === '/rest/v1/empresas') return Response.json([{ cod_empresa_bi: '10041', modulo_resumo: true }]);
+    return portal(papel)(input);
+  };
+  const port = await listen(t, createReportsGateway(shared, fonte, { ...env, RELATORIOS_RESUMO_PORT: String(fonte) }, lerPortal));
+  const ler = (escopo = '10041&cod_empresa=2') => fetch(
+    `http://127.0.0.1:${port}/api/financeiro/preparado/resumo?cod_empresa_bi=${escopo}&visao=pedidos`,
+    { headers: { authorization: jwt } },
+  );
+  const resposta = await ler();
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(await resposta.json(), { totais: { pedidos_abertos: 1 } });
+  assert.equal((await ler('1004&cod_empresa=1')).status, 403);
+  assert.equal((await ler('10041&cod_empresa=1')).status, 422);
+  papel = 'vendedor';
+  assert.equal((await ler()).status, 403);
+  papel = 'gerencial'; autorizado = false;
+  assert.equal((await ler()).status, 403);
+});
+
 test('valida o gerente e a filial antes de encaminhar a consulta com seu próprio segredo', async (t) => {
     const hits: (string | undefined)[][] = [];
     const db = await listen(t, createServer((req, res) => {

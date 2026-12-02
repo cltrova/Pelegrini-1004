@@ -51,6 +51,16 @@ def preparar(destino):
         )
         destino.execute(f'CREATE TABLE IF NOT EXISTS {tabela} ({definicoes}, '
                         f'PRIMARY KEY ({",".join(chave)})) WITHOUT ROWID')
+    destino.executescript('''
+        CREATE INDEX IF NOT EXISTS duplicatas_por_documento
+            ON Duplicatas(Empresa,TipoDuplicata,DataDocumento,CodDuplicata);
+        CREATE INDEX IF NOT EXISTS duplicatas_por_nota
+            ON Duplicatas(Empresa,TipoControle,CodControle,TipoDuplicata);
+        CREATE INDEX IF NOT EXISTS duplicatas_por_pedido
+            ON Duplicatas(Empresa,CodPedido,TipoDuplicata) WHERE CodPedido>0;
+        CREATE INDEX IF NOT EXISTS notas_duplicatas_por_pedido
+            ON notas_duplicatas(empresa,pedido,tipo,controle) WHERE pedido>0;
+    ''')
 
 
 def _chaves_documentos(linhas):
