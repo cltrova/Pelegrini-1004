@@ -6,7 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ErrorState } from '@/components/common/ErrorState';
-import { TITULOS_POR_PERFIL, useResumoPerfilPreparado, type FontePerfilFinanceiro } from './ResumoDetalhesPreparados';
+import { CLIENTES_POR_PAGINA, TITULOS_POR_PERFIL, useCarteiraFinanceiraPreparada, useResumoPerfilPreparado,
+  type ClienteCarteiraLinha, type FontePerfilFinanceiro } from './ResumoDetalhesPreparados';
 import { ClienteAnalytics, DuplicataAgregada, ClassificacaoCliente, PedidoAberto } from '@/types/resumo';
 import { formatCurrency, formatInteger, formatPercent } from '@/utils/formatters';
 import { Search, ArrowUp, ArrowDown, ArrowUpDown, Users, X } from 'lucide-react';
@@ -18,6 +19,8 @@ interface Props {
   pedidos?: PedidoAberto[];
   empresas?: string[];
   fontePerfil?: FontePerfilFinanceiro;
+  carteiraPreparada?: boolean;
+  atualizacao?: number;
 }
 
 const CLASS_COLORS: Record<ClassificacaoCliente, string> = {
@@ -59,7 +62,8 @@ interface ClienteRow extends ClienteAnalytics {
   fQtdPedidos: number;
 }
 
-export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas = [], fontePerfil }: Props) {
+export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas = [], fontePerfil,
+  carteiraPreparada = false, atualizacao = 0 }: Props) {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<ClassificacaoCliente | 'TODOS'>('TODOS');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
@@ -69,7 +73,29 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
   const [atrasoFilter, setAtrasoFilter] = useState<AtrasoFilter>('todos');
   const [sortKey, setSortKey] = useState<SortKey>('totalAVencer');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
-  const [selected, setSelected] = useState<ClienteAnalytics | null>(null);
+  const [searchRemota, setSearchRemota] = useState('');
+  const [selected, setSelected] = useState<ClienteAnalytics | ClienteCarteiraLinha | null>(null);
+  useEffect(() => {
+    if (!carteiraPreparada) return;
+    const timer = window.setTimeout(() => setSearchRemota(search.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [carteiraPreparada, search]);
+  const recorte: Record<string, string> = { ordem: sortKey, direcao: sortDir, classificacao: classFilter };
+  if (searchRemota) recorte.busca = searchRemota;
+  if (statusFilter !== 'todos') recorte.status = statusFilter;
+  if (atrasoFilter !== 'todos') recorte.atraso = atrasoFilter;
+  if (dataInicio) recorte.venc_inicio = dataInicio;
+  if (dataFim) recorte.venc_fim = dataFim;
+  const chave = JSON.stringify([fontePerfil, recorte, empresaFilter, atualizacao]);
+  const [navegacao, setNavegacao] = useState({ chave, pagina: 0, versao: '' });
+  const pagina = chave === navegacao.chave ? navegacao.pagina : 0;
+  const consulta = useCarteiraFinanceiraPreparada(carteiraPreparada ? fontePerfil : undefined, recorte, empresaFilter,
+    pagina, chave === navegacao.chave ? navegacao.versao || undefined : undefined, atualizacao);
+  const remota = consulta.data;
+  const paginas = Math.max(1, Math.ceil((remota?.correspondentes ?? 0) / CLIENTES_POR_PAGINA));
+  useEffect(() => {
+    if (remota && pagina >= paginas) setNavegacao({ chave, pagina: paginas - 1, versao: remota.versao });
+  }, [chave, pagina, paginas, remota]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -221,9 +247,12 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
 
   const totalAbertoGeral = clientes.reduce((s, c) => s + c.totalAberto, 0);
   const top10 = [...clientes].sort((a, b) => b.totalAberto - a.totalAberto).slice(0, 10);
-  const concentracaoTop10 = totalAbertoGeral > 0
+  const concentracaoTop10 = remota?.concentracao ?? (totalAbertoGeral > 0
     ? (top10.reduce((s, c) => s + c.totalAberto, 0) / totalAbertoGeral) * 100
-    : 0;
+    : 0);
+  const totalClientes = remota?.total ?? clientes.length;
+  const totalCorrespondentes = remota?.correspondentes ?? filtered.length;
+  const linhas = remota?.linhas ?? filtered;
 
   const resetFilters = () => {
     setSearch('');
@@ -245,7 +274,7 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <ClassButton
             label="Todos"
-            count={clientes.length}
+            count={totalClientes}
             percent={null}
             active={classFilter === 'TODOS'}
             onClick={() => setClassFilter('TODOS')}
@@ -255,8 +284,8 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
             <ClassButton
               key={k}
               label={CLASS_LABELS[k]}
-              count={counts[k]}
-              percent={clientes.length > 0 ? (counts[k] / clientes.length) * 100 : 0}
+              count={remota?.classes[k] ?? counts[k]}
+              percent={totalClientes > 0 ? ((remota?.classes[k] ?? counts[k]) / totalClientes) * 100 : 0}
               active={classFilter === k}
               onClick={() => setClassFilter(k)}
               className={CLASS_COLORS[k]}
@@ -266,7 +295,7 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
         <div className="mt-3 pt-3 border-t border-border text-xs text-muted-foreground font-mono flex flex-wrap gap-x-4 gap-y-1">
           <span>
             <Users className="inline h-3 w-3 mr-1" />
-            {formatInteger(filtered.length)} de {formatInteger(clientes.length)} clientes
+            {formatInteger(totalCorrespondentes)} de {formatInteger(totalClientes)} clientes
           </span>
           <span>
             Concentração Top 10:{' '}
@@ -283,6 +312,7 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
             <Input
               placeholder="Buscar cliente ou código..."
               value={search}
+              maxLength={100}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9 h-9"
             />
@@ -365,14 +395,18 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
           <SortHeader align="right" label="% No prazo" colKey="percentualNoPrazo" sortKey={sortKey} sortDir={sortDir} onClick={toggleSort} />
           <SortHeader align="right" label="Atraso méd." colKey="atrasoMedioHistorico" sortKey={sortKey} sortDir={sortDir} onClick={toggleSort} />
         </div>
-        <div className="divide-y divide-border max-h-[640px] overflow-y-auto">
-          {filtered.length === 0 && (
+        <div className="divide-y divide-border max-h-[640px] overflow-y-auto" aria-busy={carteiraPreparada && consulta.isFetching}>
+          {carteiraPreparada && consulta.error && <ErrorState title="Carteira de clientes indisponível"
+            message={consulta.error.message} onRetry={() => consulta.refetch()} />}
+          {carteiraPreparada && !consulta.error && !remota && <LoadingState message="Carregando carteira de clientes" variant="content" />}
+          {(!carteiraPreparada || remota) && linhas.length === 0 && (
             <div className="text-center py-10 text-sm text-muted-foreground">Nenhum cliente encontrado.</div>
           )}
-          {filtered.map((c) => (
+          {linhas.map((c) => (
             <button
               key={c.codCliente || c.cliente}
               onClick={() => setSelected(c)}
+              disabled={carteiraPreparada && !c.codCliente}
               className="w-full text-left grid gap-2 px-4 py-3 hover:bg-muted/40 transition-colors items-center"
               style={{ gridTemplateColumns: '3fr 0.7fr 1.4fr 1.4fr 1.4fr 1.4fr 0.8fr 0.8fr' }}
             >
@@ -406,6 +440,13 @@ export function AnaliseClienteTab({ clientes, duplicatas, pedidos = [], empresas
             </button>
           ))}
         </div>
+        {remota && paginas > 1 && <div className="border-t border-border flex items-center justify-end gap-2 px-4 py-2">
+          <Button variant="outline" size="sm" disabled={pagina <= 0 || consulta.isFetching}
+            onClick={() => setNavegacao({ chave, pagina: pagina - 1, versao: remota.versao })}>Anterior</Button>
+          <span className="text-xs text-muted-foreground">Página {pagina + 1} de {paginas}</span>
+          <Button variant="outline" size="sm" disabled={pagina + 1 >= paginas || consulta.isFetching}
+            onClick={() => setNavegacao({ chave, pagina: pagina + 1, versao: remota.versao })}>Próxima</Button>
+        </div>}
       </Card>
 
       {/* Drawer de detalhe */}
@@ -494,12 +535,13 @@ function ScoreBadge({ score, classificacao }: { score: number; classificacao: Cl
 
 function ClienteDetalheDrawer({
   cliente: selecionado, duplicatas, fonte, onClose,
-}: { cliente: ClienteAnalytics | null; duplicatas: DuplicataAgregada[]; fonte?: FontePerfilFinanceiro; onClose: () => void }) {
+}: { cliente: ClienteAnalytics | ClienteCarteiraLinha | null; duplicatas: DuplicataAgregada[];
+  fonte?: FontePerfilFinanceiro; onClose: () => void }) {
   const [pagina, setPagina] = useState(0);
   const [versao, setVersao] = useState<string>();
   const preparado = Boolean(fonte && selecionado?.codCliente);
   const consulta = useResumoPerfilPreparado(fonte, selecionado?.codCliente ?? '', pagina, versao);
-  const cliente = preparado ? consulta.data?.perfil : selecionado;
+  const cliente = preparado ? consulta.data?.perfil : selecionado && 'totalAberto' in selecionado ? selecionado : null;
 
   const legados = useMemo(() => {
     if (preparado || !selecionado) return [];

@@ -62,13 +62,18 @@ class DiagnosticosVigentes:
             raise VersaoTrocada('A versão do Resumo Financeiro mudou')
         return resumo
 
-    def clientes(self, empresa, filial, *, versao=None, **filtros):
+    def clientes(self, empresa, filial, *, versao=None, filial_recorte=None, situacao='todos', atraso='todos',
+                 venc_inicio=None, venc_fim=None, **filtros):
         resumo = self.obter(empresa, filial, versao=versao)
         carteira = resumo.get('carteira')
         if carteira is None:
             raise RelatorioVencido('A lista de clientes aguarda preparação na VPS')
         dados = {chave: resumo['dados'][chave] for chave in ('cod_empresa_bi', 'filiais', 'hoje')}
-        return dict(dados={**dados, **carteira.pagina(**filtros)}, origem=resumo['origem'], versao=resumo['versao'])
+        recorte = None
+        if filial_recorte is not None or situacao != 'todos' or atraso != 'todos' or venc_inicio or venc_fim:
+            recorte = self._ler(self.duplicatas, self.pedidos, empresa, filial, versao=resumo['versao'],
+                                recorte_carteira=(filial_recorte, situacao, atraso), venc_inicio=venc_inicio, venc_fim=venc_fim)
+        return dict(dados={**dados, **carteira.pagina(recorte=recorte, **filtros)}, origem=resumo['origem'], versao=resumo['versao'])
 
     def _atualizar(self):
         while not self._parar.is_set():

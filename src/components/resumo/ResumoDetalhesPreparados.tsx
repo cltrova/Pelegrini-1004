@@ -6,7 +6,7 @@ import { PedidosAbertosTable } from '@/components/resumo/PedidosAbertosTable';
 import { ResumoDuplicatasTable } from '@/components/resumo/ResumoDuplicatasTable';
 import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
 import { supabase } from '@/integrations/supabase/client';
-import type { AgingFaixa, AlertaCritico, ClienteAnalytics, ClienteRisco, DuplicataAgregada, FunilSegmento, PDDResultado,
+import type { AgingFaixa, AlertaCritico, ClassificacaoCliente, ClienteAnalytics, ClienteRisco, DuplicataAgregada, FunilSegmento, PDDResultado,
   PedidoAberto, ProjecaoBucket, ResumoFilters, ResumoKPIs } from '@/types/resumo';
 
 const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
@@ -66,8 +66,7 @@ interface Resposta {
   perfil?: ClienteAnalytics;
 }
 
-async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
-    signal: AbortSignal): Promise<Resposta> {
+async function solicitar(consulta: URLSearchParams, usuario: string, versao: string | undefined, signal: AbortSignal) {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar o Resumo Financeiro.');
   const ler = (params: URLSearchParams) => fetch(`/api/financeiro/preparado/resumo?${params}`, {
@@ -87,8 +86,16 @@ async function carregar(consulta: URLSearchParams, usuario: string, pagina: numb
   if (!origem || !origemVigente(origem) || !versaoAtual || body?.cod_empresa_bi !== empresa ||
       !Array.isArray(body.filiais) || body.filiais.join(',') !== permitidas.join(',') ||
       typeof body.hoje !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.hoje) ||
-      !Array.isArray(body.itens) || body.itens.length > Number(consulta.get('limit')) ||
-      body.itens.some((item: Linha) => !item || !permitidas.includes(item.filial) ||
+      !Array.isArray(body.itens) || body.itens.length > Number(consulta.get('limit'))) {
+    throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
+  }
+  return { body, permitidas, origem, versaoAtual };
+}
+
+async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
+    signal: AbortSignal): Promise<Resposta> {
+  const { body, permitidas, origem, versaoAtual } = await solicitar(consulta, usuario, versao, signal);
+  if (body.itens.some((item: Linha) => !item || !permitidas.includes(item.filial) ||
         (typeof item.codigo !== 'string' && !Number.isSafeInteger(item.codigo)) ||
         [item.documento, item.vencimento, item.pagamento].some(d => d != null && typeof d !== 'string')) ||
       !TOTALIZADORES.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
@@ -133,6 +140,42 @@ export function useResumoDiagnosticoPreparado(empresa: string, usuario: string, 
   const vigente = useOrigemVigente(query.data?.origem);
   return { ...query, data: vigente && !query.isError ? query.data?.diagnostico : undefined,
     error: query.error ?? (!vigente ? new Error('O Diagnóstico Financeiro aguarda atualização.') : null) };
+}
+
+const CAMPOS_CARTEIRA = ['pontualidadeScore', 'percentualNoPrazo', 'atrasoMedioHistorico', 'fEmAberto', 'fAVencer',
+  'fVencido', 'fRecebido', 'fQtdDuplicatas', 'fQtdPagas', 'fQtdVencidas', 'fQtdPedidos'] as const;
+const CLASSES_CARTEIRA = ['EXCELENTE', 'BOM', 'ATENCAO', 'CRITICO'] as const;
+export type ClienteCarteiraLinha = Pick<ClienteAnalytics, 'codCliente' | 'cliente' | 'classificacao'> &
+  Record<typeof CAMPOS_CARTEIRA[number], number>;
+export const CLIENTES_POR_PAGINA = 50;
+
+export function useCarteiraFinanceiraPreparada(fonte: FontePerfilFinanceiro | undefined, filtros: Record<string, string>,
+    filial: string, pagina: number, versao?: string, atualizacao = 0) {
+  const consulta = useQuery({
+    queryKey: ['resumo-carteira-vps', fonte, filtros, filial, pagina, versao, atualizacao],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ cod_empresa_bi: fonte!.empresa, visao: 'clientes',
+        limit: String(CLIENTES_POR_PAGINA), offset: String(pagina * CLIENTES_POR_PAGINA), ...filtros });
+      const codigo = codigoFilial(filial);
+      if (codigo) params.set('filial_recorte', codigo);
+      const { body, origem, versaoAtual } = await solicitar(params, fonte!.usuario, versao, signal);
+      if (!Number.isSafeInteger(body.total) || !Number.isSafeInteger(body.correspondentes) || body.correspondentes < 0 ||
+          body.total < body.correspondentes || !Number.isFinite(body.concentracao_top_10) ||
+          !CLASSES_CARTEIRA.every(c => Number.isSafeInteger(body.classes?.[c]) && body.classes[c] >= 0) ||
+          body.itens.some((item: ClienteCarteiraLinha) => !item || typeof item.codCliente !== 'string' ||
+            typeof item.cliente !== 'string' || !CLASSES_CARTEIRA.includes(item.classificacao) ||
+            !CAMPOS_CARTEIRA.every(c => Number.isFinite(item[c])))) {
+        throw new Error('Dados da carteira financeira indisponíveis.');
+      }
+      return { linhas: body.itens as ClienteCarteiraLinha[], total: body.total as number,
+        correspondentes: body.correspondentes as number, classes: body.classes as Record<ClassificacaoCliente, number>,
+        concentracao: body.concentracao_top_10 as number, versao: versaoAtual, origem };
+    },
+    enabled: !!fonte, retry: false, staleTime: 15_000, refetchInterval: 30_000,
+  });
+  const vigente = useOrigemVigente(consulta.data?.origem);
+  return { ...consulta, data: vigente && !consulta.isError ? consulta.data : undefined,
+    error: consulta.error ?? (!vigente ? new Error('A carteira de clientes aguarda atualização.') : null) };
 }
 
 function diasCorridos(hoje: string, data?: string | null) {

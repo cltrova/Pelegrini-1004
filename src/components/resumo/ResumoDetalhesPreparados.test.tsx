@@ -3,6 +3,7 @@ import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ResumoDetalhesPreparados, useResumoPerfilPreparado } from './ResumoDetalhesPreparados';
+import { AnaliseClienteTab } from './AnaliseClienteTab';
 import type { ResumoFilters } from '@/types/resumo';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({
@@ -70,5 +71,34 @@ it('consulta e pagina somente os títulos do cliente selecionado', async () => {
   expect(fetcher.mock.calls[1][0]).toContain('offset=25');
   expect(fetcher.mock.calls[1][0]).toContain('versao=p1');
   unmount();
+  client.clear();
+});
+
+it('filtra a carteira histórica na VPS e retorna à primeira página ao mudar o vencimento', async () => {
+  const resposta = (cliente: string, correspondentes = 60) => Response.json({
+    cod_empresa_bi: '10041', filiais: [2, 3], hoje: '2026-12-02', total: 60, correspondentes,
+    classes: { EXCELENTE: 59, BOM: 1, ATENCAO: 0, CRITICO: 0 }, concentracao_top_10: 50,
+    itens: [{ codCliente: '001', cliente, classificacao: 'BOM', pontualidadeScore: 81, percentualNoPrazo: 100,
+      atrasoMedioHistorico: 0, fEmAberto: 20, fAVencer: 35, fVencido: 0, fRecebido: 8, fQtdDuplicatas: 2,
+      fQtdPagas: 1, fQtdVencidas: 0, fQtdPedidos: 1 }],
+  }, { headers: { 'X-Data-As-Of': new Date().toISOString(), 'X-Data-Version': 'carteira-1' } });
+  const fetcher = vi.fn().mockResolvedValueOnce(resposta('Cliente inicial'))
+    .mockResolvedValueOnce(resposta('Cliente seguinte')).mockResolvedValueOnce(resposta('Cliente filtrado', 1));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tela = render(<QueryClientProvider client={client}><AnaliseClienteTab clientes={[]} duplicatas={[]}
+    carteiraPreparada fontePerfil={{ empresa: '10041', usuario: 'usuario' }} />
+  </QueryClientProvider>);
+  expect(await screen.findByText('Cliente inicial')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+  expect(await screen.findByText('Cliente seguinte')).toBeInTheDocument();
+  fireEvent.change(screen.getByTitle('Vencimento de'), { target: { value: '2025-01-01' } });
+  expect(await screen.findByText('Cliente filtrado')).toBeInTheDocument();
+  expect(screen.getByText(/1 de 60 clientes/)).toBeInTheDocument();
+  const segunda = new URL(String(fetcher.mock.calls[1][0]), 'https://portal.test').searchParams;
+  const filtrada = new URL(String(fetcher.mock.calls[2][0]), 'https://portal.test').searchParams;
+  expect([segunda.get('visao'), segunda.get('offset'), segunda.get('versao')]).toEqual(['clientes', '50', 'carteira-1']);
+  expect([filtrada.get('offset'), filtrada.get('venc_inicio'), filtrada.get('versao')]).toEqual(['0', '2025-01-01', null]);
+  tela.unmount();
   client.clear();
 });

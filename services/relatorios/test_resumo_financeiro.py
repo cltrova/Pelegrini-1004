@@ -148,6 +148,16 @@ class ResumoFinanceiroTest(TestCase):
         self.assertEqual(carteira.pagina(busca='COMÉRCIO')['itens'], [cliente])
         self.assertEqual(carteira.pagina(ordem='totalVencido', offset=1)['itens'][0]['codCliente'], '003')
         self.assertEqual(self.ler(3, incluir_carteira=True)['carteira'].pagina()['total'], 1)
+        pago = self.ler(versao=resultado['versao'], recorte_carteira=(2, 'pago', 'sem_atraso'))
+        registro = carteira.pagina(recorte=pago)
+        self.assertEqual((registro['total'], registro['correspondentes'], registro['classes']), (2, 1, pagina['classes']))
+        self.assertEqual(registro['itens'], [{**cliente, 'fEmAberto': 0, 'fVencido': 0, 'fQtdDuplicatas': 1,
+                                             'fQtdPedidos': 0, 'fQtdVencidas': 0}])
+        vencimento = self.ler(recorte_carteira=(2, 'todos', 'todos'), venc_inicio=date(2026,12,1))
+        self.assertEqual(carteira.pagina(recorte=vencimento)['itens'], [{**cliente, 'fVencido': 0, 'fRecebido': 0,
+            'fQtdDuplicatas': 0, 'fQtdPagas': 0, 'fQtdVencidas': 0}])
+        atraso = self.ler(recorte_carteira=(2, 'vencida', '90_mais'))
+        self.assertEqual(carteira.pagina(recorte=atraso)['itens'][0]['fVencido'], 100)
 
     def test_perfil_do_cliente_conserva_metricas_na_troca_de_pagina_e_filial(self):
         primeira = self.ler(2, visao='perfil-cliente', cliente=' 002 ', limite=1, ordem='vencimento')
@@ -240,6 +250,9 @@ class ResumoFinanceiroTest(TestCase):
             conteudo = json.load(resposta)
             self.assertEqual([c['codCliente'] for c in conteudo['itens']], ['002'])
             self.assertEqual(conteudo['total'], 1)
+        with urlopen(Request(f'{carteira}&status=pago&atraso=sem_atraso', headers=headers), timeout=2) as resposta:
+            filtrada = json.load(resposta)['itens'][0]
+            self.assertEqual((filtrada['fQtdDuplicatas'], filtrada['fQtdPagas'], filtrada['fQtdPedidos']), (1, 1, 0))
         with self.assertRaises(HTTPError) as escopo_invalido:
-            urlopen(Request(f'{carteira}&status=pago', headers=headers), timeout=2)
+            urlopen(Request(f'{carteira}&filial_recorte=3', headers=headers), timeout=2)
         self.assertEqual(escopo_invalido.exception.code, 422)

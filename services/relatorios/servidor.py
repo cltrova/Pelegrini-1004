@@ -30,8 +30,10 @@ FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
-                             'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao'}
-FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | {'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
+                             'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte'}
+RECORTE_CARTEIRA = {'status', 'atraso', 'venc_inicio', 'venc_fim', 'filial_recorte'}
+FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | RECORTE_CARTEIRA | {
+    'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
@@ -281,8 +283,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                                   and params.get('visao') == 'diagnostico' and 1 <= limit <= 500
                                   and not set(params) - {'cod_empresa_bi', 'cod_empresa', 'visao', 'limit', 'versao'})
             carteira_pronta = diagnosticos is not None and url.path == ROTA_RESUMO and params.get('visao') == 'clientes'
+            leitura_pronta = diagnostico_pronto or (carteira_pronta and not params.keys() & RECORTE_CARTEIRA)
             limite_consulta = (consultas_retroativo if url.path == ROTA_ESTOQUE_RETROATIVO else
-                               consultas_resumo if url.path == ROTA_RESUMO and not (diagnostico_pronto or carteira_pronta)
+                               consultas_resumo if url.path == ROTA_RESUMO and not leitura_pronta
                                else consultas)
             if not limite_consulta.acquire(blocking=False):
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
@@ -323,10 +326,13 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                             raise ValueError('Filtro da carteira inválido')
                         resultado = diagnosticos.clientes(empresa, filial, versao=versao, limite=limit, offset=offset,
                             busca=params.get('busca', ''), classificacao=params.get('classificacao', 'TODOS'),
+                            filial_recorte=int(params['filial_recorte']) if 'filial_recorte' in params else None,
+                            situacao=params.get('status', 'todos'), atraso=params.get('atraso', 'todos'),
+                            venc_inicio=data(params.get('venc_inicio')), venc_fim=data(params.get('venc_fim')),
                             ordem=params.get('ordem', 'totalAVencer'), direcao=params.get('direcao', 'desc'))
                     else:
-                        if 'classificacao' in params:
-                            raise ValueError('Classificação só é aceita na carteira')
+                        if params.keys() & {'classificacao', 'atraso', 'filial_recorte'}:
+                            raise ValueError('Filtro exclusivo da carteira')
                         resultado = consultar_resumo(*base, empresa, filial, inicio=inicio, fim=fim,
                             visao=params.get('visao', 'resumo'), limite=limit, inicio_pagina=offset, versao=versao,
                             busca=params.get('busca', ''), status=params.get('status', 'todos'),
@@ -401,7 +407,7 @@ def main():
         from resumo_vigente import DiagnosticosVigentes
 
         fontes = (options.diretorio, options.resumo_pedidos_diretorio)
-        with (DiagnosticosVigentes(*fontes) as diagnosticos,
+        with (DiagnosticosVigentes(*fontes, preparar_carteira=True) as diagnosticos,
               servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                        resumo=fontes, diagnosticos=diagnosticos) as api):
             api.serve_forever()

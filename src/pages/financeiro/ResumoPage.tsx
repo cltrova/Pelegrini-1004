@@ -59,7 +59,8 @@ export default function ResumoPage() {
     ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo));
   const visaoPreparada = detalhesPreparados && (activeTab === 'duplicatas' || activeTab === 'pedidos') ? activeTab : null;
   const diagnosticoPreparado = detalhesPreparados && activeTab === 'diagnostico';
-  const visaoLegada = !visaoPreparada && !diagnosticoPreparado;
+  const carteiraPreparada = detalhesPreparados && activeTab === 'clientes';
+  const visaoLegada = !visaoPreparada && !diagnosticoPreparado && !carteiraPreparada;
   const diagnostico = useResumoDiagnosticoPreparado(codigo, usuarioId ?? '', aplicados.empresa, diagnosticoPreparado && hasSearched);
   const { pendentes } = useCobrancaIntervencoes();
   const {
@@ -100,7 +101,7 @@ export default function ResumoPage() {
   const atualizando = diagnosticoPreparado ? diagnostico.isFetching : visaoLegada && isFetching;
   const atualizar = () => {
     if (diagnosticoPreparado) void diagnostico.refetch();
-    else if (visaoPreparada) setAtualizacao(n => n + 1);
+    else if (visaoPreparada || carteiraPreparada) setAtualizacao(n => n + 1);
     else void refetch();
   };
   const hasActiveFilters = Boolean(
@@ -207,6 +208,13 @@ export default function ResumoPage() {
         </TabsContent>
       )}
 
+      {hasSearched && carteiraPreparada && usuarioId && (
+        <TabsContent value="clientes" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          <AnaliseClienteTab key={`${codigo}:${usuarioId}`} clientes={[]} duplicatas={[]} empresas={filiaisDoResumo(codigo)}
+            carteiraPreparada atualizacao={atualizacao} fontePerfil={{ empresa: codigo, usuario: usuarioId }} />
+        </TabsContent>
+      )}
+
       {showPanels && painel && (
         <>
           <div className="financial-metric-strip min-w-0">
@@ -228,10 +236,10 @@ export default function ResumoPage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="clientes" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
+          {!carteiraPreparada && <TabsContent value="clientes" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
             <AnaliseClienteTab clientes={clientesAnalytics} duplicatas={duplicatas} pedidos={pedidos} empresas={empresasDisponiveis}
               fontePerfil={detalhesPreparados && usuarioId ? { empresa: codigo, usuario: usuarioId } : undefined} />
-          </TabsContent>
+          </TabsContent>}
 
           <TabsContent value="duplicatas" className="financial-data-viewport mt-2 min-h-0 flex-1 space-y-3 overflow-auto">
             <ResumoDuplicatasTable duplicatas={filtradas} />

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
-from resumo_clientes import preparar as preparar_carteira
+from resumo_clientes import ATRASOS, SITUACOES, preparar as preparar_carteira
 from resumo_diagnostico import diagnosticar, perfil_cliente
 
 
@@ -114,7 +114,7 @@ def _filtrar_titulos(sql, status, busca, anos, meses, venc_inicio, venc_fim):
 def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=None, visao='resumo',
               limite=100, inicio_pagina=0, versao=None, agora=None, busca='', status='todos', anos=(), meses=(),
               venc_inicio=None, venc_fim=None, ordem='documento', direcao='desc', desde_versao=None,
-              derivar_filial=False, cliente='', incluir_carteira=False):
+              derivar_filial=False, cliente='', incluir_carteira=False, recorte_carteira=None):
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
@@ -133,15 +133,36 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             or (visao == 'perfil-cliente' and not cliente)):
         raise ValueError('Filtro ou ordenação financeira inválidos')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
+    filiais_consulta = filiais
+    if recorte_carteira is not None:
+        filial_recorte, situacao, atraso = recorte_carteira
+        if ((filial_recorte is not None and filial_recorte not in filiais)
+                or situacao not in SITUACOES or atraso not in ATRASOS):
+            raise ValueError('Recorte de clientes inválido')
+        if filial_recorte is not None:
+            filiais_consulta = (filial_recorte,)
     agora = agora or datetime.now(timezone.utc)
     busca = busca.strip().casefold()
     params = dict(inicio=inicio.isoformat() if inicio else None, fim=_fim_exclusivo(fim),
                   hoje=agora.astimezone(BRASIL).date().isoformat(), limite=limite, inicio_pagina=inicio_pagina,
                   busca=busca, anos=json.dumps(anos), meses=json.dumps(meses), cliente=cliente,
                   venc_inicio=venc_inicio.isoformat() if venc_inicio else None, venc_fim=_fim_exclusivo(venc_fim))
-    titulos = _filtrar_titulos(_titulos(filiais, inicio, fim, cliente), status, busca if visao != 'pedidos' else '',
+    titulos = _filtrar_titulos(_titulos(filiais_consulta, inicio, fim, cliente), status, busca if visao != 'pedidos' else '',
                               anos, meses, venc_inicio, venc_fim)
-    pendentes = _pedidos(filiais, inicio, fim, cliente)
+    pendentes = _pedidos(filiais_consulta, inicio, fim, cliente)
+    if recorte_carteira is not None:
+        condicoes = []
+        if situacao != 'todos':
+            condicoes.append('situacao=:situacao_carteira')
+            params['situacao_carteira'] = situacao
+        if faixa := ATRASOS[atraso]:
+            condicoes.append("(CASE WHEN situacao='vencida' THEN julianday(:hoje)-julianday(substr(vencimento,1,10))"
+                             " ELSE 0 END) BETWEEN :atraso_minimo AND :atraso_maximo")
+            params['atraso_minimo'], params['atraso_maximo'] = faixa
+        if condicoes:
+            titulos = f"SELECT * FROM ({titulos}) WHERE {' AND '.join(condicoes)}"
+        if situacao != 'todos' or atraso not in ('todos', 'sem_atraso'):
+            pendentes = 'SELECT NULL cliente, NULL valor WHERE 0'
     if busca and visao == 'pedidos':
         pendentes = f'''SELECT * FROM ({pendentes}) WHERE
             instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0'''
@@ -168,6 +189,8 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 return None
             if versao is not None and versao != versao_atual:
                 raise VersaoTrocada('A versão do Resumo Financeiro mudou')
+            if recorte_carteira is not None:
+                return preparar_carteira(db, titulos, pendentes, params, recorte=True)
             totais_titulos = dict(db.execute(f'''WITH T AS ({titulos}) SELECT COUNT(*) titulos,
                 COUNT(*) FILTER (WHERE pagamento IS NULL) titulos_abertos,
                 COUNT(*) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje) titulos_vencidos,
