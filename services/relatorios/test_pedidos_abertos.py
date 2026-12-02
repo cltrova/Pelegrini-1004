@@ -7,8 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_pedidos_abertos import carregar, sincronizar
-from consulta_pedidos_abertos import pagina
+from carregar_pedidos_abertos import _gravar, carregar, preparar, sincronizar
+from consulta_pedidos_abertos import pagina, totais_por_vendedor
+from historico import RelatorioVencido
 from pedidos_abertos import em_aberto
 from pedidos_abertos_rsys import CAMPOS, alteracoes, lote
 
@@ -73,7 +74,7 @@ class PedidosAbertosTest(unittest.TestCase):
                 carregar(db, '10041', 2, Mock(), max_lotes=1)
                 self.assertEqual([c.args[-2:] for c in ler_lote.call_args_list], [(1, 5001), (5001, 5021)])
                 inicio, fim = date(2026, 11, 28), date(2026, 11, 29)
-                with self.assertRaises(ValueError):
+                with self.assertRaises(RelatorioVencido):
                     pagina(arquivo, '10041', 2, inicio, fim, agora=agora)
                 with patch('carregar_pedidos_abertos.alteracoes', return_value=([], [])):
                     sincronizar(db, '10041', 2, Mock())
@@ -82,9 +83,9 @@ class PedidosAbertosTest(unittest.TestCase):
                                  [(5020, 0, Decimal('189.37'))])
                 self.assertEqual(dados[0]['vendedor_interno'], 'Interno')
                 self.assertEqual(dados[0]['cliente'], 'Nome Cliente')
-                with self.assertRaises(ValueError):
+                with self.assertRaises(RelatorioVencido):
                     pagina(arquivo, '10041', 3, inicio, fim, agora=agora)
-                with self.assertRaises(ValueError):
+                with self.assertRaises(RelatorioVencido):
                     pagina(arquivo, '10041', 2, inicio, fim, agora=agora + timedelta(seconds=60))
                 versao = 101
                 cadastros['Vendedores'][11] = ('Novo vendedor',)
@@ -96,3 +97,29 @@ class PedidosAbertosTest(unittest.TestCase):
                     sincronizar(db, '10041', 2, Mock())
                 dados, _ = pagina(arquivo, '10041', 2, inicio, fim, agora=agora)
                 self.assertEqual([(r['cod_pedido'], r['vendedor_interno']) for r in dados], [(11, 'Novo vendedor')])
+
+    def test_totaliza_o_ultimo_dia_e_mantem_pedidos_de_filiais_distintas(self):
+        agora = datetime(2026, 12, 2, 19, tzinfo=timezone.utc)
+        dia = date(2026, 11, 28)
+        with TemporaryDirectory() as tmp:
+            diretorio = Path(tmp)
+            origens = {2: agora - timedelta(seconds=8), 3: agora - timedelta(seconds=14)}
+            for filial, origem in origens.items():
+                with closing(sqlite3.connect(diretorio / f'pedidos-10041-{filial}.sqlite')) as db:
+                    preparar(db)
+                    with db:
+                        db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,1)',
+                                   ('10041', filial, 'origem', 100 + filial, origem.isoformat()))
+                        _gravar(db, (
+                            pedido(11, Empresa=filial, ValorTotalPedido=Decimal('1.05')),
+                            pedido(12, Empresa=filial, CodOperacao=59, ValorTotalPedido=Decimal('0.01')),
+                            pedido(13, Empresa=filial, ValorTotalPedido=None),
+                            pedido(14, Empresa=filial, DataMovimento=datetime(2026, 11, 29)),
+                        ))
+            resultado = totais_por_vendedor(diretorio, '10041', None, dia, dia, operacao_de=60, agora=agora)
+            self.assertEqual(resultado, {'dados': {'total_pedidos': 2, 'por_vendedor': {'11': '2.10'}},
+                                         'origem': origens[3], 'versao': '2:102,3:103'})
+            unico = totais_por_vendedor(diretorio, '10041', 3, dia, dia, agora=agora)
+            self.assertEqual(unico['dados'], {'total_pedidos': 2, 'por_vendedor': {'11': '1.06'}})
+            with self.assertRaises(RelatorioVencido):
+                totais_por_vendedor(diretorio, '10041', None, dia, dia, agora=agora + timedelta(seconds=46))

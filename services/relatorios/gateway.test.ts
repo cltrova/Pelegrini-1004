@@ -57,6 +57,30 @@ test('a DRE exige a permissão específica de usuário e empresa e preserva o es
   assert.equal((await ler()).status, 200);
 });
 
+test('pedidos em aberto usa a réplica comercial e valida as filiais físicas', async t => {
+  let chamadas = 0;
+  const source = await listen(t, createServer((req, res) => {
+    chamadas++;
+    assert.equal(req.url, '/interno/relatorios/pedidos-abertos?cod_empresa_bi=10041&cod_empresa=3&inicio=2026-12-01&fim=2026-12-01');
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.end('{"total_pedidos":1,"por_vendedor":{"10":"15.03"}}');
+  }));
+  const port = await listen(t, createReportsGateway(shared, source,
+    { ...env, RELATORIOS_PEDIDOS_ABERTOS_PORT: String(source) }, portal('gerencial')));
+  const url = `http://127.0.0.1:${port}/api/comercial/preparado/pedidos-abertos`;
+  const headers = { authorization: jwt };
+  assert.equal((await fetch(`${url}?cod_empresa_bi=10041`)).status, 401);
+  assert.equal((await fetch(`${url}?cod_empresa_bi=1004&cod_empresa=1`, { headers })).status, 403);
+  assert.equal((await fetch(`${url}?cod_empresa_bi=10041&cod_empresa=1`, { headers })).status, 422);
+  assert.equal((await fetch(`${url}?cod_empresa_bi=10041&cod_empresa=2&cod_empresa=3`, { headers })).status, 422);
+  assert.equal(chamadas, 0);
+  const autorizado = await fetch(`${url}?cod_empresa_bi=10041&cod_empresa=3&inicio=2026-12-01&fim=2026-12-01`, { headers });
+  assert.equal(autorizado.status, 200);
+  assert.deepEqual(await autorizado.json(), { total_pedidos: 1, por_vendedor: { '10': '15.03' } });
+  assert.equal(chamadas, 1);
+});
+
 test('valida o gerente e a filial antes de encaminhar a consulta com seu próprio segredo', async (t) => {
     const hits: (string | undefined)[][] = [];
     const db = await listen(t, createServer((req, res) => {

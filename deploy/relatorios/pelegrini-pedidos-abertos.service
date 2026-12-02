@@ -1,0 +1,31 @@
+[Unit]
+Description=Consulta dos totais de pedidos em aberto da Pelegrini na VPS
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-pedidos-abertos
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+StateDirectory=pelegrini-pedidos-abertos
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 servidor.py --somente-pedidos-abertos --porta 8342 --diretorio %S/pelegrini-pedidos-abertos --token-file %d/relatorios-token
+Restart=on-failure
+RestartSec=8s
+MemoryMax=192M
+CPUQuota=100%
+TasksMax=16
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

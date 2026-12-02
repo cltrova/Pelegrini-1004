@@ -10,6 +10,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
   ['/api/comercial/preparado/vendas-perdidas', { module: 'modulo_comercial', upstream: '/interno/relatorios/vendas-perdidas' }],
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
+  ['/api/comercial/preparado/pedidos-abertos', { module: 'modulo_comercial', upstream: '/interno/relatorios/pedidos-abertos' }],
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
   ['/api/operacional/preparado/estoque-retroativo', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque-retroativo' }],
@@ -25,11 +26,13 @@ export function createReportsGateway(token: string, port: number, env = process.
   const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
   const retroactiveStockPort = Number(env.RELATORIOS_ESTOQUE_RETROATIVO_PORT ?? 8338);
   const drePort = Number(env.RELATORIOS_DRE_PORT ?? 8340);
+  const pendingOrdersPort = Number(env.RELATORIOS_PEDIDOS_ABERTOS_PORT ?? 8342);
   if (!/^[\x21-\x7e]{32,}$/.test(token) || !Number.isSafeInteger(port) || port < 1024 || port > 65535 ||
       !Number.isSafeInteger(productivityPort) || productivityPort < 1024 || productivityPort > 65535 ||
       !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535 ||
       !Number.isSafeInteger(retroactiveStockPort) || retroactiveStockPort < 1024 || retroactiveStockPort > 65535 ||
-      !Number.isSafeInteger(drePort) || drePort < 1024 || drePort > 65535) {
+      !Number.isSafeInteger(drePort) || drePort < 1024 || drePort > 65535 ||
+      !Number.isSafeInteger(pendingOrdersPort) || pendingOrdersPort < 1024 || pendingOrdersPort > 65535) {
     throw new Error('Configuração inválida do gateway de relatórios');
   }
 
@@ -57,8 +60,14 @@ export function createReportsGateway(token: string, port: number, env = process.
     const productivity = route.upstream === '/interno/relatorios/produtividade';
     const retroactiveStock = route.upstream === '/interno/relatorios/estoque-retroativo';
     const dre = route.upstream === '/interno/relatorios/dre';
+    const pendingOrders = route.upstream === '/interno/relatorios/pedidos-abertos';
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');
+    if (pendingOrders) {
+      const branches = target.searchParams.getAll('cod_empresa');
+      const allowed = company === '1004' ? ['1'] : ['2', '3'];
+      if (branches.length > 1 || (branches.length === 1 && !allowed.includes(branches[0]))) return fail(422, 'INVALID_FILTER');
+    }
 
     const client = new AbortController();
     outgoing.on('close', () => client.abort());
@@ -70,7 +79,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const authMs = (performance.now() - started).toFixed(1);
 
     const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : dre ? drePort
-      : route.module === 'modulo_operacional' ? stockPort : port;
+      : pendingOrders ? pendingOrdersPort : route.module === 'modulo_operacional' ? stockPort : port;
     const internal = request({ hostname: '127.0.0.1', port: destination, method: 'GET',
       path: `${route.upstream}${target.search}`, signal: client.signal,
       headers: {
