@@ -1,0 +1,189 @@
+"""Copia títulos e baixas para a VPS e reconcilia a cópia com Change Tracking."""
+import argparse
+from contextlib import closing, contextmanager
+from datetime import date
+from decimal import Decimal
+import json
+from pathlib import Path
+import sqlite3
+from time import sleep
+
+from carregar_estoque import iniciar_leitura
+from duplicatas_rsys import (
+    CAMPOS_MOVIMENTO, CAMPOS_TITULO, CHAVES, MAX_LINHAS_LOTE, alteracoes,
+    movimentos, referencias_fluxo, titulos,
+)
+from estoque_rsys import ESCOPOS
+
+
+FONTES = (
+    ('Duplicatas', CAMPOS_TITULO, titulos),
+    ('MovDuplicata', CAMPOS_MOVIMENTO, movimentos),
+)
+PROJECAO = 'duplicatas-rsys-v1'
+
+
+def preparar(destino):
+    destino.executescript('''
+        CREATE TABLE IF NOT EXISTS replica (
+            id INTEGER PRIMARY KEY CHECK (id=1), empresa TEXT NOT NULL,
+            identidade TEXT NOT NULL, watermark INTEGER NOT NULL,
+            origem TEXT NOT NULL, reconciliada INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS carga (
+            tabela TEXT PRIMARY KEY, ultima TEXT, concluida INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS bancos (codigo INTEGER PRIMARY KEY, dias_liberacao INTEGER);
+        CREATE TABLE IF NOT EXISTS feriados (data TEXT PRIMARY KEY) WITHOUT ROWID;
+    ''')
+    for tabela, campos, _ in FONTES:
+        chave = CHAVES[tabela]
+        tipo_chave = {campo: ('TEXT' if campo == 'CodDuplicata' else 'INTEGER') for campo in chave}
+        definicoes = ','.join(
+            f'{campo} {tipo_chave[campo]} NOT NULL'
+            if campo in chave else campo for campo in campos
+        )
+        destino.execute(f'CREATE TABLE IF NOT EXISTS {tabela} ({definicoes}, '
+                        f'PRIMARY KEY ({",".join(chave)})) WITHOUT ROWID')
+
+
+def _estado(destino):
+    linha = destino.execute('SELECT empresa,identidade,watermark,origem,reconciliada FROM replica').fetchone()
+    return dict(zip(('empresa', 'identidade', 'watermark', 'origem', 'reconciliada'), linha)) if linha else None
+
+
+def _valor(campo, valor):
+    if isinstance(valor, date):
+        return valor.isoformat()
+    if isinstance(valor, Decimal):
+        if campo.startswith('Valor'):
+            centavos = valor * 100
+            if centavos != centavos.to_integral_value():
+                raise ValueError(f'Valor em duplicatas tem fração de centavo em {campo}')
+            return int(centavos)
+        return int(valor) if valor == valor.to_integral_value() else str(valor)
+    return valor
+
+
+def _gravar(destino, tabela, campos, linhas, *, atualizar=False):
+    comando = f'INSERT INTO {tabela} VALUES ({",".join("?" for _ in campos)})'
+    if atualizar:
+        chave = CHAVES[tabela]
+        atribuicoes = ','.join(f'{c}=excluded.{c}' for c in campos if c not in chave)
+        comando += f' ON CONFLICT ({",".join(chave)}) DO UPDATE SET {atribuicoes}'
+    destino.executemany(comando, (tuple(_valor(c, v) for c, v in zip(campos, linha, strict=True))
+                                 for linha in linhas))
+
+
+@contextmanager
+def _leitura(conectar_fonte, empresa, estado):
+    with closing(conectar_fonte()) as conexao, closing(conexao.cursor()) as cursor:
+        fonte = iniciar_leitura(cursor, empresa, estado, dependencias=tuple(CHAVES), projecao=PROJECAO)
+        yield cursor, fonte
+        cursor.execute('ROLLBACK TRANSACTION')
+
+
+def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa=8, max_lotes=None):
+    if not 1 <= tamanho <= MAX_LINHAS_LOTE or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
+        raise ValueError('Cadência de duplicatas inválida')
+    preparar(destino)
+    estado = _estado(destino)
+    if not estado:
+        with _leitura(conectar_fonte, empresa, None) as (_, (identidade, versao, origem)):
+            pass
+        with destino:
+            destino.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', (empresa, identidade, versao, origem.isoformat()))
+            destino.executemany('INSERT INTO carga(tabela) VALUES (?)', ((tabela,) for tabela in CHAVES))
+        estado = _estado(destino)
+    if estado['empresa'] != empresa:
+        raise ValueError('A réplica é de outra empresa')
+    if estado['reconciliada']:
+        return
+    lotes = 0
+    for tabela, campos, ler in FONTES:
+        while True:
+            marcador, concluida = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
+            if concluida:
+                break
+            if lotes:
+                sleep(pausa)
+            depois = tuple(json.loads(marcador)) if marcador else None
+            with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
+                linhas = ler(cursor, empresa, depois=depois, tamanho=tamanho)
+            destino.execute('BEGIN IMMEDIATE')
+            with destino:
+                progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
+                if progresso != (marcador, 0) or _estado(destino) != estado:
+                    raise ValueError('A réplica de duplicatas avançou enquanto o lote era lido')
+                _gravar(destino, tabela, campos, linhas)
+                if linhas:
+                    chave = CHAVES[tabela]
+                    ultima = [_valor(c, v) for c, v in zip(chave, linhas[-1][:len(chave)], strict=True)]
+                    destino.execute('UPDATE carga SET ultima=? WHERE tabela=?', (json.dumps(ultima), tabela))
+                else:
+                    destino.execute('UPDATE carga SET concluida=1 WHERE tabela=?', (tabela,))
+            lotes += 1
+            print(empresa, tabela, len(linhas), flush=True)
+            if max_lotes is not None and lotes >= max_lotes:
+                return
+
+
+def sincronizar(destino, empresa, conectar_fonte):
+    estado = _estado(destino)
+    if (not estado or estado['empresa'] != empresa
+            or destino.execute('SELECT COUNT(*) FROM carga WHERE concluida=1').fetchone()[0] != len(CHAVES)):
+        raise ValueError('Carga de duplicatas incompleta')
+    with _leitura(conectar_fonte, empresa, estado) as (cursor, (_, versao, origem)):
+        mudancas = alteracoes(cursor, empresa, estado['watermark'], versao)
+        bancos, feriados = referencias_fluxo(cursor)
+    if origem.isoformat() < estado['origem']:
+        raise ValueError('Relógio da captura de duplicatas retrocedeu')
+    destino.execute('BEGIN IMMEDIATE')
+    with destino:
+        if _estado(destino) != estado:
+            raise ValueError('Outra atualização de duplicatas já foi gravada')
+        for tabela, campos, _ in FONTES:
+            excluir, atualizar = mudancas[tabela]
+            chave = CHAVES[tabela]
+            predicado = ' AND '.join(f'{c}=?' for c in chave)
+            destino.executemany(f'DELETE FROM {tabela} WHERE {predicado}',
+                               (tuple(_valor(c, v) for c, v in zip(chave, linha, strict=True)) for linha in excluir))
+            _gravar(destino, tabela, campos, atualizar, atualizar=True)
+        destino.execute('DELETE FROM bancos')
+        destino.executemany('INSERT INTO bancos VALUES (?,?)',
+                           ((int(c), int(dias) if dias is not None else None) for c, dias in bancos.items()))
+        destino.execute('DELETE FROM feriados')
+        destino.executemany('INSERT INTO feriados VALUES (?)', ((dia.isoformat(),) for dia in feriados))
+        destino.execute('UPDATE replica SET watermark=?,origem=?,reconciliada=1 WHERE id=1',
+                       (versao, origem.isoformat()))
+    return {tabela: tuple(map(len, valores)) for tabela, valores in mudancas.items()}
+
+
+def main():
+    from os import umask
+    from sincronizar_produtos import conectar
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('empresa', choices=ESCOPOS)
+    parser.add_argument('arquivo', type=Path)
+    parser.add_argument('--sql', required=True, type=Path)
+    parser.add_argument('--tunel', required=True, type=int)
+    parser.add_argument('--carga', action='store_true')
+    parser.add_argument('--max-lotes', type=int)
+    args = parser.parse_args()
+    umask(0o077)
+
+    def conectar_fonte():
+        return conectar(args.sql, args.empresa, timeout=12, porta_tunel=args.tunel)
+
+    modo = 'rwc' if args.carga else 'rw'
+    with closing(sqlite3.connect(args.arquivo.resolve().as_uri() + f'?mode={modo}', uri=True)) as destino:
+        if args.carga:
+            carregar(destino, args.empresa, conectar_fonte, max_lotes=args.max_lotes)
+            if args.max_lotes is not None:
+                return
+        print(args.empresa, sincronizar(destino, args.empresa, conectar_fonte), flush=True)
+
+
+if __name__ == '__main__':
+    main()

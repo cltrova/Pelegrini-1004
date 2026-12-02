@@ -369,6 +369,14 @@ A projeção do portal agora classifica os códigos pelos planos de cada casa. O
 
 A rota `/api/financeiro/preparado/dre` foi instalada no gateway com a permissão `modulo_dre`. Ela responde HTTP 401 sem sessão e recusa uma casa que o perfil não pode abrir. A aplicação interna respondeu a todo o histórico da Transmissão em 218 ms, com 358.790 bytes compactados e 5,03 s de idade da fonte. A filial 2 da Chevrolet respondeu HTTP 503 durante a captura. O site continuou na versão `2.12.1`. O frontend candidato usa a rota com `VITE_DRE_PREPARADA` quando o módulo está habilitado. A ativação em produção e a medição autenticada permanecem pendentes.
 
+#### Duplicatas
+
+A captura privada lê `Duplicatas` e `MovDuplicata` em até 2.000 linhas por lote. Cada consulta retoma a chave primária inteira. A filial é a do título, inclusive quando outra filial registrou a baixa. O SQL Server envia campos brutos pelo túnel SQL. A VPS grava valores em centavos e calcula saldo, atraso e data de fluxo. As duas casas usam a mesma regra do RSYS para finais de semana, feriados e prazo de liberação bancária.
+
+Nas duas casas, duas páginas de 300 linhas coincidiram com uma página de 600 para cada tabela. Os lotes do fim do índice conservaram as 2.000 chaves esperadas. Na Transmissão levaram 878 ms para títulos e 971 ms para movimentos. Na Chevrolet levaram 879 ms e 1.211 ms. A VPS gravou uma amostra de 8.000 registros em memória e os cálculos de 120 títulos de cada casa coincidiram com `ViewDuplicatas`. A checagem de Change Tracking confirmou as chaves e permissões nas duas casas. As duas tabelas seguem fora do rastreamento até o início da carga.
+
+A VPS está executando a fila `pelegrini-duplicatas-carga.service`. O coletor espera o término com sucesso das cargas contábil e de Estoque Retroativo antes de ativar o rastreamento e copiar as duas casas em sequência, com oito segundos entre os lotes. A cópia só fica reconciliada depois de aplicar as alterações desde a primeira leitura, inclusive exclusões, e sincronizar bancos e feriados. A projeção de cada tela, a atualização periódica e a medição no navegador aguardam a réplica.
+
 #### Relógio e Produtividade histórica
 
 Uma abertura real de Produtividade retornou HTTP 503 após várias leituras HTTP 200. O relógio do SQL Server ficou entre 29,0 e 29,4 s atrás da VPS em uma consulta de controle. A origem agora recebe o horário UTC da VPS imediatamente antes de iniciar a leitura consistente, preservando o limite de 60 s e o horário das transações do RSYS. A mudança foi implantada nos coletores da Produtividade das filiais 2 e 3, nos atualizadores de Estoque e da Central e na atualização de Cotações Abertas e Produtos nas duas casas. Após reiniciar o serviço de Produtos, a consulta interna de um dia retornou HTTP 200, com 3,79 s de idade na Transmissão e 3,08 s na Chevrolet.
