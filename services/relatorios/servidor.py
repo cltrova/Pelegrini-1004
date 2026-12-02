@@ -19,6 +19,7 @@ ROTA_ESTOQUE = '/interno/relatorios/estoque'
 ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
 ROTA_DRE = '/interno/relatorios/dre'
 ROTA_PEDIDOS_ABERTOS = '/interno/relatorios/pedidos-abertos'
+ROTA_COMISSOES = '/interno/relatorios/comissoes'
 ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
 FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
@@ -27,6 +28,8 @@ FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
+FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
+    'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
 
 
 class CacheEstoque:
@@ -114,8 +117,32 @@ def aceita_gzip(header):
     return False
 
 
+def consultar_comissoes(bases, empresa, inicio, fim, params):
+    from consulta_pedidos_abertos import totais_por_vendedor
+    from comissoes_replica import consultar
+
+    inteiros = ('filial', 'cod_meta', 'vendedor_inicial', 'vendedor_final', 'dias_uteis')
+    opcoes = {chave: int(params[campo]) for chave in inteiros
+              if (campo := ('cod_empresa' if chave == 'filial' else chave)) in params}
+    for chave in ('deduzir_devolucao', 'calcula_st', 'exibir_margem'):
+        if chave in params:
+            if params[chave] not in ('true', 'false'):
+                raise ValueError('Opção de comissão inválida')
+            opcoes[chave] = params[chave] == 'true'
+    comissoes, pedidos = bases
+    agora = datetime.now(timezone.utc)
+    resultado = consultar(comissoes / f'comissoes-{empresa}.sqlite', empresa, inicio, fim, agora=agora, **opcoes)
+    pendentes = totais_por_vendedor(pedidos, empresa, opcoes.get('filial'), inicio, fim, agora=agora,
+        operacao_de=int(params.get('operacao_de', 0)), operacao_ate=int(params.get('operacao_ate', 99999)))
+    for linha in resultado['dados']:
+        linha['PedidosEmAberto'] = pendentes['dados']['por_vendedor'].get(str(linha['Vendedor']), '0.00')
+    resultado['origem'] = min(resultado['origem'], pendentes['origem'])
+    resultado['versao'] += '|' + pendentes['versao']
+    return resultado
+
+
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
-             retroativo=None, dre=None, pedidos_abertos=None):
+             retroativo=None, dre=None, pedidos_abertos=None, comissoes=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -130,7 +157,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
         rotas[ROTA_ESTOQUE] = estoque
-    if retroativo is not None or dre is not None or pedidos_abertos is not None:
+    if retroativo is not None or dre is not None or pedidos_abertos is not None or comissoes is not None:
         from estoque_rsys import ESCOPOS
     if retroativo is not None:
         rotas[ROTA_ESTOQUE_RETROATIVO] = dict.fromkeys(ESCOPOS, retroativo)
@@ -138,6 +165,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_DRE] = dict.fromkeys(ESCOPOS, dre)
     if pedidos_abertos is not None:
         rotas[ROTA_PEDIDOS_ABERTOS] = dict.fromkeys(ESCOPOS, pedidos_abertos)
+    if comissoes is not None:
+        rotas[ROTA_COMISSOES] = dict.fromkeys(ESCOPOS, comissoes)
 
     class Consulta(BaseHTTPRequestHandler):
         timeout = 5
@@ -183,7 +212,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
-                filtros = (FILTROS_PEDIDOS_ABERTOS if url.path == ROTA_PEDIDOS_ABERTOS else
+                filtros = (FILTROS_COMISSOES if url.path == ROTA_COMISSOES else
+                           FILTROS_PEDIDOS_ABERTOS if url.path == ROTA_PEDIDOS_ABERTOS else
                            FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else FILTROS_DRE if url.path == ROTA_DRE else
                            PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
@@ -263,6 +293,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     resultado = totais_por_vendedor(base, empresa, filial, inicio, fim,
                         operacao_de=int(params.get('operacao_de', 0)), operacao_ate=int(params.get('operacao_ate', 99999)))
+                elif url.path == ROTA_COMISSOES:
+                    resultado = consultar_comissoes(base, empresa, inicio, fim, params)
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)
@@ -289,7 +321,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
                 self.enviar(200, resultado['dados'] if url.path in (
-                            ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE, ROTA_PEDIDOS_ABERTOS) else resultado,
+                            ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
+                            ROTA_PEDIDOS_ABERTOS, ROTA_COMISSOES) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
             finally:
                 limite_consulta.release()
@@ -319,9 +352,15 @@ def main():
     parser.add_argument('--somente-estoque', action='store_true')
     parser.add_argument('--somente-estoque-retroativo', action='store_true')
     parser.add_argument('--somente-dre', action='store_true')
+    parser.add_argument('--comissoes-pedidos-diretorio', type=Path)
     parser.add_argument('--somente-pedidos-abertos', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.comissoes_pedidos_diretorio:
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      comissoes=(options.diretorio, options.comissoes_pedidos_diretorio)) as api:
+            api.serve_forever()
+        return
     if options.somente_pedidos_abertos:
         with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       pedidos_abertos=options.diretorio) as api:

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import gzip
@@ -14,6 +14,46 @@ from unittest.mock import Mock, patch
 
 from historico import Historico, Registro
 from servidor import servidor
+
+
+class ComissoesHttpTest(unittest.TestCase):
+    def test_exige_sessao_interna_e_combina_as_duas_fontes(self):
+        pasta = TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        base = Path(pasta.name)
+        agora = datetime.now(timezone.utc)
+        origem_pedidos = agora - timedelta(seconds=12)
+        api = servidor({}, 't' * 48, 0, comissoes=(base, base))
+        Thread(target=api.serve_forever, daemon=True).start()
+        self.addCleanup(api.server_close)
+        self.addCleanup(api.shutdown)
+        url = (f'http://127.0.0.1:{api.server_port}/interno/relatorios/comissoes'
+               '?cod_empresa_bi=10041&cod_empresa=2&inicio=2026-12-01&fim=2026-12-02'
+               '&calcula_st=true&operacao_de=10')
+        with self.assertRaises(HTTPError) as anonima:
+            urlopen(url, timeout=2)
+        self.assertEqual(anonima.exception.code, 401)
+        req = Request(url, headers={'Authorization': 'Bearer ' + 't' * 48})
+        with self.assertRaises(HTTPError) as incompleta:
+            urlopen(req, timeout=2)
+        self.assertEqual(incompleta.exception.code, 503)
+        with (
+            patch('comissoes_replica.consultar', return_value={
+                'dados': [{'Vendedor': 10}, {'Vendedor': 11}], 'origem': agora, 'versao': '19'
+            }) as apuracao,
+            patch('consulta_pedidos_abertos.totais_por_vendedor', return_value={
+                'dados': {'por_vendedor': {'10': '90.12'}}, 'origem': origem_pedidos, 'versao': '2:9'
+            }) as pedidos,
+            urlopen(req, timeout=2) as resposta,
+        ):
+            self.assertEqual(resposta.headers['X-Data-As-Of'], origem_pedidos.isoformat())
+            self.assertEqual(resposta.headers['X-Data-Version'], '19|2:9')
+            self.assertEqual(json.load(resposta), [
+                {'Vendedor': 10, 'PedidosEmAberto': '90.12'}, {'Vendedor': 11, 'PedidosEmAberto': '0.00'},
+            ])
+        self.assertEqual(apuracao.call_args.kwargs['filial'], 2)
+        self.assertTrue(apuracao.call_args.kwargs['calcula_st'])
+        self.assertEqual(pedidos.call_args.kwargs['operacao_de'], 10)
 
 
 class RelatoriosHttpTest(unittest.TestCase):
