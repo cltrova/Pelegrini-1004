@@ -7,9 +7,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from carregar_pedidos_faturados import _gravar_pagina, carregar, estado_atual, ler_linhas, ler_metas_locais, preparar, sincronizar
+from carregar_pedidos_faturados import (_atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
+                                        ler_linhas, ler_metas_locais, preparar, sincronizar)
 from conferir_carga_comissoes import pronta
-from pedidos_faturados import apurar
+from pedidos_faturados import apurar, apurar_fatos
 from pedidos_faturados_rsys import CHAVES, ler_paginas
 
 
@@ -31,6 +32,29 @@ def fonte(*_):
 
 
 class CarregarFaturadosTest(TestCase):
+    def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
+        venda = movimento(7)
+        nova_nota = (*venda[:3], Decimal(32), venda[4]+timedelta(days=1), *venda[5:-1], 9)
+        devolucao = (*venda[:2], Decimal(1), *venda[3:-1], 10)
+        brutos = [venda, movimento(8), nova_nota, devolucao]
+        metas = {(2026,12): [META]}
+        ultimo = FIM+timedelta(days=1)
+        with closing(sqlite3.connect(':memory:')) as db:
+            preparar(db)
+            with db:
+                _gravar_pagina(db, brutos)
+                _atualizar_fatos(db, [(2,31),(2,32),(1,31)])
+            self.assertEqual(len(list(ler_fatos(db,DIA,ultimo))), 3)
+            for inicio, fim in ((DIA,FIM),(DIA,ultimo),(FIM,ultimo)):
+                original = apurar('10041',ler_linhas(db,inicio,fim),metas)
+                preparado = apurar_fatos('10041',ler_fatos(db,inicio,fim),metas)
+                self.assertCountEqual(original, preparado)
+            with db:
+                db.execute('DROP TABLE fatos')
+                db.execute('PRAGMA user_version=0')
+            preparar(db)
+            self.assertEqual(len(list(ler_fatos(db,DIA,ultimo))), 3)
+
     def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
         velha = movimento(7)
         nova = (*velha[:3], Decimal(32), velha[4]+timedelta(days=1), *velha[5:])
@@ -58,7 +82,9 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(estado_atual(db)['watermark'], 2)
             self.assertEqual(estado_atual(db)['reconciliada'], 1)
             self.assertEqual(list(ler_linhas(db,DIA,FIM)), [])
+            self.assertEqual(list(ler_fatos(db,DIA,FIM)), [])
             self.assertEqual(list(ler_linhas(db,FIM,FIM+timedelta(days=1)))[0][3], 32)
+            self.assertEqual(len(list(ler_fatos(db,FIM,FIM+timedelta(days=1)))), 1)
             self.assertEqual(ler_metas_locais(db,'2026-12','2026-12'), {(2026,12): []})
 
     def test_fila_aguarda_as_tres_filiais_de_comissoes_conciliadas(self):

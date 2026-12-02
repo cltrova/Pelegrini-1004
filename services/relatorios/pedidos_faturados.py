@@ -66,6 +66,13 @@ class Somatorio:
             self.comissao = _maior(self.comissao, r.comissao)
             self.nota = _maior(self.nota, r.valor_nota)
 
+    def juntar(self, outro):
+        self.inicio, self.fim = min(self.inicio, outro.inicio), max(self.fim, outro.fim)
+        for campo in ('bruto','desconto','liquido','venda','liquido_final','custo'):
+            setattr(self, campo, _acumular(getattr(self, campo), getattr(outro, campo)))
+        for campo in ('documento','comissao','nota'):
+            setattr(self, campo, _maior(getattr(self, campo), getattr(outro, campo)))
+
 
 def _metas_por_vendedor(metas):
     por_mes = {}
@@ -81,23 +88,51 @@ def _metas_por_vendedor(metas):
     return por_mes
 
 
+def _chave(linha):
+    return (linha.filial, linha.empresa_nome, linha.pedido, linha.cliente_codigo, linha.cliente_nome, linha.nome_fantasia,
+            linha.cidade, linha.estado, linha.vendedor_codigo, linha.vendedor_nome, linha.data if linha.tipo_nota == 1 else None)
+
+
+def _valores_meta(por_mes, chave, data):
+    codigos, vendedores = por_mes.get((data.year, data.month), ((), {}))
+    metas_vendedor = vendedores.get(chave[8], {})
+    if chave[-1] is not None or not codigos:
+        return [None]
+    return [valor for cod in codigos for valor in metas_vendedor.get(cod, [None])]
+
+
 def apurar(empresa, linhas, metas):
-    nome_filial = FILIAIS[empresa]
     por_mes = _metas_por_vendedor(metas)
     grupos = {}
     for valores in linhas:
         r = Linha(*valores)
-        devolucao = r.tipo_nota == 1
-        chave = (r.filial, r.empresa_nome, r.pedido, r.cliente_codigo, r.cliente_nome, r.nome_fantasia,
-                 r.cidade, r.estado, r.vendedor_codigo, r.vendedor_nome, r.data if devolucao else None)
-        codigos, vendedores = por_mes.get((r.data.year, r.data.month), ((), {}))
-        metas_vendedor = vendedores.get(r.vendedor_codigo, {})
-        valores_meta = [None] if devolucao or not codigos else [
-            valor for cod in codigos for valor in metas_vendedor.get(cod, [None])]
-        for meta in valores_meta:
+        chave = _chave(r)
+        for meta in _valores_meta(por_mes, chave, r.data):
             grupo = grupos.setdefault((*chave, meta), Somatorio(r.data, r.data))
-            grupo.somar(r, devolucao)
+            grupo.somar(r, r.tipo_nota == 1)
+    return _registros(empresa, grupos)
 
+
+def agrupar_documento(linhas):
+    grupos = {}
+    for valores in linhas:
+        r = Linha(*valores)
+        chave = _chave(r)
+        grupos.setdefault(chave, Somatorio(r.data, r.data)).somar(r, r.tipo_nota == 1)
+    return grupos
+
+
+def apurar_fatos(empresa, fatos, metas):
+    por_mes = _metas_por_vendedor(metas)
+    grupos = {}
+    for chave, parcial in fatos:
+        for meta in _valores_meta(por_mes, chave, parcial.inicio):
+            grupos.setdefault((*chave, meta), Somatorio(parcial.inicio, parcial.fim)).juntar(parcial)
+    return _registros(empresa, grupos)
+
+
+def _registros(empresa, grupos):
+    nome_filial = FILIAIS[empresa]
     registros = []
     for (filial, nome, pedido, cliente, razao, fantasia, cidade, estado, vendedor, nome_vendedor, dia, meta), g in grupos.items():
         devolucao = dia is not None

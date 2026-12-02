@@ -1,6 +1,7 @@
 """Mantém uma cópia retomável dos pedidos faturados e das devoluções na VPS."""
 import argparse
 from contextlib import closing, contextmanager
+from dataclasses import astuple
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import json
@@ -10,6 +11,7 @@ from time import sleep
 
 from carregar_estoque import iniciar_leitura
 from estoque_rsys import ESCOPOS
+from pedidos_faturados import Somatorio, agrupar_documento
 from pedidos_faturados_rsys import (CHAVES, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
                                     mudancas, proximo_dia, reler_documentos, tem_notas)
 from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
@@ -32,7 +34,19 @@ def preparar(db):
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS faturados_por_nota ON linhas(tipo,documento);
     CREATE INDEX IF NOT EXISTS faturados_por_movimento ON linhas(movimento);
+    CREATE TABLE IF NOT EXISTS fatos (
+        tipo INTEGER NOT NULL, documento INTEGER NOT NULL, data TEXT NOT NULL,
+        grupo TEXT NOT NULL, totais TEXT NOT NULL, PRIMARY KEY(tipo,documento,grupo)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS faturados_fatos_por_data ON fatos(data,tipo,documento);
     CREATE TABLE IF NOT EXISTS metas (mes TEXT PRIMARY KEY, brutos TEXT NOT NULL) WITHOUT ROWID;''')
+    if db.execute('PRAGMA user_version').fetchone()[0] == 0:
+        db.execute('BEGIN IMMEDIATE')
+        with db:
+            if db.execute('PRAGMA user_version').fetchone()[0] == 0:
+                notas = db.execute('SELECT DISTINCT tipo,documento FROM linhas ORDER BY tipo,documento')
+                _atualizar_fatos(db, notas)
+                db.execute('PRAGMA user_version=1')
 
 
 def estado_atual(db):
@@ -52,15 +66,39 @@ def _codificar(dados):
     return json.dumps(dados, ensure_ascii=False, separators=(',', ':'), default=converter)
 
 
+def _decodificar_linha(dados):
+    linha = json.loads(dados)
+    linha[4] = datetime.fromisoformat(linha[4])
+    for i in range(14, len(linha)):
+        if linha[i] is not None:
+            linha[i] = Decimal(linha[i])
+    return linha
+
+
 def ler_linhas(db, inicio, fim):
     for (dados,) in db.execute('SELECT brutos FROM linhas WHERE data>=? AND data<? ORDER BY data,tipo,documento,movimento',
                                (inicio.isoformat(), fim.isoformat())):
-        linha = json.loads(dados)
-        linha[4] = datetime.fromisoformat(linha[4])
-        for i in range(14, len(linha)):
-            if linha[i] is not None:
-                linha[i] = Decimal(linha[i])
-        yield linha
+        yield _decodificar_linha(dados)
+
+
+def ler_fatos(db, inicio, fim):
+    for grupo, totais in db.execute('SELECT grupo,totais FROM fatos WHERE data>=? AND data<? ORDER BY data,tipo,documento',
+                                   (inicio.isoformat(), fim.isoformat())):
+        chave = json.loads(grupo)
+        if chave[-1] is not None:
+            chave[-1] = datetime.fromisoformat(chave[-1])
+        primeiro, ultimo, documento, *valores = json.loads(totais)
+        yield tuple(chave), Somatorio(datetime.fromisoformat(primeiro), datetime.fromisoformat(ultimo), documento,
+                                       *(Decimal(v) if v is not None else None for v in valores))
+
+
+def _atualizar_fatos(db, notas):
+    for tipo, documento in notas:
+        db.execute('DELETE FROM fatos WHERE tipo=? AND documento=?', (tipo, documento))
+        dados = db.execute('SELECT brutos FROM linhas WHERE tipo=? AND documento=?', (tipo, documento))
+        grupos = agrupar_documento(_decodificar_linha(linha[0]) for linha in dados)
+        db.executemany('INSERT INTO fatos VALUES (?,?,?,?,?)', ((tipo, documento, parcial.inicio.isoformat(),
+                       _codificar(chave), _codificar(astuple(parcial))) for chave, parcial in grupos.items()))
 
 
 def ler_metas_locais(db, primeiro_mes, ultimo_mes):
@@ -112,6 +150,7 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
         marco = date.fromisoformat(estado['proximo'])
         ultimo = date.fromisoformat(estado['ultimo'])
         gravadas = 0
+        notas = set()
         db.execute('BEGIN IMMEDIATE')
         with db:
             if estado_atual(db) != estado:
@@ -127,9 +166,11 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
                         _gravar_metas(db, cur, mes)
                     for pagina in ler_paginas(cur, empresa, filial, inicio, fim):
                         _gravar_pagina(db, pagina)
+                        notas.update((int(linha[2]), int(linha[3])) for linha in pagina)
                         gravadas += len(pagina)
                     if fim <= ultimo:
                         proximo = fim.isoformat()
+            _atualizar_fatos(db, notas)
             db.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
         concluidos += 1
         print(empresa, filial, marco, proximo or 'captura inicial concluída', gravadas, flush=True)
@@ -172,6 +213,7 @@ def sincronizar(db, empresa, filial, conectar_fonte):
             meses.update(mes for mes in meses_novos if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone())
             for mes in sorted(meses):
                 _gravar_metas(db, cursor, mes)
+        _atualizar_fatos(db, notas)
         db.execute('UPDATE estado SET watermark=?,origem=?,reconciliada=1 WHERE id=1', (versao, origem.isoformat()))
     return len(notas), linhas, len(meses), origem.isoformat()
 
@@ -202,6 +244,8 @@ if __name__ == '__main__':
             estado = estado_atual(destino)
             if estado is None or not estado['reconciliada']:
                 raise SystemExit(0)
+            if destino.execute('PRAGMA user_version').fetchone()[0] == 0:
+                preparar(destino)
         else:
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)
         print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, abrir_origem), flush=True)
