@@ -389,11 +389,11 @@ export function useEstoqueData(
   const isCT = String(estoqueCompanyCode) === '1004';
   const isPelegriniVps = empresa?.vps_cliente_identificador === 'pelegrini';
   const overviewPreparado = isPelegriniVps && (isCT ? import.meta.env.VITE_ESTOQUE_PREPARADO_CT === 'true'
-    : !!(isMaster || isGerencial) && String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
+    : String(estoqueCompanyCode) === '10041' && import.meta.env.VITE_ESTOQUE_PREPARADO_CCH === 'true');
   const periodMonths = requestedMonths ?? (activeTab === 'overview' && overviewPreparado ? 0 : 3);
   const overviewBranch = overviewPreparado
     ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
-  const usaGiroPreparado = overviewPreparado && !isCT && activeTab === 'giro';
+  const usaGiroPreparado = overviewPreparado && !isCT && !!(isMaster || isGerencial) && activeTab === 'giro';
   const carregarBase = !usaGiroPreparado || giroCompleto;
   const paginaGiro = useQuery({
     queryKey: ['giro-chevrolet-pagina', estoqueCompanyCode, usuarioId, recorteGiro],
