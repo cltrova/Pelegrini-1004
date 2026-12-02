@@ -26,6 +26,7 @@ const statusLabels: Record<CotacaoStatus, string> = {
   cancelada: 'Cancelada',
   recusada: 'Recusada',
   vencida: 'Vencida',
+  venda_perdida: 'Venda perdida',
 };
 
 const statusTones: Record<CotacaoStatus, EnterpriseTone> = {
@@ -33,6 +34,7 @@ const statusTones: Record<CotacaoStatus, EnterpriseTone> = {
   cancelada: 'neutral',
   recusada: 'negative',
   vencida: 'negative',
+  venda_perdida: 'negative',
 };
 
 function getMotivoLabel(row: CotacaoComercial, motivos: MotivosPerdaMap): string {

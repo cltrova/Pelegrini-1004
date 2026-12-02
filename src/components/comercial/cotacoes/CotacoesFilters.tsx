@@ -57,6 +57,7 @@ const statusOptions: readonly CotacoesFilterOption<CotacaoStatus>[] = [
   { value: 'cancelada', label: 'Cancelada' },
   { value: 'recusada', label: 'Recusada' },
   { value: 'vencida', label: 'Vencida' },
+  { value: 'venda_perdida', label: 'Venda perdida' },
 ];
 
 function toggleValue<TValue extends string>(values: readonly TValue[], value: TValue): TValue[] {
