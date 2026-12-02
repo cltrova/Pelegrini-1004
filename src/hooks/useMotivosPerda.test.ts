@@ -153,6 +153,20 @@ describe('useMotivosPerda10041', () => {
     queryClient.clear();
   });
 
+  it('stops after the first small request when the table is absent for a long history', async () => {
+    const ids = Array.from({ length: 150 }, (_, indice) => `10041:perda:${indice}`);
+    const inIds = vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST205' } });
+    supabaseFrom.mockReturnValue({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ in: inIds }) }) });
+    const queryClient = new QueryClient();
+    const { result, unmount } = renderHook(() => useMotivosPerda10041(ids), { wrapper: queryWrapper(queryClient) });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(inIds).toHaveBeenCalledExactlyOnceWith('id_cotacao', ids.slice(0, 50));
+
+    unmount();
+    queryClient.clear();
+  });
+
   it('reads local preview loss reasons without Supabase', async () => {
     vi.stubEnv('VITE_LOCAL_PREVIEW', 'true');
     saveLocalPreviewMotivoPerda({

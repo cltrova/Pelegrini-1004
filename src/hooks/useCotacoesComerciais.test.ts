@@ -81,6 +81,24 @@ describe('consultas de cotacoes comerciais', () => {
     vi.mocked(useFilialSelecionada).mockReturnValue({ filialAtiva: 'transmissao' } as never);
   });
 
+  it.each(['1004', '10041'])('consulta Vendas Perdidas pela sessão na filial %s', async (codigo) => {
+    vi.stubEnv('VITE_VENDAS_PERDIDAS_PREPARADAS', '1004,10041');
+    vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'session-test' } as never },
+      error: null,
+    });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('[]', { status: 200 }));
+    try {
+      await expect(fetchCotacoes({ ...empresa, cod_empresa_bi: codigo }, 'perdidas', filtros)).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `/api/comercial/preparado/vendas-perdidas?data_ini=2026-08-01&data_fim=2026-08-31&cod_empresa_bi=${codigo}`,
+        expect.objectContaining({ headers: { Authorization: 'Bearer session-test' } }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('consulta a réplica para períodos com mais de um mês e mantém os filtros', async () => {
     vi.stubEnv('VITE_COTACOES_PREPARADAS', 'true');
     vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
