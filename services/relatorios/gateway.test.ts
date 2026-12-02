@@ -230,6 +230,10 @@ test('a matriz confirma somente o módulo do gerente Chevrolet já autorizado na
   assert.equal((await read()).status, 403);
   moduleAllowed = true; role = 'vendedor';
   assert.equal((await read()).status, 403);
+  empresa = [{ cod_empresa_bi: '10041', modulo_operacional: true }];
+  assert.equal((await read()).status, 200);
+  moduleAllowed = false;
+  assert.equal((await read()).status, 403);
   assert.equal(lookups, 2);
-  assert.equal(forwarded, 1);
+  assert.equal(forwarded, 2);
 });

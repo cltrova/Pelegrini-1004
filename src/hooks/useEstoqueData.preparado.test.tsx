@@ -3,10 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const context = vi.hoisted(() => ({ filial: 'transmissao', usuario: 'usuario-1' }));
+const context = vi.hoisted(() => ({ filial: 'transmissao', usuario: 'usuario-1', gerente: true }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({
   empresa: { cod_empresa_bi: '1004', modulo_operacional: true, vps_cliente_identificador: 'pelegrini' },
-  codEmpresaAtiva: '1004', isLoading: false, isGerencial: true, usuarioId: context.usuario,
+  codEmpresaAtiva: '1004', isLoading: false, isGerencial: context.gerente, usuarioId: context.usuario,
 }) }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: context.filial }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: async () => ({
@@ -27,7 +27,7 @@ function abrir() {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
 }
-beforeEach(() => { context.filial = 'transmissao'; context.usuario = 'usuario-1';
+beforeEach(() => { context.filial = 'transmissao'; context.usuario = 'usuario-1'; context.gerente = true;
   vi.stubEnv('VITE_ESTOQUE_PREPARADO_CT', 'true'); vi.stubEnv('VITE_ESTOQUE_PREPARADO_CCH', 'false'); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -87,13 +87,15 @@ it('esconde uma leitura que venceu enquanto a página estava em segundo plano', 
   expect(result.current.overviewStatus).toBe('error');
 });
 
-it('quando habilitada, a Chevrolet usa seus dados e recusa resposta da Transmissão', async () => {
+it('usa a réplica da Chevrolet sem depender do papel gerencial e recusa dados de outra casa', async () => {
   context.filial = 'chevrolet';
+  context.gerente = false;
   vi.stubEnv('VITE_ESTOQUE_PREPARADO_CCH', 'true');
   const fetcher = vi.fn(async (_url: string) => resposta(1_000));
   vi.stubGlobal('fetch', fetcher);
   const { result } = abrir();
   await waitFor(() => expect(result.current.overviewStatus).toBe('error'));
+  expect(String(fetcher.mock.calls[0][0])).toMatch(/^\/api\/operacional\/preparado\/estoque\?/);
   expect(String(fetcher.mock.calls[0][0])).toContain('cod_empresa_bi=10041');
   expect(result.current.overviewData).toBeUndefined();
   fetcher.mockImplementation(async () => new Response(JSON.stringify({ ...body, cod_empresa_bi: 10041, cod_empresas: [2] }), {
@@ -101,4 +103,5 @@ it('quando habilitada, a Chevrolet usa seus dados e recusa resposta da Transmiss
   }));
   await act(async () => { await result.current.refetch(); });
   await waitFor(() => expect(result.current.overviewData?.cod_empresa_bi).toBe(10041));
+  expect(fetcher.mock.calls.every(([url]) => String(url).startsWith('/api/operacional/preparado/estoque?'))).toBe(true);
 });
