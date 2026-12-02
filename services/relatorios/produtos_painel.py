@@ -6,7 +6,20 @@ import unicodedata
 
 from historico import linhas_json
 
-ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros'))
+ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita'))
+ORDENS_RECEITA = {
+    'cod_pedido': 'try_cast(pedido AS BIGINT), pedido',
+    'num_nf': 'try_cast(nf AS BIGINT), nf',
+    'data_faturamento': 'data',
+    'tipo': 'tipo',
+    'vendedor_nome': 'lower(vendedor_nome)',
+    'cliente_razao': 'lower(cliente)',
+    'filial_nome': 'filial_codigo',
+    'descricao': 'lower(descricao)',
+    'valor_total': 'receita',
+}
+VENDEDORES_RECEITA_CCH = ('8', '10', '11', '14', '20', '34', '47', '51', '59', '99', '512')
+FILIAIS_RECEITA = {'1004': (1, 'Casa da Transmissão'), '10041': (2, 'Casa da Chevrolet')}
 # The RSYS projection has only the principal seller. Use the same aliases and
 # precedence as vendedores1004.ts for that field.
 CCH = (
@@ -310,6 +323,46 @@ def consultar_nf(db, base, args, termo, marca, tipo, limit, offset):
     return {'linhas': rows, 'total': total}
 
 
+def consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca, movimento,
+                     ordem, direcao, limit, offset):
+    if ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc'):
+        raise ValueError('Ordenação da receita inválida')
+
+    base, args = base_painel(inicio, fim, vendedores, tipo_base)
+    filtros = []
+    if empresa == '10041':
+        filtros.append("""(codigo_vendedor IN (SELECT unnest(?::VARCHAR[]))
+            OR (contains(upper(vendedor_nome), 'ERLAN') AND contains(upper(vendedor_nome), 'C.CH'))
+            OR (contains(upper(vendedor_nome), 'WANDERSON') AND contains(upper(vendedor_nome), 'LIGEI')))""")
+        args.append(list(VENDEDORES_RECEITA_CCH))
+    if cliente:
+        filtros.append('cod_cliente=?')
+        args.append(cliente)
+    if busca:
+        campos = ('pedido', 'nf', 'cliente', 'vendedor_nome', 'descricao', 'marca')
+        filtros.append('(' + ' OR '.join(f"contains(lower(coalesce({campo},'')), ?)" for campo in campos) + ')')
+        args.extend([busca] * len(campos))
+    where = ' WHERE ' + ' AND '.join(filtros) if filtros else ''
+    base += f', encontrados AS (SELECT * FROM vendas{where})'
+    contagem, = objetos(db.execute(base + '''SELECT count(*) AS todos,
+        count(*) FILTER (WHERE tipo=2) AS pedidos, count(*) FILTER (WHERE tipo=1) AS devolucoes,
+        coalesce(sum(receita) FILTER (WHERE ? IS NULL OR tipo=?),0) AS receita FROM encontrados''',
+        [*args, movimento, movimento]))
+    total = {None: contagem['todos'], 1: contagem['devolucoes'], 2: contagem['pedidos']}[movimento]
+    ordenacao = ', '.join(f'{campo} {direcao} NULLS LAST' for campo in ORDENS_RECEITA[ordem].split(', '))
+    filial, nome_filial = FILIAIS_RECEITA[empresa]
+    linhas = objetos(db.execute(base + f'''SELECT
+        CAST(documento AS VARCHAR) || '-' || CAST(movimento AS VARCHAR) || '-' || CAST(tipo AS VARCHAR) AS id,
+        pedido AS cod_pedido, nf AS num_nf, data AS data_faturamento,
+        CASE WHEN tipo=1 THEN 'DEVOLUCAO' ELSE 'PEDIDO' END AS tipo,
+        vendedor_nome, cliente AS cliente_razao, descricao, receita AS valor_total,
+        ? AS filial_codigo, ? AS filial_nome
+        FROM encontrados WHERE ? IS NULL OR tipo=?
+        ORDER BY {ordenacao}, documento, movimento, encontrados.tipo
+        LIMIT ? OFFSET ?''', [*args, filial, nome_filial, movimento, movimento, limit, offset]))
+    return {**contagem, 'total': total, 'linhas': linhas}
+
+
 def detalhes_produto(db, base, params, codigo, tipo):
     base += ', item AS (SELECT * FROM vendas WHERE codigo=? AND tipo=?)'
     params = [*params, codigo, tipo]
@@ -361,7 +414,11 @@ def gravar_resumo(db):
     db.execute(f'CREATE OR REPLACE TABLE {RANKING} AS ' + sku_base(base) + ' SELECT * FROM skus')
 
 
-def consultar(db, *, aba, inicio, fim, vendedores, busca, marca, tipo, codigo, limit, offset, busca_top='', movimento=None):
+def consultar(db, *, aba, empresa, inicio, fim, vendedores, busca, marca, tipo, codigo, limit, offset,
+              busca_top='', movimento=None, ordem='data_faturamento', direcao='desc', cliente='', tipo_base=None):
+    if aba == 'receita':
+        return consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca.strip().lower(),
+                                 movimento, ordem, direcao, limit, offset)
     base, args = base_painel(inicio, fim, vendedores, movimento)
     termo = tirar_acentos(busca.strip())
     marca = marca.strip().upper()

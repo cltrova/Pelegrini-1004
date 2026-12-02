@@ -121,7 +121,7 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(self.base.consultar(None, None, 0, 1)['total'], 2)
 
     def test_painel_preserva_devolucoes_paginacao_busca_e_atualizacao_dos_totais(self):
-        entrada = {'cod_pedido': '38', 'num_nf': '7740', 'cliente': 'Oficina União',
+        entrada = {'cod_pedido': '38', 'num_nf': '7740', 'cod_cliente': '98', 'cliente': 'Oficina União',
                    'vendedor': 'Pessoa de teste'}
         venda_a = registro(11, 1, liquido='30') | entrada
         venda_b = registro(12, 2, liquido='20') | entrada | {'cod_produto': '456', 'produto': 'Outra peça'}
@@ -155,6 +155,17 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(devolucoes['total'], 2)
         self.assertEqual(devolucoes['linhas'][0]['receita'], -7)
         self.assertEqual(ler('resumo', offset=1, limit=1, tipo=1)['linhas'][0]['receita'], -6.25)
+        receita = ler('receita', limit=1, busca='oficina união', ordem='valor_total', direcao='asc')
+        self.assertEqual((receita['todos'], receita['pedidos'], receita['devolucoes'], receita['total']), (4, 2, 2, 4))
+        self.assertEqual(receita['receita'], Decimal('36.75'))
+        self.assertEqual(receita['linhas'][0]['valor_total'], Decimal('-7'))
+        selecionada = ler('receita', offset=1, limit=1, movimento=2, busca='7740', ordem='valor_total', direcao='desc')
+        self.assertEqual((selecionada['total'], selecionada['receita']), (2, Decimal('50')))
+        self.assertEqual(selecionada['linhas'][0]['valor_total'], Decimal('20'))
+        self.assertEqual(selecionada['linhas'][0]['filial_codigo'], 1)
+        base_devolucoes = ler('receita', cliente='98', tipo_base=1, movimento=2)
+        self.assertEqual((base_devolucoes['todos'], base_devolucoes['total'], base_devolucoes['linhas']), (2, 0, []))
+        self.assertEqual(ler('receita', busca='inexistente')['linhas'], [])
         self.assertEqual(ler('produto', codigo='123')['pedidos'], 1)
         self.assertEqual(ler('marcas', vendedores=['16'])['totalSkus'], 0)
         old = self.base.estado()

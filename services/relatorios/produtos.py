@@ -301,7 +301,7 @@ class Produtos:
                 verificar_frescor(origem)
                 if versao and versao != atual:
                     raise VersaoTrocada('A lista precisa ser aberta na versão atual')
-                resultado = produtos_painel.consultar(db, aba=aba, inicio=inicio, fim=fim, offset=offset,
+                resultado = produtos_painel.consultar(db, aba=aba, empresa=self.empresa, inicio=inicio, fim=fim, offset=offset,
                                                       limit=limit, **filtros)
                 verificar_frescor(origem)
                 return {**resultado, 'versao': atual, 'origem': origem}
