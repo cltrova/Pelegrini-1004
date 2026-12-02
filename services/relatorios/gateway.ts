@@ -16,6 +16,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
   ['/api/operacional/preparado/estoque-retroativo', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque-retroativo' }],
   ['/api/financeiro/preparado/dre', { module: 'modulo_dre', upstream: '/interno/relatorios/dre' }],
+  ['/api/financeiro/preparado/resultado-dfc', { module: 'modulo_variacao', upstream: '/interno/relatorios/resultado-dfc' }],
 ] as const);
 const branchByCompany = new Map([['1004', 'transmissao'], ['10041', 'chevrolet']] as const);
 const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 'vary',
@@ -62,12 +63,13 @@ export function createReportsGateway(token: string, port: number, env = process.
       route.upstream === '/interno/relatorios/vendas-perdidas';
     const productivity = route.upstream === '/interno/relatorios/produtividade';
     const retroactiveStock = route.upstream === '/interno/relatorios/estoque-retroativo';
-    const dre = route.upstream === '/interno/relatorios/dre';
+    const resultadoDfc = route.upstream === '/interno/relatorios/resultado-dfc';
+    const livroContabil = route.upstream === '/interno/relatorios/dre' || resultadoDfc;
     const pendingOrders = route.upstream === '/interno/relatorios/pedidos-abertos';
     const commissions = route.upstream === '/interno/relatorios/comissoes';
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');
-    if (pendingOrders || commissions) {
+    if (pendingOrders || commissions || resultadoDfc) {
       const branches = target.searchParams.getAll('cod_empresa');
       const allowed = company === '1004' ? ['1'] : ['2', '3'];
       if (branches.length > 1 || (branches.length === 1 && !allowed.includes(branches[0]))) return fail(422, 'INVALID_FILTER');
@@ -77,12 +79,12 @@ export function createReportsGateway(token: string, port: number, env = process.
     outgoing.on('close', () => client.abort());
     const started = performance.now();
     const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
-      env, fetchPortal, client.signal, branch, true, stockModuleLookup);
+      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc);
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
 
-    const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : dre ? drePort
+    const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : commissions ? commissionsPort
       : route.module === 'modulo_operacional' ? stockPort : port;
     const internal = request({ hostname: '127.0.0.1', port: destination, method: 'GET',

@@ -1,4 +1,5 @@
 """Apuração mensal, em centavos, diretamente no razão contábil replicado."""
+from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime, timezone
 import json
@@ -47,7 +48,7 @@ def grupo_contabil(empresa, codigo, descricao):
     return 'Outras contas de resultado'
 
 
-def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None):
+def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instante=None, somente_resultado=False):
     if empresa not in ESCOPOS or (filial is not None and filial not in ESCOPOS[empresa].filiais):
         raise ValueError('Filial fora do escopo financeiro')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
@@ -57,19 +58,27 @@ def consultar(diretorio, empresa, filial=None, *, inicio=None, fim=None, instant
     instante = instante or datetime.now(timezone.utc)
     livros = [(f, consultar_livro(arquivo, empresa, f, inicio=inicio, fim=fim, instante=instante))
               for f, arquivo in arquivos]
-    contas = sorted({codigo for _, livro in livros for _, codigo, *_ in livro['dados']})
-    ordem = {codigo: n for n, codigo in enumerate(contas, 1)}
-    grupos = {}
     dados = []
-    for f, livro in livros:
-        for mes, codigo, nivel, descricao, centavos, _ in livro['dados']:
-            descricao = (descricao or '').rstrip()
-            chave = codigo, descricao
-            if chave not in grupos:
-                grupos[chave] = grupo_contabil(empresa, codigo, descricao)
-            dados.append(dict(cod_empresa_bi=empresa, empresa=str(f), ano_mes=mes, codigo=codigo,
-                              descricao=descricao, nivel=nivel, grupo=grupos[chave], ordem=ordem[codigo],
-                              valor=centavos / 100, lancamento_direto=True))
+    if somente_resultado:
+        totais = defaultdict(int)
+        for f, livro in livros:
+            for mes, _, _, _, centavos, _ in livro['dados']:
+                totais[f, mes] += centavos
+        dados = [dict(cod_empresa_bi=empresa, filial=f, ano_mes=mes, centavos=centavos)
+                 for (f, mes), centavos in sorted(totais.items())]
+    else:
+        contas = sorted({codigo for _, livro in livros for _, codigo, *_ in livro['dados']})
+        ordem = {codigo: n for n, codigo in enumerate(contas, 1)}
+        grupos = {}
+        for f, livro in livros:
+            for mes, codigo, nivel, descricao, centavos, _ in livro['dados']:
+                descricao = (descricao or '').rstrip()
+                chave = codigo, descricao
+                if chave not in grupos:
+                    grupos[chave] = grupo_contabil(empresa, codigo, descricao)
+                dados.append(dict(cod_empresa_bi=empresa, empresa=str(f), ano_mes=mes, codigo=codigo,
+                                  descricao=descricao, nivel=nivel, grupo=grupos[chave], ordem=ordem[codigo],
+                                  valor=centavos / 100, lancamento_direto=True))
     return {'dados': dados, 'origem': min(livro['origem'] for _, livro in livros),
             'versao': '|'.join(livro['versao'] for _, livro in livros)}
 

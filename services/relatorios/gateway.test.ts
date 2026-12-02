@@ -81,6 +81,33 @@ test('pedidos em aberto usa a réplica comercial e valida as filiais físicas', 
   assert.equal(chamadas, 1);
 });
 
+test('o resultado da DFC exige Variação e não libera as contas da DRE', async t => {
+  let papel = 'gerencial';
+  const fonte = await listen(t, createServer((req, res) => {
+    assert.equal(req.url, '/interno/relatorios/resultado-dfc?cod_empresa_bi=10041&cod_empresa=3');
+    res.setHeader('X-Data-As-Of', new Date().toISOString());
+    res.end('[{"filial":3,"ano_mes":"2026-11","centavos":12}]');
+  }));
+  const lerPortal: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/user_module_permissions') return Response.json([{ modulo_variacao: true, modulo_dre: false }]);
+    if (url.pathname === '/rest/v1/empresas') return Response.json([{ cod_empresa_bi: '10041', modulo_variacao: true }]);
+    return portal(papel)(input);
+  };
+  const port = await listen(t, createReportsGateway(shared, fonte, { ...env, RELATORIOS_DRE_PORT: String(fonte) }, lerPortal));
+  const ler = (rota: string, empresa = '10041&cod_empresa=3') => fetch(
+    `http://127.0.0.1:${port}/api/financeiro/preparado/${rota}?cod_empresa_bi=${empresa}`, { headers: { authorization: jwt } },
+  );
+  assert.equal((await ler('dre')).status, 403);
+  assert.equal((await ler('resultado-dfc', '1004&cod_empresa=1')).status, 403);
+  assert.equal((await ler('resultado-dfc', '10041&cod_empresa=1')).status, 422);
+  const resultado = await ler('resultado-dfc');
+  assert.equal(resultado.status, 200);
+  assert.deepEqual(await resultado.json(), [{ filial: 3, ano_mes: '2026-11', centavos: 12 }]);
+  papel = 'vendedor';
+  assert.equal((await ler('resultado-dfc')).status, 403);
+});
+
 test('valida o gerente e a filial antes de encaminhar a consulta com seu próprio segredo', async (t) => {
     const hits: (string | undefined)[][] = [];
     const db = await listen(t, createServer((req, res) => {

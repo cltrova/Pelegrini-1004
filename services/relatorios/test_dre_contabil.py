@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from carregar_financeiro import ESQUEMA, gravar_lote
-from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar_livro, grupo_contabil
+from dre_contabil import CONTA_AJUSTES_ANTERIORES, apurar_livro, consultar, consultar_livro, grupo_contabil
 from historico import RelatorioVencido
 
 
@@ -47,7 +47,8 @@ class DreContabilTest(unittest.TestCase):
                   (150, 7, 1, 'D', 3, 1, data, 0, 10000),
                   (150, 7, 2, 'C', 6, 1, data, 0, 1234),
                   (150, 8, 1, 'C', 3, 1, data, 0, 24), (1, 9, 1, 'D', 9, 1, data, 0, 149)]
-        with closing(sqlite3.connect(':memory:')) as db:
+        diretorio = Path(self.enterContext(TemporaryDirectory()))
+        with closing(sqlite3.connect(diretorio / 'livro-1004-1-historico.sqlite')) as db:
             db.executescript(ESQUEMA)
             fonte = ('origem', 10, datetime(2026, 1, 1, tzinfo=timezone.utc))
             gravar_lote(db, None, ('1004', 1, '2014'), fonte, contas, linhas)
@@ -56,3 +57,9 @@ class DreContabilTest(unittest.TestCase):
                               ('2025-12', '6.1.1.03', 4, 'Despesas diversas', -1234, 1),
                               ('2025-12', CONTA_AJUSTES_ANTERIORES, 6, 'Ajustes de Exercícios Anteriores', -149, 1)])
             self.assertEqual(apurar_livro(db, [(150, 7)], fim=date(2025, 11, 30)), [])
+            with db:
+                db.execute('DELETE FROM livro WHERE lote=150 AND numero=8')
+                db.execute('UPDATE saldos SET centavos=centavos-24 WHERE conta=3 AND tipo=\'C\' AND gravacao=0')
+                db.execute('UPDATE estado SET carregado=1,reconciliado=1')
+        resultado = consultar(diretorio, '1004', 1, instante=fonte[2], somente_resultado=True)
+        self.assertEqual(resultado['dados'], [dict(cod_empresa_bi='1004', filial=1, ano_mes='2025-12', centavos=8617)])

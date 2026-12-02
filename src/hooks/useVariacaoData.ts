@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useFinanceiroSearch } from '@/contexts/FinanceiroSearchContext';
+import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useMemo } from 'react';
 import { VariacaoRecord, DFCLinha, DFCData, FluxoCaixaGrupo, FluxoCaixaTotais, DFCContaDetalhe } from '@/types/variacao';
 import { DreRecord } from '@/types/dre';
@@ -9,6 +10,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { useEmpresaConfig } from '@/hooks/useEmpresaConfig';
 import { loadLocalDreData } from '@/data/dreLocalData';
+import { origemVigente, useOrigemVigente } from '@/hooks/useOrigemVigente';
+import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 
 const loadLocalVariacaoData = async (): Promise<VariacaoRecord[]> => {
   const module = await import('@/data/variacaoData.json');
@@ -397,17 +400,64 @@ export function useVariacaoData() {
   });
 }
 
-// Hook para dados da DRE usados no DFC - usa empresa ativa
-export function useDreDataForDFC() {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
-  const { hasSearched } = useFinanceiroSearch();
+interface ResultadoMensalDFC {
+  cod_empresa_bi: string;
+  filial: number;
+  ano_mes: string;
+  centavos: number;
+}
 
-  return useQuery({
-    queryKey: ['dre-dfc', codEmpresaAtiva, empresa?.endpoint_url, empresa?.endpoint_path_dre, empresa?.json_path_dre],
-    queryFn: async () => fetchDreDataForDFC(empresa, codEmpresaAtiva || undefined),
-    staleTime: 1000 * 60 * 5,
-    enabled: !isLoadingEmpresa,
+type FonteResultadoDFC = { dre: DreRecord[] } | { meses: ResultadoMensalDFC[]; origem: string };
+
+async function fetchResultadoDFC(codigo: string, usuario: string, signal: AbortSignal): Promise<FonteResultadoDFC> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar a DFC.');
+  const params = new URLSearchParams({ cod_empresa_bi: codigo });
+  const response = await fetch(`/api/financeiro/preparado/resultado-dfc?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
   });
+  if (!response.ok) throw new Error(`Falha ao consultar o resultado da DFC (HTTP ${response.status}).`);
+  const origem = response.headers.get('X-Data-As-Of');
+  const meses: unknown = await response.json();
+  const filiais = codigo === '1004' ? [1] : [2, 3];
+  if (!origem || !origemVigente(origem) || !Array.isArray(meses) || meses.some(r =>
+    !r || r.cod_empresa_bi !== codigo || !filiais.includes(r.filial) ||
+    !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.ano_mes) || !Number.isSafeInteger(r.centavos))) {
+    throw new Error('O resultado da DFC ainda não está atualizado para esta filial.');
+  }
+  return { meses, origem };
+}
+
+// Hook para os resultados contábeis usados pela DFC
+export function useDreDataForDFC() {
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId, isMaster } = useEmpresaAtiva();
+  const { filialAtiva } = useFilialSelecionada();
+  const codigo = filialAtiva === 'transmissao' && ['1004', '10041'].includes(String(empresa?.cod_empresa_bi))
+    ? '1004'
+    : String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
+  const configuracao = import.meta.env.VITE_RESULTADO_DFC_PREPARADO;
+  const preparada = (isMaster || !!empresa?.modulo_variacao) && ['1004', '10041'].includes(codigo) &&
+    (configuracao === 'true' || configuracao === codigo);
+  const consulta = useQuery({
+    queryKey: ['dre-dfc', preparada ? codigo : codEmpresaAtiva, filialAtiva, usuarioId, preparada,
+      empresa?.endpoint_url, empresa?.endpoint_path_dre, empresa?.json_path_dre],
+    queryFn: async ({ signal }): Promise<FonteResultadoDFC> => preparada
+      ? fetchResultadoDFC(codigo, usuarioId!, signal)
+      : { dre: await fetchDreDataForDFC(empresa, codEmpresaAtiva || undefined) },
+    staleTime: preparada ? 20_000 : 1000 * 60 * 5,
+    refetchInterval: preparada ? 35_000 : false,
+    enabled: !isLoadingEmpresa && (!preparada || !!usuarioId),
+  });
+  const vigente = useOrigemVigente(consulta.data && 'origem' in consulta.data ? consulta.data.origem : undefined);
+  return { ...consulta, data: vigente ? consulta.data : undefined, isError: consulta.isError || !vigente };
+}
+
+export function calcularResultadoDFC(fonte: FonteResultadoDFC, ano: string, mesAte: string, empresa?: string): number {
+  if ('dre' in fonte) return calcularResultadoDRE(fonte.dre, ano, mesAte, empresa);
+  const filial = empresa && /^[1-3]$/.test(empresa) ? Number(empresa) : undefined;
+  const limite = `${ano}-${mesAte}`;
+  return fonte.meses.reduce((total, r) => r.ano_mes >= `${ano}-01` && r.ano_mes <= limite &&
+    (filial === undefined || r.filial === filial) ? total + r.centavos : total, 0) / 100;
 }
 
 // Contas excluídas do cálculo da DRE para a página de Variação
@@ -1242,12 +1292,12 @@ export function useDFC(
   
   const resultadoDRE1 = useMemo(() => {
     if (!dreDataResult || !ano || !mesAtePeriodo1) return 0;
-    return calcularResultadoDRE(dreDataResult, ano, mesAtePeriodo1, empresa);
+    return calcularResultadoDFC(dreDataResult, ano, mesAtePeriodo1, empresa);
   }, [dreDataResult, ano, mesAtePeriodo1, empresa]);
   
   const resultadoDRE2 = useMemo(() => {
     if (!dreDataResult || !ano || !mesAtePeriodo2) return 0;
-    return calcularResultadoDRE(dreDataResult, ano, mesAtePeriodo2, empresa);
+    return calcularResultadoDFC(dreDataResult, ano, mesAtePeriodo2, empresa);
   }, [dreDataResult, ano, mesAtePeriodo2, empresa]);
   
   const dfc = useMemo(() => {
@@ -1292,8 +1342,8 @@ export function useDFCCrossYear(
       return { secoes: [], linhas: [], totais: { variacaoLiquidaCaixa: { periodo1: 0, periodo2: 0, variacao: 0 }, caixaInicio: { periodo1: 0, periodo2: 0, variacao: 0 }, caixaFinal: { periodo1: 0, periodo2: 0, variacao: 0 } } };
     }
     
-    const resultadoDRE1 = dreDataResult ? calcularResultadoDRE(dreDataResult, anoPeriodo1, mesPeriodo1, empresa) : 0;
-    const resultadoDRE2 = dreDataResult ? calcularResultadoDRE(dreDataResult, anoPeriodo2, mesPeriodo2, empresa) : 0;
+    const resultadoDRE1 = dreDataResult ? calcularResultadoDFC(dreDataResult, anoPeriodo1, mesPeriodo1, empresa) : 0;
+    const resultadoDRE2 = dreDataResult ? calcularResultadoDFC(dreDataResult, anoPeriodo2, mesPeriodo2, empresa) : 0;
     
     return calcularDFC(filteredData, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2, resultadoDRE1, resultadoDRE2, config);
   }, [filteredData, anoPeriodo1, mesPeriodo1, anoPeriodo2, mesPeriodo2, dreDataResult, empresa, config]);
