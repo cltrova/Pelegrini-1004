@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, FileSpreadsheet, CalendarDays, Package, Boxes, Building2, CircleDollarSign, SlidersHorizontal } from 'lucide-react';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
+import { origemVigente } from '@/hooks/useOrigemVigente';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { resolveCodEmpresaBiParam } from '@/utils/filialEndpoint';
 import { filtrarEstoqueCasaChevrolet10041 } from '@/utils/estoque10041';
@@ -91,6 +92,10 @@ export default function EstoqueRetroativoPage() {
   const { empresa } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const codEmpresaBi = resolveCodEmpresaBiParam(empresa, filialAtiva);
+  const configuracaoReplica = import.meta.env.VITE_ESTOQUE_RETROATIVO_PREPARADO;
+  const replicaPreparada = empresa?.vps_cliente_identificador === 'pelegrini' &&
+    ['1004', '10041'].includes(String(codEmpresaBi)) &&
+    (configuracaoReplica === 'true' || configuracaoReplica === String(codEmpresaBi));
 
   const [dataEstoque, setDataEstoque] = useState('');
   const [loading, setLoading] = useState(false);
@@ -177,10 +182,9 @@ export default function EstoqueRetroativoPage() {
       setUltimaData('');
     }
     try {
-      const url = buildApiProxyUrl(
-        empresa,
-        `/operacional/estoque/retroativo?data_estoque=${dataEstoque}&cod_empresa_bi=${codEmpresaBi}`
-      );
+      const params = new URLSearchParams({ data_estoque: dataEstoque, cod_empresa_bi: String(codEmpresaBi) });
+      const url = replicaPreparada ? `/api/operacional/preparado/estoque-retroativo?${params}`
+        : buildApiProxyUrl(empresa, `/operacional/estoque/retroativo?${params}`);
       const { data: sessionData } = await supabase.auth.getSession();
       if (controller.signal.aborted || requestGeneration !== requestGenerationRef.current) return;
       const token = sessionData?.session?.access_token;
@@ -198,6 +202,14 @@ export default function EstoqueRetroativoPage() {
         : typeof data === 'object' && data !== null && 'data' in data && Array.isArray(data.data)
         ? data.data as EstoqueItem[]
         : [];
+      if (replicaPreparada) {
+        const origem = resp.headers.get('X-Data-As-Of');
+        const filiais = String(codEmpresaBi) === '1004' ? ['1'] : ['2', '3'];
+        if (!origem || !origemVigente(origem) || !Array.isArray(data) || list.some(row =>
+          !row || getCodEmpresaBi(row) !== String(codEmpresaBi) || !filiais.includes(String(row.empresa_codigo)))) {
+          throw new Error('O estoque retroativo ainda não está atualizado para esta filial.');
+        }
+      }
       if (controller.signal.aborted || requestGeneration !== requestGenerationRef.current) return;
       const filteredByBi = list.filter((row) => getCodEmpresaBi(row) === String(codEmpresaBi));
       const filteredByContext = filtrarEstoqueCasaChevrolet10041(
@@ -419,7 +431,7 @@ export default function EstoqueRetroativoPage() {
             />
           </div>
         ) : error ? (
-          <div className="min-h-0 flex-1 p-3" role="alert">
+          <div className="min-h-0 flex-1 p-3">
             <ErrorState
               className="h-full rounded-md border-border/70 shadow-none"
               message={error}
