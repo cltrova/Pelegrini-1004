@@ -13,10 +13,10 @@ export interface EnterpriseOption {
   avatarUrl?: string;
 }
 
-function FieldShell({ label, children }: { label: string; children: React.ReactNode }) {
+function FieldShell({ label, children, hideLabel = false }: { label: string; children: React.ReactNode; hideLabel?: boolean }) {
   return (
-    <label className="min-w-[9rem] max-w-full flex-1 space-y-1 sm:flex-none">
-      <span className="block text-[10px] font-semibold uppercase text-muted-foreground">{label}</span>
+    <label className={hideLabel ? 'block min-w-0' : 'min-w-[9rem] max-w-full flex-1 space-y-1 sm:flex-none'}>
+      <span className={hideLabel ? 'sr-only' : 'block text-[10px] font-semibold uppercase text-muted-foreground'}>{label}</span>
       {children}
     </label>
   );
@@ -28,15 +28,17 @@ export function EnterpriseSearchFilter({
   onChange,
   onKeyDown,
   placeholder = 'Buscar...',
+  hideLabel = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   placeholder?: string;
+  hideLabel?: boolean;
 }) {
   return (
-    <FieldShell label={label}>
+    <FieldShell label={label} hideLabel={hideLabel}>
       <div className="relative">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input aria-label={label} className="h-8 min-w-0 pl-8 text-xs" onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} placeholder={placeholder} type="search" value={value} />

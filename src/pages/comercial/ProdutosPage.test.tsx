@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useComercialData } from '@/hooks/useComercialData';
@@ -70,8 +71,9 @@ vi.mock('@/components/comercial/PremiumMarcasView', () => ({
 }));
 
 vi.mock('@/components/comercial/PremiumTopProdutos', () => ({
-  PremiumTopProdutos: ({ showInsights, mode, produtos }: { showInsights?: boolean; mode?: string; produtos: Array<{ descricao: string }> }) => (
+  PremiumTopProdutos: ({ showInsights, mode, produtos, headerActions }: { showInsights?: boolean; mode?: string; produtos: Array<{ descricao: string }>; headerActions?: ReactNode }) => (
     <div data-show-insights={String(showInsights)} data-mode={mode}>
+      <header>{headerActions}</header>
       Conteudo Premium Top Produtos
       {produtos.map((produto) => <span key={produto.descricao}>{produto.descricao}</span>)}
     </div>
@@ -207,10 +209,13 @@ describe('ProdutosPage compacta', () => {
     expect(screen.getByRole('searchbox', { name: 'Buscar produtos' })).toBeVisible();
     const navigation = screen.getByTestId('produtos-navigation');
     expect(navigation).toContainElement(screen.getByRole('tablist'));
-    expect(navigation).toContainElement(screen.getByRole('searchbox', { name: 'Buscar produtos' }));
+    const search = screen.getByRole('searchbox', { name: 'Buscar produtos' });
+    expect(navigation).not.toContainElement(search);
     const searchSlot = screen.getByTestId('product-search-slot');
-    expect(searchSlot).toHaveClass('min-w-0', 'w-full', 'shrink', 'p-1', 'sm:max-w-[19rem]');
-    expect(searchSlot).toContainElement(screen.getByRole('searchbox', { name: 'Buscar produtos' }));
+    expect(searchSlot).toContainElement(search);
+    const list = screen.getByRole('region', { name: 'Desempenho por marca' });
+    expect(search.closest('header')?.nextElementSibling).toBe(list);
+    expect(searchSlot.querySelector('label > span')).toHaveClass('sr-only');
     expect(screen.getByLabelText('Indicadores de produtos')).toHaveAttribute('data-density', 'compact');
     expect(screen.getByText('Receita dos itens')).toBeInTheDocument();
     expect(screen.getByText('R$ 100.000,00')).toBeInTheDocument();
@@ -271,10 +276,14 @@ describe('ProdutosPage compacta', () => {
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Top Produtos' }), { button: 0, ctrlKey: false });
     expect(await screen.findByText('Conteudo Premium Top Produtos')).toHaveAttribute('data-show-insights', 'false');
+    expect(screen.getByRole('region', { name: 'Ranking de receitas por produto' }))
+      .toContainElement(screen.getByRole('searchbox', { name: 'Buscar produtos' }).closest('header'));
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Categorias' }), { button: 0, ctrlKey: false });
     expect(await screen.findByText('Conteudo Premium Categorias')).toHaveAttribute('data-show-insights', 'false');
     expect(screen.getByText('Conteudo Premium Categorias')).toHaveAttribute('data-embedded', 'true');
+    expect(screen.getByRole('searchbox', { name: 'Buscar produtos' }).closest('header')?.nextElementSibling)
+      .toBe(screen.getByRole('region', { name: 'Desempenho por categoria' }));
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Sem Giro/ }), { button: 0, ctrlKey: false });
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
@@ -289,6 +298,7 @@ describe('ProdutosPage compacta', () => {
     const table = within(viewport).getByRole('table', { name: 'Produtos sem giro' });
 
     expect(viewport).toHaveClass('h-full', 'max-h-full', 'overflow-auto');
+    expect(screen.getByRole('searchbox', { name: 'Buscar produtos' }).closest('header')?.nextElementSibling).toBe(viewport);
     expect(viewport.firstElementChild).toBe(table);
     expect(within(table).getByText('Engrenagem parada')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Produto' })).toHaveClass('text-left');
@@ -356,7 +366,12 @@ describe('ProdutosPage compacta', () => {
 
     const viewport = screen.getByRole('region', { name: 'Resumo de vendas por nota fiscal' });
     const table = within(viewport).getByRole('table', { name: 'Resumo de vendas por nota fiscal' });
+    const search = screen.getByRole('searchbox', { name: 'Buscar produtos' });
+    const header = search.closest('header');
 
+    expect(search).toHaveValue('Oficina');
+    expect(header).toContainElement(screen.getByRole('tablist', { name: 'Tipo de resumo por nota fiscal' }));
+    expect(header?.nextElementSibling).toBe(viewport);
     expect(viewport.firstElementChild).toBe(table);
     expect(within(table).getByText('Oficina Central')).toBeInTheDocument();
     expect(within(table).getByText('1234')).toBeInTheDocument();

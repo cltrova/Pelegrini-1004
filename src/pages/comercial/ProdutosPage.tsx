@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
+import { useMemo, useState, useCallback, useRef, useEffect, lazy, Suspense, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { tamanhoPaginaProdutos, useProdutosPreparados, type AbaProdutos } from '@/hooks/useProdutosPreparados';
@@ -34,6 +34,14 @@ const CategoriasViewLegacy = lazy(() => import('@/components/comercial/legacy/Ca
 
 const ANOS = ['2023', '2024', '2025', '2026'];
 type FiltrosProdutos = ComercialFiltersType & { todoHistorico?: boolean };
+
+function ProductListHeader({ children }: { children: ReactNode }) {
+  return (
+    <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 border border-b-0 border-border bg-card px-2 py-1.5">
+      {children}
+    </header>
+  );
+}
 
 function PaginacaoProdutos({ pagina, total, onChange, label }: {
   pagina: number;
@@ -313,6 +321,30 @@ export default function ProdutosPage() {
     );
   }
 
+  const productListActions = (
+    <div className="ml-auto flex min-w-0 flex-[1_1_9rem] items-center justify-end gap-2">
+      {(productsError || (usarPreparado ? painel.erroFiltros : baseError)) ? (
+        <span role="status" aria-label="Falha ao atualizar produtos" title="Falha ao atualizar produtos." className="min-w-0 truncate text-xs text-warning">
+          Falha ao atualizar
+        </span>
+      ) : selectedMarca && (activeTab !== 'top' || !isLayoutPremium) && (
+        <button type="button" className="hidden text-xs font-semibold text-primary hover:underline lg:block" onClick={() => setSelectedMarca(null)}>
+          {selectedMarca} - limpar filtro
+        </button>
+      )}
+      <div data-testid="product-search-slot" className="w-full min-w-0 max-w-[19rem]">
+        <EnterpriseSearchFilter
+          label="Buscar produtos"
+          hideLabel
+          value={searchTerm}
+          onChange={setSearchTerm}
+          placeholder="Produto, marca, cliente ou NF"
+        />
+      </div>
+    </div>
+  );
+  const productListHeader = <ProductListHeader>{productListActions}</ProductListHeader>;
+
   return (
     <ComercialCompactPage
       as="div"
@@ -324,7 +356,7 @@ export default function ProdutosPage() {
         setActiveTab(value as AbaProdutos);
         if (value !== 'top') setCodigoDetalhe(null);
       }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-        <div data-testid="produtos-navigation" className="min-w-0 shrink-0 space-y-2">
+        <div data-testid="produtos-navigation" className="min-w-0 shrink-0">
           <WorkspaceToolbar actions={
             <>
               <EnterpriseComercialFilters
@@ -385,27 +417,6 @@ export default function ProdutosPage() {
               </div>
             )}
           </WorkspaceToolbar>
-          {hasProductData && (
-            <div className="flex min-w-0 items-center justify-end gap-2">
-              {(productsError || (usarPreparado ? painel.erroFiltros : baseError)) ? (
-                <span role="status" aria-label="Falha ao atualizar produtos" title="Falha ao atualizar produtos." className="min-w-0 truncate text-xs text-warning">
-                  Falha ao atualizar
-                </span>
-              ) : selectedMarca && (
-                <button type="button" className="hidden text-xs font-semibold text-primary hover:underline lg:block" onClick={() => setSelectedMarca(null)}>
-                  {selectedMarca} - limpar filtro
-                </button>
-              )}
-              <div data-testid="product-search-slot" className="w-full min-w-0 shrink p-1 sm:max-w-[19rem]">
-                <EnterpriseSearchFilter
-                  label="Buscar produtos"
-                  value={searchTerm}
-                  onChange={setSearchTerm}
-                  placeholder="Produto, marca, cliente ou NF"
-                />
-              </div>
-            </div>
-          )}
         </div>
 
         <ComercialMetricStrip
@@ -444,6 +455,7 @@ export default function ProdutosPage() {
           </ComercialDataViewport>
         ) : <>
         <TabsContent value="marcas" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          {productListHeader}
           <ComercialDataViewport
             ariaLabel="Desempenho por marca"
             className={cn('h-full max-h-full', !isLayoutPremium && 'commercial-table-frame')}
@@ -470,11 +482,17 @@ export default function ProdutosPage() {
         </TabsContent>
 
         <TabsContent value="top" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          {!isLayoutPremium && productListHeader}
           <ComercialDataViewport
             ariaLabel="Ranking de receitas por produto"
             className={cn('h-full max-h-full', !isLayoutPremium && 'commercial-table-frame')}
           >
-            <Suspense fallback={<LoadingState message="Carregando dados da aba" variant="content" surface={false} />}>
+            <Suspense fallback={
+              <>
+                {isLayoutPremium && productListHeader}
+                <LoadingState message="Carregando dados da aba" variant="content" surface={false} />
+              </>
+            }>
               {isLayoutPremium ? (
                 <PremiumTopProdutos
                   produtos={topFiltrado}
@@ -484,6 +502,7 @@ export default function ProdutosPage() {
                   onSelectMarca={setSelectedMarca}
                   onHoverMarca={setHoverMarca}
                   showInsights={false}
+                  headerActions={productListActions}
                   onDetalhePreparado={usarPreparado ? setCodigoDetalhe : undefined}
                   detalhePreparado={painel.detalhe}
                   erroDetalhePreparado={!!painel.erroDetalhe}
@@ -511,6 +530,7 @@ export default function ProdutosPage() {
         </TabsContent>
 
         <TabsContent value="categoria" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          {productListHeader}
           <ComercialDataViewport
             ariaLabel="Desempenho por categoria"
             className={cn('h-full max-h-full', !isLayoutPremium && 'commercial-table-frame')}
@@ -537,6 +557,7 @@ export default function ProdutosPage() {
         </TabsContent>
 
         <TabsContent value="sem-giro" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          {productListHeader}
           <ComercialDataViewport ariaLabel="Produtos sem giro" className="commercial-table-frame h-full max-h-full overflow-auto">
             {statusAba ?? <>
             <table aria-label="Produtos sem giro" className="w-full min-w-max border-collapse text-xs">
@@ -584,8 +605,8 @@ export default function ProdutosPage() {
         </TabsContent>
 
         <TabsContent value="resumo" className="mt-0 flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <div className="flex shrink-0 items-center border border-b-0 border-border bg-card px-2 py-1.5">
-            <div role="tablist" aria-label="Tipo de resumo por nota fiscal" className="inline-flex h-8 items-center rounded-md bg-muted p-0.5">
+          <ProductListHeader>
+            <div role="tablist" aria-label="Tipo de resumo por nota fiscal" className="mr-auto inline-flex h-8 shrink-0 items-center rounded-md bg-muted p-0.5">
               <button
                 type="button"
                 role="tab"
@@ -609,7 +630,8 @@ export default function ProdutosPage() {
                 Devoluções
               </button>
             </div>
-          </div>
+            {productListActions}
+          </ProductListHeader>
           <ComercialDataViewport ariaLabel="Resumo de vendas por nota fiscal" className="commercial-table-frame h-full max-h-full overflow-x-hidden overflow-y-auto">
             {statusAba ?? <>
                 <table aria-label="Resumo de vendas por nota fiscal" className="w-full min-w-0 table-fixed border-collapse text-[11px] xl:text-xs">

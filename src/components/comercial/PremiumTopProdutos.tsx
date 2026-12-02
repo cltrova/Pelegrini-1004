@@ -38,6 +38,7 @@ interface PremiumTopProdutosProps {
   onDetalhePreparado?: (codigo: string | null) => void;
   detalhePreparado?: ProdutoDetalhesPreparados;
   erroDetalhePreparado?: boolean;
+  headerActions?: ReactNode;
   rankingPreparado?: {
     pagina: number;
     tamanho: number;
@@ -53,7 +54,7 @@ const PAGE_SIZE = 20;
 
 export function PremiumTopProdutos({
   produtos, resumoVendas = [], mode = 'receitas', selectedMarca, onSelectMarca, showInsights = true,
-  onDetalhePreparado, detalhePreparado, erroDetalhePreparado, rankingPreparado,
+  onDetalhePreparado, detalhePreparado, erroDetalhePreparado, rankingPreparado, headerActions,
 }: PremiumTopProdutosProps) {
   const isDevolucao = mode === 'devolucoes';
   const [busca, setBusca] = useState('');
@@ -322,8 +323,8 @@ export function PremiumTopProdutos({
 
       {/* Card principal premium */}
       <Card className="commercial-table-frame border-border/60 overflow-hidden bg-card">
-        <div className="relative p-5 border-b border-border/50 bg-card">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between">
+        <header className={cn('relative border-b border-border/50 bg-card', headerActions ? 'px-2 py-1.5' : 'p-5')}>
+          <div className={cn('flex', headerActions ? 'flex-wrap items-center justify-between gap-2' : 'flex-col gap-3 sm:flex-row sm:items-center sm:justify-between')}>
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center">
                 <Trophy className="h-5 w-5 text-primary" />
@@ -336,17 +337,18 @@ export function PremiumTopProdutos({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-72">
+            <div className={cn('flex min-w-0 items-center gap-2', headerActions ? 'basis-full flex-wrap justify-end lg:flex-1' : 'w-full sm:w-auto')}>
+              <div className={cn('relative', headerActions ? 'min-w-0 flex-[1_1_9rem]' : 'flex-1 sm:w-72')}>
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
+                  aria-label="Buscar no ranking"
                   placeholder="Buscar produto, código ou marca..."
                   value={rankingPreparado?.busca ?? busca}
                   onChange={e => {
                     if (rankingPreparado) rankingPreparado.pesquisar(e.target.value);
                     else { setBusca(e.target.value); setMostrar(PAGE_SIZE); }
                   }}
-                  className="pl-9 h-9 text-sm bg-background"
+                  className={cn('bg-background pl-9', headerActions ? 'h-8 text-xs' : 'h-9 text-sm')}
                 />
               </div>
               {selectedMarca && (
@@ -359,9 +361,10 @@ export function PremiumTopProdutos({
                   <X className="h-3 w-3" /> {selectedMarca}
                 </Button>
               )}
+              {headerActions}
             </div>
           </div>
-        </div>
+        </header>
 
         <CardContent className="p-0">
           {rankingPreparado?.status ?? (visiveis.length === 0 ? (
