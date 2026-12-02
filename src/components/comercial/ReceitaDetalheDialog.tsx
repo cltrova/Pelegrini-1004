@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Search, Download, Receipt, ArrowUpDown, ArrowUp, ArrowDown, X } from 'lucide-react';
 import {
@@ -13,7 +13,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { cn } from '@/lib/utils';
 import type { ProdutoItem } from '@/types/comercialProdutos';
-import { carregarReceitaPreparada, type ReceitaLinha } from '@/hooks/useProdutosPreparados';
+import { carregarReceitaPreparada, exportarReceitaPreparada, type ReceitaLinha } from '@/hooks/useProdutosPreparados';
 import {
   getVendedorCasaChevrolet10041FromRecord,
   isServicoForaRelatorioChevrolet10041,
@@ -181,6 +181,8 @@ export function ReceitaDetalheDialog({
   const [tentativa, setTentativa] = useState(0);
   const [exportando, setExportando] = useState(false);
   const [erroExportacao, setErroExportacao] = useState(false);
+  const exportacao = useRef<AbortController>();
+  useEffect(() => () => exportacao.current?.abort(), [open]);
   const [resposta, setResposta] = useState<{
     chave: string;
     pagina?: Awaited<ReturnType<typeof carregarReceitaPreparada>>;
@@ -300,28 +302,29 @@ export function ReceitaDetalheDialog({
   };
 
   const exportExcel = async () => {
+    if (exportacao.current) return;
+    const controller = new AbortController();
+    exportacao.current = controller;
     setExportando(true);
     setErroExportacao(false);
     try {
-      let origemLinhas: ReceitaLinha[] = ordenados;
+      const hoje = new Date().toISOString().substring(0, 10);
+      const arquivo = `receita-1004-detalhamento-${hoje}.xlsx`;
       if (consultaPreparada) {
         if (!paginaRemota) return;
-        origemLinhas = [];
-        for (let offset = 0; offset < paginaRemota.total; offset += 5000) {
-          const params = new URLSearchParams(recorteRemoto);
-          params.set('offset', String(offset));
-          params.set('limit', '5000');
-          params.set('versao', paginaRemota.versao);
-          const lote = await carregarReceitaPreparada(params.toString(), AbortSignal.timeout(20_000), paginaRemota.usuario);
-          if (lote.total !== paginaRemota.total || lote.linhas.length !== Math.min(5000, paginaRemota.total - offset)) {
-            throw new Error('A exportação precisa ser iniciada novamente.');
-          }
-          origemLinhas.push(...lote.linhas);
-        }
+        const excel = await exportarReceitaPreparada(recorteRemoto, paginaRemota.versao, paginaRemota.usuario, controller.signal);
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(excel);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = arquivo;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        return;
       }
       const XLSX = await import('xlsx');
       const header = TABLE_COLUMNS.map(c => c.label);
-      const rows = origemLinhas.map(p => TABLE_COLUMNS.map(c => {
+      const rows = ordenados.map(p => TABLE_COLUMNS.map(c => {
         const v = c.get(p);
         if (c.currency || c.numeric) return Number(v ?? 0);
         if (c.key.startsWith('data_')) return v ? String(v).substring(0, 10) : '';
@@ -341,11 +344,11 @@ export function ReceitaDetalheDialog({
       }
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Receita 1004');
-      const today = new Date().toISOString().substring(0, 10);
-      XLSX.writeFile(wb, `receita-1004-detalhamento-${today}.xlsx`);
+      XLSX.writeFile(wb, arquivo);
     } catch {
-      setErroExportacao(true);
+      if (!controller.signal.aborted) setErroExportacao(true);
     } finally {
+      exportacao.current = undefined;
       setExportando(false);
     }
   };

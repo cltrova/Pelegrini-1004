@@ -29,6 +29,29 @@ function portal(role: string, moduloUsuario = true, moduloEmpresa = true) {
   }) satisfies typeof fetch;
 }
 
+test('a exportação transmite só a identidade autorizada e preserva o anexo', async t => {
+  const fonte = await listen(t, createServer((req, res) => {
+    assert.ok(req.url?.startsWith('/interno/relatorios/exportacoes-receita?cod_empresa_bi=10041&'));
+    assert.equal(req.headers['x-relatorio-usuario'], userId);
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    if (req.method === 'POST') {
+      res.writeHead(202).end();
+      return;
+    }
+    res.setHeader('Content-Disposition', 'attachment; filename="receita.xlsx"');
+    res.end('excel de teste');
+  }));
+  const port = await listen(t, createReportsGateway(shared, fonte, env, portal('gerencial')));
+  const endpoint = `http://127.0.0.1:${port}/api/comercial/preparado/produtos?cod_empresa_bi=10041`;
+  const headers = { authorization: jwt, 'X-Relatorio-Usuario': 'tentativa-de-trocar-usuario' };
+  assert.equal((await fetch(endpoint, { method: 'POST', headers })).status, 405);
+  assert.equal((await fetch(endpoint + '&exportacao=iniciar', { method: 'POST' })).status, 401);
+  assert.equal((await fetch(endpoint + '&exportacao=iniciar', { method: 'POST', headers })).status, 202);
+  const download = await fetch(endpoint + '&exportacao=arquivo&baixar=1', { headers });
+  assert.equal(download.headers.get('Content-Disposition'), 'attachment; filename="receita.xlsx"');
+  assert.equal(await download.text(), 'excel de teste');
+});
+
 test('a DRE exige a permissão específica de usuário e empresa e preserva o escopo da casa', async t => {
   let dreUsuario = true, dreEmpresa = true;
   const fonte = await listen(t, createServer((req, res) => {

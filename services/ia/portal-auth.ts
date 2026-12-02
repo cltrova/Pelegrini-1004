@@ -70,6 +70,7 @@ export async function authorizePortal(
   validarEmpresaDoPerfil = false,
   consultarEstoqueMatriz?: (origin: URL, apiKey: string, signal: AbortSignal) => Promise<boolean>,
   exigirGerencial = false,
+  identificarUsuario?: (id: string) => void,
 ): Promise<PortalFailure | undefined> {
   if (authorization?.length !== 1 || authorization[0].length > 8192 + 'Bearer '.length) return 401;
   const bearer = bearerPattern.exec(authorization[0]);
@@ -105,7 +106,9 @@ export async function authorizePortal(
       return 403;
     }
 
-    const actorFilter = `eq.${account.id.toLowerCase()}`;
+    const actor = account.id.toLowerCase();
+    identificarUsuario?.(actor);
+    const actorFilter = `eq.${actor}`;
     const select = requiredModules.join(',');
     const lerPerfil = () => get('/rest/v1/profiles', {
       user_id: actorFilter, select: branch ? 'cod_empresa_bi,filiais_permitidas,filial_id' : 'cod_empresa_bi',

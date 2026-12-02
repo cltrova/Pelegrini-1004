@@ -5,7 +5,7 @@ import gzip
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from time import sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from historico import Historico, Registro
+from exportacoes_receita import ExportacoesReceita
 from servidor import servidor
 
 
@@ -186,6 +187,59 @@ class ProdutosLinhasHttpTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as erro:
             urlopen(Request(url + query + '&painel=marcas', headers=headers), timeout=2)
         self.assertEqual(erro.exception.code, 422)
+
+    def test_exportacao_em_segundo_plano_so_abre_para_o_dono(self):
+        pasta = self.enterContext(TemporaryDirectory())
+        disponivel = Event()
+        self.addCleanup(disponivel.set)
+        base = Mock()
+
+        def gerar(caminho, *_args, **_kwargs):
+            if not disponivel.wait(4):
+                raise TimeoutError()
+            caminho.write_bytes(b'excel de teste')
+            return {'total': 4}
+
+        base.exportar_receita.side_effect = gerar
+        api = servidor({}, 't' * 48, 0, produtos={'10041': base, '1004': base},
+                      exportacoes_receita=ExportacoesReceita(pasta))
+        Thread(target=api.serve_forever, daemon=True).start()
+        self.addCleanup(api.server_close)
+        self.addCleanup(api.shutdown)
+        url = f'http://127.0.0.1:{api.server_port}/interno/relatorios/exportacoes-receita'
+        headers = {'Authorization': 'Bearer ' + 't' * 48,
+                   'X-Relatorio-Usuario': 'aaaaaaaa-0000-0000-0000-000000000001'}
+        outro_usuario = headers | {'X-Relatorio-Usuario': 'bbbbbbbb-0000-0000-0000-000000000001'}
+        criar = '?cod_empresa_bi=10041&exportacao=iniciar&painel=receita&versao=v1'
+
+        def consultar(query, *, metodo='GET', cabecalho=headers):
+            return urlopen(Request(url + query, headers=cabecalho, method=metodo), timeout=2)
+
+        with consultar(criar, metodo='POST') as resposta:
+            self.assertEqual(resposta.status, 202)
+            tarefa = json.load(resposta)
+        with consultar(criar, metodo='POST') as resposta:
+            self.assertEqual(json.load(resposta), tarefa)
+        consultar_id = '?cod_empresa_bi=10041&exportacao=' + tarefa['id']
+        for query, cabecalho, metodo, codigo in (
+            (consultar_id, {}, 'GET', 401), (consultar_id, outro_usuario, 'GET', 404),
+            (consultar_id.replace('10041', '1004'), headers, 'GET', 404),
+            (criar, outro_usuario, 'POST', 429), (consultar_id + '&baixar=1', headers, 'GET', 409),
+        ):
+            with self.assertRaises(HTTPError) as erro:
+                consultar(query, metodo=metodo, cabecalho=cabecalho)
+            self.assertEqual(erro.exception.code, codigo)
+        disponivel.set()
+        for _ in range(40):
+            with consultar(consultar_id) as resposta:
+                tarefa = json.load(resposta)
+            if tarefa['estado'] != 'gerando':
+                break
+            sleep(0.05)
+        self.assertEqual((tarefa['estado'], tarefa['total']), ('pronta', 4))
+        with consultar(consultar_id + '&baixar=1') as resposta:
+            self.assertEqual(resposta.read(), b'excel de teste')
+            self.assertIn('attachment;', resposta.headers['Content-Disposition'])
 
 
 if __name__ == '__main__':

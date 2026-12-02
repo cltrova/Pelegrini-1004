@@ -10,8 +10,11 @@ const xlsxMock = vi.hoisted(() => ({
   writeFile: vi.fn(),
 }));
 const carregarReceita = vi.hoisted(() => vi.fn());
+const exportarReceita = vi.hoisted(() => vi.fn());
 
-vi.mock('@/hooks/useProdutosPreparados', () => ({ carregarReceitaPreparada: carregarReceita }));
+vi.mock('@/hooks/useProdutosPreparados', () => ({
+  carregarReceitaPreparada: carregarReceita, exportarReceitaPreparada: exportarReceita,
+}));
 
 vi.mock('xlsx', () => ({
   utils: {
@@ -44,10 +47,24 @@ describe('ReceitaDetalheDialog', () => {
     expect(await screen.findByText('Item 51')).toBeInTheDocument();
     expect(carregarReceita).toHaveBeenCalledWith(expect.stringContaining('offset=50&limit=50&versao=v1'), expect.any(AbortSignal));
 
-    fireEvent.click(screen.getByRole('button', { name: /exportar excel/i }));
-    await waitFor(() => expect(xlsxMock.aoaToSheet).toHaveBeenCalled());
-    expect(carregarReceita).toHaveBeenCalledWith(expect.stringContaining('limit=5000&versao=v1'), expect.any(AbortSignal), 'gestor');
-    expect(xlsxMock.aoaToSheet.mock.calls[0][0]).toHaveLength(52);
+    const baixar = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const criarUrl = vi.fn().mockReturnValue('blob:receita');
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = criarUrl;
+      static revokeObjectURL = vi.fn();
+    });
+    exportarReceita.mockResolvedValue(new Blob(['arquivo da VPS']));
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /exportar excel/i }));
+      await waitFor(() => expect(baixar).toHaveBeenCalledOnce());
+      expect(exportarReceita).toHaveBeenCalledWith(expect.not.stringContaining('offset='), 'v1', 'gestor',
+        expect.any(AbortSignal));
+      expect(criarUrl).toHaveBeenCalledOnce();
+      expect(xlsxMock.aoaToSheet).not.toHaveBeenCalled();
+    } finally {
+      baixar.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('usa o carregamento de conteudo sem texto visivel no corpo do dialogo', () => {

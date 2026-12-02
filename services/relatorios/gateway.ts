@@ -22,7 +22,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
 ] as const);
 const branchByCompany = new Map([['1004', 'transmissao'], ['10041', 'chevrolet']] as const);
 const forwardedHeaders = ['content-type', 'content-encoding', 'content-length', 'vary',
-  'x-data-as-of', 'x-data-version', 'retry-after'] as const;
+  'x-data-as-of', 'x-data-version', 'retry-after', 'content-disposition'] as const;
 
 export function createReportsGateway(token: string, port: number, env = process.env, fetchPortal = globalThis.fetch,
   stockModuleLookup?: ReturnType<typeof createStockModuleLookup>) {
@@ -59,7 +59,10 @@ export function createReportsGateway(token: string, port: number, env = process.
     const target = URL.parse(incoming.url ?? '/', 'http://localhost');
     const route = target && routes.get(target.pathname);
     if (!route || target?.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
-    if (incoming.method !== 'GET') return fail(405, 'METHOD_NOT_ALLOWED');
+    const exportacao = route.upstream === '/interno/relatorios/produtos' && target.searchParams.has('exportacao');
+    if (incoming.method !== 'GET' && !(exportacao && incoming.method === 'POST')) {
+      return fail(405, 'METHOD_NOT_ALLOWED');
+    }
     const companies = target.searchParams.getAll('cod_empresa_bi');
     const company = companies[0];
     const branch = company === '1004' || company === '10041' ? branchByCompany.get(company) : undefined;
@@ -87,8 +90,10 @@ export function createReportsGateway(token: string, port: number, env = process.
     const client = new AbortController();
     outgoing.on('close', () => client.abort());
     const started = performance.now();
+    let usuario: string | undefined;
     const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
-      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders);
+      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders,
+      exportacao ? id => { usuario = id; } : undefined);
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
@@ -96,15 +101,18 @@ export function createReportsGateway(token: string, port: number, env = process.
     const destination = quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : invoicedOrders ? invoicedOrdersPort : commissions ? commissionsPort : resumo ? resumoPort
       : route.module === 'modulo_operacional' ? stockPort : port;
-    const internal = request({ hostname: '127.0.0.1', port: destination, method: 'GET',
-      path: `${route.upstream}${target.search}`, signal: client.signal,
+    if (exportacao && !usuario) return fail(401, 'UNAUTHORIZED');
+    const upstream = exportacao ? '/interno/relatorios/exportacoes-receita' : route.upstream;
+    const internal = request({ hostname: '127.0.0.1', port: destination, method: incoming.method,
+      path: `${upstream}${target.search}`, signal: client.signal,
       headers: {
         authorization: `Bearer ${token}`,
         'accept-encoding': incoming.headers['accept-encoding'] ?? 'identity',
+        ...(exportacao && usuario ? { 'x-relatorio-usuario': usuario } : {}),
       },
     }, (reply) => {
       reply.on('error', () => fail(503, 'DATA_UNAVAILABLE'));
-      if (reply.statusCode === 200) {
+      if (reply.statusCode === 200 && !exportacao) {
         const age = Date.now() - Date.parse(String(reply.headers['x-data-as-of']));
         if (!(age >= 0 && age < 60_000)) {
           reply.resume();

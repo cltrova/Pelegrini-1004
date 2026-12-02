@@ -114,10 +114,9 @@ export function paramsReceitaPreparada(empresa: '1004' | '10041', filtros: Comer
   return params.toString();
 }
 
-export async function carregarReceitaPreparada(consulta: string, signal: AbortSignal,
-  usuarioEsperado?: string) {
+export async function carregarReceitaPreparada(consulta: string, signal: AbortSignal) {
   const { data: { session } } = await supabase.auth.getSession();
-  const usuario = usuarioEsperado ?? session?.user.id;
+  const usuario = session?.user.id;
   if (!usuario) throw new ConsultaProdutosErro(401);
   const pagina = await carregar<ReceitaPagina>(`${rota}?${consulta}`, usuario, signal);
   if (!Number.isSafeInteger(pagina.total) || pagina.total < 0 || !Array.isArray(pagina.linhas)) {
@@ -125,6 +124,40 @@ export async function carregarReceitaPreparada(consulta: string, signal: AbortSi
   }
   return { ...pagina, usuario, receita: Number(pagina.receita),
     linhas: pagina.linhas.map(linha => ({ ...linha, valor_total: Number(linha.valor_total ?? 0) })) };
+}
+
+export async function exportarReceitaPreparada(consulta: string, versao: string, usuario: string, cancelamento: AbortSignal) {
+  const signal = AbortSignal.any([cancelamento, AbortSignal.timeout(10 * 60_000)]);
+  const requisitar = async (params: URLSearchParams, method = 'GET') => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user.id !== usuario) throw new ConsultaProdutosErro(401);
+    const response = await fetch(`${rota}?${params}`, {
+      method, cache: 'no-store', headers: { Authorization: `Bearer ${session.access_token}` }, signal,
+    });
+    if (!response.ok) throw new ConsultaProdutosErro(response.status);
+    return response;
+  };
+  const filtros = new URLSearchParams(consulta);
+  filtros.set('versao', versao);
+  filtros.set('exportacao', 'iniciar');
+  const primeira = await requisitar(filtros, 'POST');
+  const tarefa = await primeira.json() as { id?: string; estado?: string };
+  const empresa = filtros.get('cod_empresa_bi');
+  if (!tarefa.id || !empresa) throw new ConsultaProdutosErro(503);
+  const consultaTarefa = new URLSearchParams({ cod_empresa_bi: empresa, exportacao: tarefa.id });
+  let estado = tarefa.estado;
+  while (estado === 'gerando') {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    const resposta = await requisitar(consultaTarefa);
+    estado = (await resposta.json()).estado;
+  }
+  if (estado !== 'pronta') throw new ConsultaProdutosErro(estado === 'versao_alterada' ? 409 : 503);
+  consultaTarefa.set('baixar', '1');
+  const download = await requisitar(consultaTarefa);
+  if (download.headers.get('Content-Type') !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    throw new ConsultaProdutosErro(503);
+  }
+  return download.blob();
 }
 
 function consultaVisao(usuario: string | undefined, consulta: string) {

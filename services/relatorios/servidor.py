@@ -5,16 +5,22 @@ import gzip
 import json
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import fstat
+from re import fullmatch
+from shutil import copyfileobj
+from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore, Event, Lock
 from time import monotonic, perf_counter
 from urllib.parse import parse_qs, urlsplit
 
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada, linhas_json
 from produtos_painel import ABAS, ORDENS_RECEITA
+from exportacoes_receita import ExportacoesReceita
 
 
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
+ROTA_EXPORTACOES_RECEITA = '/interno/relatorios/exportacoes-receita'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
 ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
 ROTA_DRE = '/interno/relatorios/dre'
@@ -164,7 +170,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
-             pedidos_faturados=None):
+             pedidos_faturados=None, exportacoes_receita=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -226,19 +232,100 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.send_header('X-Data-Version', versao)
             if tempo is not None:
                 self.send_header('Server-Timing', f'local;dur={tempo:.1f}')
-            if codigo == 503:
+            if codigo in (429, 503):
                 self.send_header('Retry-After', '5')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
+        def autorizacao_valida(self):
+            autorizacao = self.headers.get_all('Authorization') or []
+            return len(autorizacao) == 1 and compare_digest(autorizacao[0].encode('latin1'), esperado)
+
+        def do_POST(self):
+            url = urlsplit(self.path)
+            if url.path != ROTA_EXPORTACOES_RECEITA:
+                self.enviar(405, {'code': 'METHOD_NOT_ALLOWED'})
+                return
+            self.exportacao_receita(url, iniciar=True)
+
+        def exportacao_receita(self, url, *, iniciar=False):
+            if exportacoes_receita is None or produtos is None:
+                self.enviar(404, {'code': 'NOT_FOUND'})
+                return
+            if not self.autorizacao_valida():
+                self.enviar(401, {'code': 'UNAUTHORIZED'})
+                return
+            usuarios = self.headers.get_all('X-Relatorio-Usuario') or []
+            uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+            if len(usuarios) != 1 or not fullmatch(uuid, usuarios[0]):
+                self.enviar(401, {'code': 'UNAUTHORIZED'})
+                return
+            dono = usuarios[0]
+            aceitos = {'cod_empresa_bi', 'exportacao'} | (
+                FILTROS_PAINEL | {'inicio', 'fim', 'versao'} if iniciar else {'baixar'})
+            try:
+                pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=len(aceitos))
+                if set(pares) - aceitos or any(len(valores) != 1 for valores in pares.values()):
+                    raise ValueError('Filtros da exportação inválidos')
+                params = {key: valores[0] for key, valores in pares.items()}
+                empresa = params.get('cod_empresa_bi')
+                chave = params.get('exportacao', '')
+                if empresa not in produtos:
+                    raise ValueError('Empresa inválida')
+                if iniciar:
+                    if chave != 'iniciar' or params.get('painel') != 'receita' or not 0 < len(params.get('versao', '')) <= 128:
+                        raise ValueError('Escopo da exportação inválido')
+                    inicio, fim = data(params.get('inicio')), data(params.get('fim'))
+                    if inicio and fim and inicio > fim:
+                        raise ValueError('Período inválido')
+                    opcoes = filtros_painel(params)
+                    filtros = {k: opcoes[k] for k in ('vendedores','cliente','tipo_base','busca','movimento','ordem','direcao')}
+                elif not fullmatch(uuid, chave) or params.get('baixar', '1') != '1':
+                    raise ValueError('Exportação inválida')
+            except (TypeError, ValueError):
+                self.enviar(422, {'code': 'INVALID_FILTER'})
+                return
+
+            if iniciar:
+                base = produtos[empresa]
+                if base is None:
+                    self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+                    return
+                identidade = json.dumps([params.get('inicio'), params.get('fim'), params['versao'], filtros], sort_keys=True)
+                tarefa = exportacoes_receita.iniciar(dono, empresa, identidade,
+                    lambda destino: base.exportar_receita(destino, inicio, fim, versao=params['versao'], **filtros))
+                self.enviar(202, tarefa) if tarefa else self.enviar(429, {'code': 'EXPORT_LIMIT'})
+                return
+
+            baixar = 'baixar' in params
+            tarefa, arquivo = exportacoes_receita.consultar(dono, empresa, chave, baixar=baixar)
+            if tarefa is None:
+                self.enviar(404, {'code': 'NOT_FOUND'})
+            elif arquivo is None:
+                self.enviar(409 if baixar else 200, tarefa)
+            else:
+                with arquivo:
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                    self.send_header('Cache-Control', 'private, no-store')
+                    self.send_header('Content-Disposition', 'attachment; filename="receita-pelegrini.xlsx"')
+                    self.send_header('Content-Length', str(fstat(arquivo.fileno()).st_size))
+                    self.end_headers()
+                    try:
+                        copyfileobj(arquivo, self.wfile, length=256*1024)
+                    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                        pass
+
         def do_GET(self):
             url = urlsplit(self.path)
+            if url.path == ROTA_EXPORTACOES_RECEITA:
+                self.exportacao_receita(url)
+                return
             if url.path not in rotas:
                 self.enviar(404, {'code': 'NOT_FOUND'})
                 return
-            autorizacao = self.headers.get_all('Authorization') or []
-            if len(autorizacao) != 1 or not compare_digest(autorizacao[0].encode('latin1'), esperado):
+            if not self.autorizacao_valida():
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
@@ -523,9 +610,13 @@ def main():
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,
                 options.estoque_sql_credencial, porta_tunel=options.estoque_porta_tunel,
                 preparar_abertura=preparar_abertura))
+        exportacoes_receita = None
+        if produtos is not None:
+            pasta_exportacoes = cleanup.enter_context(TemporaryDirectory(prefix='exportacoes-receita.', dir=options.diretorio))
+            exportacoes_receita = ExportacoesReceita(pasta_exportacoes)
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       produtos=produtos, estoque=estoque, cache_estoque=cache_estoque,
-                      central=options.estoque_central_diretorio) as api:
+                      central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita) as api:
             api.serve_forever()
 
 
