@@ -41,3 +41,10 @@ describe('EcommerceLayout', () => {
     expect(screen.getByTestId('ecommerce-route-outlet')).toBeInTheDocument();
   });
 });
+
+const auth=vi.hoisted(()=>({isMaster:true,isLoading:false}));
+vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>auth}));
+it('hides connection settings for non-master users',()=>{auth.isMaster=false;render(<MemoryRouter><EcommerceLayout/></MemoryRouter>);expect(screen.queryByRole('link',{name:'Configurações'})).not.toBeInTheDocument();expect(screen.getByRole('link',{name:'Pedidos'})).toBeInTheDocument();auth.isMaster=true;});
+
+vi.mock('@/hooks/useUserModulePermissions',()=>({useUserModulePermissions:()=>({isLoading:false,canAccessEcommercePage:(key:string)=>auth.isMaster||key==='ecommerce_orders'})}));
+it('only renders granted pages for a reader',()=>{auth.isMaster=false;render(<MemoryRouter><EcommerceLayout/></MemoryRouter>);expect(screen.queryByRole('link',{name:'Visão geral'})).not.toBeInTheDocument();expect(screen.queryByRole('link',{name:'Anúncios'})).not.toBeInTheDocument();expect(screen.getByRole('link',{name:'Pedidos'})).toBeInTheDocument();auth.isMaster=true;});

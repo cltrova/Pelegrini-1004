@@ -1,99 +1,14 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const testState = vi.hoisted(() => ({
-  value: {} as Record<string, unknown>,
-}));
-
-vi.mock('@/hooks/useEcommerceData', () => ({
-  useEcommerceData: () => testState.value,
-}));
-
-vi.mock('@/contexts/FilialSelecionadaContext', () => ({
-  useFilialSelecionada: () => ({ filialAtiva: 'chevrolet', codEmpresaContexto: '1004' }),
-}));
-
-import EcommerceListingsPage from './EcommerceListingsPage';
-
-function setState(overrides: Record<string, unknown> = {}) {
-  testState.value = {
-    state: 'ready',
-    listings: {
-      isPending: false,
-      isError: false,
-      data: { state: 'ready', rows: [] },
-      refetch: vi.fn(),
-    },
-    ...overrides,
-  };
-}
-
-describe('EcommerceListingsPage', () => {
-  beforeEach(() => setState());
-
-  it('renders the standard loading state', () => {
-    setState({ state: 'loading', listings: { isPending: true, isError: false, data: undefined, refetch: vi.fn() } });
-
-    render(<EcommerceListingsPage />);
-
-    expect(screen.getByRole('status', { name: 'Carregando anúncios do Mercado Livre' })).toBeInTheDocument();
-  });
-
-  it('explains that the integration is not configured without inventing listings', () => {
-    setState({ state: 'not_configured', listings: { isPending: false, isError: false, data: { state: 'not_configured', rows: [] }, refetch: vi.fn() } });
-
-    render(<EcommerceListingsPage />);
-
-    expect(screen.getByText('Integração do Mercado Livre não configurada')).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Título' })).not.toBeInTheDocument();
-  });
-
-  it('renders an explicit empty state after a successful empty response', () => {
-    render(<EcommerceListingsPage />);
-
-    expect(screen.getByText('Nenhum anúncio encontrado')).toBeInTheDocument();
-  });
-
-  it('renders an error state with retry', () => {
-    const refetch = vi.fn();
-    setState({ state: 'error', listings: { isPending: false, isError: true, data: undefined, refetch } });
-
-    render(<EcommerceListingsPage />);
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível carregar os anúncios');
-    screen.getByRole('button', { name: 'Tentar novamente' }).click();
-    expect(refetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders configured listing rows with status, price, stock, and date', () => {
-    setState({
-      listings: {
-        isPending: false,
-        isError: false,
-        data: {
-          state: 'ready',
-          rows: [{
-            id: 'MLB-123',
-            title: 'Filtro de óleo Chevrolet',
-            sku: 'FILTRO-001',
-            status: 'active',
-            price: 149.9,
-            stock: 12,
-            updatedAt: '2026-10-01T12:00:00.000Z',
-          }],
-        },
-        refetch: vi.fn(),
-      },
-    });
-
-    render(<EcommerceListingsPage />);
-
-    expect(screen.getByRole('columnheader', { name: 'Título' })).toBeInTheDocument();
-    expect(screen.getByText('Filtro de óleo Chevrolet')).toBeInTheDocument();
-    expect(screen.getByText('FILTRO-001')).toBeInTheDocument();
-    expect(screen.getByText('Ativo')).toBeInTheDocument();
-    expect(screen.getByText('R$ 149,90')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
-    expect(screen.getByText('01/10/2026')).toBeInTheDocument();
-  });
+import {render,screen,fireEvent} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {beforeEach,describe,it,expect,vi} from 'vitest';
+import Page from './EcommerceListingsPage';
+const mocks=vi.hoisted(()=>({data:{} as any}));
+vi.mock('@/hooks/useEcommerceWorkspace',()=>({useEcommerceWorkspace:()=>mocks.data}));
+function show(){return render(<MemoryRouter><Page/></MemoryRouter>);}
+beforeEach(()=>{mocks.data={canManageIntegration:true,state:'ready',orders:[],listings:[],lastSyncAt:'2026-10-08T13:00:00Z',refresh:vi.fn(),base:{connection:{data:{connection:{accountName:'CASADOCHEVROLET'}}},sync:{data:{status:'idle'},refetch:vi.fn()},startSync:vi.fn()}};});
+describe('Listings route states',()=>{
+ it('waits for complete data before showing totals',()=>{mocks.data.state='loading';show();expect(screen.getByRole('status')).toHaveTextContent('Preparando seu painel');expect(screen.queryByText('Vendas aprovadas')).not.toBeInTheDocument();});
+ it('explains connection and provides a real configuration link',()=>{mocks.data.state='disconnected';show();expect(screen.getByRole('link',{name:/Abrir configurações/})).toHaveAttribute('href','/ecommerce/configuracoes');});
+ it('distinguishes not imported from a complete empty snapshot',()=>{mocks.data.state='not_synced';const view=show();expect(screen.getByText('Sua conta está pronta para sincronizar')).toBeInTheDocument();mocks.data.state='ready';view.rerender(<MemoryRouter><Page/></MemoryRouter>);expect(screen.queryByText('Sua conta está pronta para sincronizar')).not.toBeInTheDocument();expect(screen.getByRole('region',{name:'Anúncios'})).toBeInTheDocument();});
+ it('shows a retryable failure without invented metrics',()=>{mocks.data.state='error';mocks.data.error='Falha de consulta';show();expect(screen.getByRole('alert')).toHaveTextContent('Falha de consulta');fireEvent.click(screen.getByRole('button',{name:'Tentar novamente'}));expect(mocks.data.refresh).toHaveBeenCalledOnce();});
 });

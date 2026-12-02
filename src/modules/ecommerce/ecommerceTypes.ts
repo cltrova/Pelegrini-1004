@@ -8,7 +8,7 @@ export type MercadoLivreConnectionStatus =
 
 export type EcommerceSyncHealth = 'healthy' | 'stale' | 'error' | 'not_configured';
 
-export type EcommerceResourceState = 'ready' | 'not_configured' | 'error';
+export type EcommerceResourceState = 'ready' | 'not_configured' | 'error' | 'not_synced' | 'disconnected';
 
 export interface EcommerceConnection {
   status: MercadoLivreConnectionStatus;
@@ -47,6 +47,10 @@ export interface EcommerceConnectionResponse {
   integration: EcommerceIntegrationMetadata;
 }
 
+export interface EcommerceOAuthStartResponse {
+  authorizationUrl: string;
+}
+
 export type EcommerceListingStatus = 'active' | 'paused' | 'closed' | 'unknown';
 
 export interface EcommerceListingRow {
@@ -55,6 +59,8 @@ export interface EcommerceListingRow {
   sku: string | null;
   status: EcommerceListingStatus;
   price: number | null;
+  currencyId?: string | null;
+  hasVariations?: boolean;
   stock: number | null;
   updatedAt: string | null;
 }
@@ -64,7 +70,9 @@ export interface EcommerceOrderRow {
   buyerName: string | null;
   status: 'paid' | 'pending' | 'cancelled' | 'unknown';
   total: number | null;
-  paymentStatus: 'approved' | 'pending' | 'refunded' | 'unknown';
+  netReceivedAmount?: number | null;
+  currencyId?: string | null;
+  paymentStatus: 'approved' | 'pending' | 'refunded' | 'partial_refund' | 'unknown';
   createdAt: string | null;
 }
 
@@ -74,12 +82,20 @@ export interface EcommerceOverviewResponse {
   sync: EcommerceSyncState;
 }
 
-export interface EcommerceListingsResponse {
+export interface EcommerceListingsResponse extends EcommercePageMetadata {
   state: EcommerceResourceState;
   rows: EcommerceListingRow[];
 }
 
-export interface EcommerceOrdersResponse {
+export interface EcommerceOrdersResponse extends EcommercePageMetadata {
   state: EcommerceResourceState;
   rows: EcommerceOrderRow[];
+}
+
+export interface EcommercePageRequest { page:number; pageSize:number; snapshotId?:string }
+export interface EcommercePageMetadata { total?:number; page?:number; pageSize?:number; snapshotId?:string|null; lastSyncAt?:string|null }
+export interface EcommerceSyncJob { id:string|null;status:'idle'|'running'|'succeeded'|'failed'|'interrupted';stage:'listings'|'orders'|'publishing'|null;listingsProcessed:number;ordersProcessed:number;startedAt:string|null;finishedAt:string|null;errorCode:string|null;message:string|null }
+export function formatMarketplaceMoney(value:number|null,currencyId?:string|null):string {
+ if(value===null)return '—';if(!currencyId||!/^[A-Z]{3}$/.test(currencyId))return value.toLocaleString('pt-BR')+' (moeda indisponível)';
+ try{return new Intl.NumberFormat('pt-BR',{style:'currency',currency:currencyId}).format(value);}catch{return value.toLocaleString('pt-BR')+' '+currencyId;}
 }

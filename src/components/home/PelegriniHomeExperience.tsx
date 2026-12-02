@@ -158,17 +158,18 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
     .filter((module) => {
       const permissionKey = module.permissionKey ?? module.moduloKey;
       return !isAuthenticated || isMaster || module.disabled || (
-        permissionKey !== 'ecommerce' && hasModulo(permissionKey) && hasUserModuleAccess(permissionKey)
+        (permissionKey === 'ecommerce' || hasModulo(permissionKey)) && hasUserModuleAccess(permissionKey)
       );
     });
 
+  const sellerHasMarketplaceAccess = hasUserModuleAccess('ecommerce');
   const sellerGeographyOnly = hasModulo('comercial') && hasUserModuleAccess('comercial')
     && !(hasModulo('whatsapp') && hasUserModuleAccess('whatsapp'));
   useEffect(() => {
-    if (isAuthenticated && isVendedor && !isMaster && !isGerencial && !empresaLoading && !permissionsLoading) {
+    if (isAuthenticated && isVendedor && !isMaster && !isGerencial && !empresaLoading && !permissionsLoading && !sellerHasMarketplaceAccess) {
       navigate(sellerGeographyOnly ? '/meus-clientes/geografia' : '/whatsapp', { replace: true });
     }
-  }, [empresaLoading, isAuthenticated, isGerencial, isMaster, isVendedor, navigate, permissionsLoading, sellerGeographyOnly]);
+  }, [empresaLoading, isAuthenticated, isGerencial, isMaster, isVendedor, navigate, permissionsLoading, sellerGeographyOnly, sellerHasMarketplaceAccess]);
 
   useEffect(() => {
     if (!selectedBranch) return undefined;
@@ -231,8 +232,8 @@ export function PelegriniHomeExperience({ mobile = false }: PelegriniHomeExperie
 
   const handleModuleClick = (module: ModuleItem) => {
     const permissionKey = module.permissionKey ?? module.moduloKey;
-    const hasEmpresaAccess = permissionKey !== 'ecommerce' && hasModulo(permissionKey);
-    const hasUserAccess = permissionKey !== 'ecommerce' && hasUserModuleAccess(permissionKey);
+    const hasEmpresaAccess = permissionKey === 'ecommerce' || hasModulo(permissionKey);
+    const hasUserAccess = hasUserModuleAccess(permissionKey);
     const hasFullAccess = isMaster || (hasEmpresaAccess && hasUserAccess);
     if (!isAuthenticated || !hasFullAccess) {
       setSelectedModuleForDetails(module);

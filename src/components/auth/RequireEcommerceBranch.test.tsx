@@ -5,6 +5,8 @@ import { RequireEcommerceBranch } from './RequireEcommerceBranch';
 
 const authState = { isAuthenticated: true, isLoading: false };
 const empresaState = { codEmpresaAtiva: '1004', isLoading: false };
+const accessState={allowed:true};
+vi.mock('@/hooks/useUserModulePermissions',()=>({useUserModulePermissions:()=>({isLoading:false,canAccessEcommercePage:()=>accessState.allowed})}));
 const filialState = { filialAtiva: 'chevrolet' };
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -32,6 +34,7 @@ function renderGuard() {
 
 describe('RequireEcommerceBranch', () => {
   beforeEach(() => {
+    accessState.allowed=true;
     authState.isAuthenticated = true;
     authState.isLoading = false;
     empresaState.codEmpresaAtiva = '1004';
@@ -65,4 +68,5 @@ describe('RequireEcommerceBranch', () => {
 
     expect(screen.getByText('home')).toBeInTheDocument();
   });
+  it('blocks a direct URL when module access is off',()=>{accessState.allowed=false;renderGuard();expect(screen.getByText('home')).toBeInTheDocument();});
 });

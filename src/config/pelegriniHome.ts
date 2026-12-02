@@ -64,7 +64,7 @@ export const pelegriniModules: PelegriniHomeModule[] = [
     path: '/ecommerce',
     features: ['Anuncios', 'Pedidos', 'Integracao'],
     moduloKey: 'ecommerce',
-    permissionKey: 'comercial',
+    permissionKey: 'ecommerce',
     accent: 'cyan',
     branchOnly: 'chevrolet',
   },

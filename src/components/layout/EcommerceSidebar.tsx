@@ -1,3 +1,6 @@
+import { useUserModulePermissions } from '@/hooks/useUserModulePermissions';
+import { ecommercePages } from '@/modules/ecommerce/ecommerceAccess';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState } from 'react';
 import { ChartNoAxesCombined, Megaphone, Settings, ShoppingCart } from 'lucide-react';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -15,6 +18,8 @@ const ecommerceMenuItems: PelegriniSidebarItem[] = [
 ];
 
 export function EcommerceSidebar() {
+  const {isMaster,isLoading}=useAuth();
+  const access = useUserModulePermissions();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { filialAtiva } = useFilialSelecionada();
   const theme = resolvePelegriniTheme(filialAtiva);
@@ -22,7 +27,11 @@ export function EcommerceSidebar() {
   return (
     <PelegriniModuleSidebar
       theme={theme}
-      items={ecommerceMenuItems}
+      items={ecommerceMenuItems.filter(item => {
+        if (item.path === '/ecommerce/configuracoes') return isMaster && !isLoading;
+        const page = ecommercePages.find(page => page.path === item.path);
+        return !access.isLoading && !!page && access.canAccessEcommercePage(page.key);
+      })}
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
     />

@@ -18,7 +18,7 @@ vi.mock('@/hooks/useEcommerceData', () => ({
   useEcommerceData: vi.fn(() => mocks.data),
 }));
 
-function queryResult<T>(overrides: Partial<Record<string, unknown>> = {}) {
+function queryResult(overrides: Partial<Record<string, unknown>> = {}): EcommerceDataQueries['connection'] {
   return {
     data: undefined,
     error: null,
@@ -26,7 +26,7 @@ function queryResult<T>(overrides: Partial<Record<string, unknown>> = {}) {
     isFetching: false,
     isPending: false,
     ...overrides,
-  };
+  } as unknown as EcommerceDataQueries['connection'];
 }
 
 function ecommerceState(overrides: Partial<EcommerceDataQueries> = {}) {
@@ -67,13 +67,20 @@ function ecommerceState(overrides: Partial<EcommerceDataQueries> = {}) {
 
 describe('EcommerceIntegrationPage', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/ecommerce/configuracoes');
     mocks.data = ecommerceState();
+  });
+
+  it('explains an unsuccessful return from Mercado Livre authorization', () => {
+    window.history.replaceState({}, '', '/ecommerce/configuracoes?meli=error');
+    render(<EcommerceIntegrationPage />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível concluir a autorização no Mercado Livre. Tente conectar novamente.');
   });
 
   it('presents the disconnected and backend-not-configured state', () => {
     render(<EcommerceIntegrationPage />);
 
-    expect(screen.getByRole('heading', { name: 'Configurações' })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Configurações do Mercado Livre' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Mercado Livre' })).toBeInTheDocument();
     expect(screen.getByText('Integração não configurada')).toBeInTheDocument();
     expect(screen.getByText(/backend OAuth ainda não está disponível/i)).toBeInTheDocument();
@@ -114,7 +121,7 @@ describe('EcommerceIntegrationPage', () => {
     expect(screen.getByRole('button', { name: 'Reconectar Mercado Livre' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Desconectar Mercado Livre' })).toBeDisabled();
 
-    expect(screen.getByText(/ações ficam disponíveis quando o backend/i)).toBeInTheDocument();
+    expect(screen.getByText(/credenciais da aplicação Mercado Livre no servidor/i)).toBeInTheDocument();
   });
 
   it('shows synchronization progress while an existing connection is refreshing', () => {
@@ -157,6 +164,33 @@ describe('EcommerceIntegrationPage', () => {
 
     expect(screen.getByText('Não foi possível carregar a integração')).toBeInTheDocument();
     expect(screen.getByText(/OAuth indisponível/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Conectar Mercado Livre' })).toBeDisabled();
+  });
+
+  it('enables connection only when the backend confirms it is configured', () => {
+    mocks.data = ecommerceState({
+      connection: queryResult({
+        data: {
+          state: 'disconnected',
+          connection: { status: 'disconnected', lastSyncAt: null },
+          integration: {
+            provider: 'mercado_livre',
+            configured: true,
+            clientIdConfigured: true,
+            redirectUri: 'https://ml-api.pelegrini.t2a.ia.br/api/mercadolivre/oauth/callback',
+            scopes: [],
+            canConnect: true,
+            canDisconnect: false,
+          },
+        },
+      }),
+    });
+
+    render(<EcommerceIntegrationPage />);
+
+    expect(screen.getByRole('button', { name: 'Conectar Mercado Livre' })).toBeEnabled();
+    expect(screen.getByDisplayValue('https://ml-api.pelegrini.t2a.ia.br/api/mercadolivre/oauth/callback'))
+      .toHaveAttribute('readonly');
   });
 });
+
+vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({isMaster:true,isLoading:false})}));

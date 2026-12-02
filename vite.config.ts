@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import type { IncomingMessage, ServerResponse } from "http";
 import { releaseVersionConfig } from './scripts/releaseVersion';
+import { assertProductionEcommerceConfig } from './scripts/validateEcommerceConfig';
 import { assertProductionSupabaseConfig } from './scripts/validateSupabaseConfig';
 
 async function readRequestBody(req: IncomingMessage): Promise<Buffer | undefined> {
@@ -155,7 +156,11 @@ function chunksIniciais(): NonNullable<import('rollup').OutputOptions['manualChu
 // https://vitejs.dev/config/
 export default defineConfig(async ({ command, mode }) => {
   const productionBuild = command === 'build' && mode === 'production';
-  if (productionBuild) assertProductionSupabaseConfig(loadEnv(mode, process.cwd(), 'VITE_'));
+  if (productionBuild) {
+    const env = loadEnv(mode, process.cwd(), 'VITE_');
+    assertProductionSupabaseConfig(env);
+    assertProductionEcommerceConfig(env);
+  }
   const release = await releaseVersionConfig(productionBuild);
   return {
   define: release.define,

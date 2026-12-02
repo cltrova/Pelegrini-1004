@@ -124,13 +124,22 @@ describe('Home branch flow', () => {
     expect(screen.getByRole('button', { name: /Comercial/i })).toBeInTheDocument();
   });
 
-  it('shows E-Commerce for Chevrolet and keeps it hidden for Transmissao', () => {
+  it('shows E-Commerce for Chevrolet with an explicit module grant', () => {
+    testState.userModules.add('ecommerce');
     testState.filialAtiva = 'chevrolet';
     renderHome(<HomePage />);
 
     expect(screen.getByRole('button', { name: /E-Commerce/i })).toBeInTheDocument();
   });
 
+  it('does not inherit E-Commerce access from Comercial', () => {
+    testState.filialAtiva = 'chevrolet'; renderHome(<HomePage />);
+    expect(screen.queryByRole('button', { name: /E-Commerce/i })).not.toBeInTheDocument();
+  });
+  it('lets a seller with E-Commerce access select the branch', () => {
+    testState.isVendedor=true; testState.userModules.add('ecommerce'); renderHome(<HomePage />);
+    expect(screen.getByRole('button', { name: /Casa do Chevrolet/i })).toBeInTheDocument();
+  });
   it('does not show E-Commerce in the Transmissao branch', () => {
     testState.filialAtiva = 'transmissao';
     renderHome(<HomePage />);

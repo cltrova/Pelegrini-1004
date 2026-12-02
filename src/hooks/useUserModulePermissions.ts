@@ -1,11 +1,13 @@
+import { hasEcommerceAccess, hasEcommercePage, type EcommercePageKey } from '@/modules/ecommerce/ecommerceAccess';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { getActiveLocalPreviewUserAccount, isLocalPreviewEnabled } from '@/config/localPreview';
 
-export type UserModuleKey = 'whatsapp' | 'comercial' | 'operacional' | 'resumo' | 'dre' | 'variacao' | 'assistente_ia' | 'financeiro';
+export type UserModuleKey = 'whatsapp' | 'comercial' | 'operacional' | 'resumo' | 'dre' | 'variacao' | 'assistente_ia' | 'financeiro' | 'ecommerce';
 
 export interface UserModulePermissions {
+  permissoes_paginas?: Record<string, boolean>;
   modulo_dre: boolean;
   modulo_variacao: boolean;
   modulo_comercial: boolean;
@@ -50,7 +52,7 @@ export function useUserModulePermissions() {
     // Se não tem permissões definidas, não tem acesso
     if (!effectivePermissions) return false;
     
-    return effectivePermissions[modulo] ?? false;
+    return effectivePermissions[modulo] === true;
   };
 
   const hasAnyFinancialAccess =
@@ -63,6 +65,7 @@ export function useUserModulePermissions() {
     if (effectiveIsMaster) return true;
 
     switch (modulo) {
+      case 'ecommerce': return hasEcommerceAccess(effectivePermissions?.permissoes_paginas);
       case 'whatsapp': return effectivePermissions?.modulo_whatsapp ?? false;
       case 'comercial': return effectivePermissions?.modulo_comercial ?? false;
       case 'operacional': return effectivePermissions?.modulo_operacional ?? false;
@@ -77,6 +80,7 @@ export function useUserModulePermissions() {
 
   return {
     permissions: effectivePermissions,
+    canAccessEcommercePage: (page: EcommercePageKey) => effectiveIsMaster || hasEcommercePage(effectivePermissions?.permissoes_paginas, page),
     hasModuleAccess,
     hasUserModuleAccess,
     isLoading: localPreview ? false : isLoading,

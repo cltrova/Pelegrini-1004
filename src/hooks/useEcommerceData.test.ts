@@ -21,6 +21,9 @@ function createWrapper() {
 
 function createService(): EcommerceService {
   return {
+    getSyncStatus: vi.fn().mockResolvedValue({status: 'idle'}),
+    startSync: vi.fn().mockResolvedValue({status: 'running'}),
+    startOAuth: vi.fn().mockResolvedValue({ authorizationUrl: 'https://auth.mercadolivre.com.br/authorization' }),
     getConnectionStatus: vi.fn().mockResolvedValue({
       state: 'not_configured',
       connection: { status: 'not_configured', message: 'Integração ainda não configurada.' },
@@ -45,6 +48,17 @@ function createService(): EcommerceService {
 }
 
 describe('useEcommerceData', () => {
+  it('resolves Chevrolet selected inside Pelegrini to company 10041 for queries and OAuth', async () => {
+    const service = createService();
+    const { result } = renderHook(
+      () => useEcommerceData({ branch: 'chevrolet', companyCode: '1004', service }),
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(service.getConnectionStatus).toHaveBeenCalledWith({ branch: 'chevrolet', companyCode: '10041' }));
+    await result.current.startOAuth();
+    expect(service.startOAuth).toHaveBeenCalledWith({ branch: 'chevrolet', companyCode: '10041' });
+    expect(result.current.queryKeys.connection).toEqual([...ecommerceQueryKeys.connection('10041', 'chevrolet'),'reader-1']);
+  });
   it('keeps all ecommerce queries disabled outside the Chevrolet branch', async () => {
     const service = createService();
     const { result } = renderHook(
@@ -75,10 +89,12 @@ describe('useEcommerceData', () => {
     expect(result.current.listings.data?.rows).toEqual([]);
     expect(result.current.orders.data?.rows).toEqual([]);
     expect(result.current.queryKeys).toEqual({
-      connection: ecommerceQueryKeys.connection('10041', 'chevrolet'),
-      overview: ecommerceQueryKeys.overview('10041', 'chevrolet'),
-      listings: ecommerceQueryKeys.listings('10041', 'chevrolet'),
-      orders: ecommerceQueryKeys.orders('10041', 'chevrolet'),
+      connection: [...ecommerceQueryKeys.connection('10041', 'chevrolet'),'reader-1'],
+      overview: [...ecommerceQueryKeys.overview('10041', 'chevrolet'),'reader-1','not_configured'],
+      listings: [...ecommerceQueryKeys.listings('10041', 'chevrolet'),'reader-1','not_configured'],
+      orders: [...ecommerceQueryKeys.orders('10041', 'chevrolet'),'reader-1','not_configured'],
     });
   });
 });
+
+vi.mock('@/contexts/AuthContext',()=>({useAuth:()=>({user:{id:'reader-1'},isMaster:false,isLoading:false})}));
