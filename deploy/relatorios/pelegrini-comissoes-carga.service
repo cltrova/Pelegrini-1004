@@ -1,0 +1,36 @@
+[Unit]
+Description=Captura histórica privada da apuração de Comissões da Pelegrini
+After=network.target
+StartLimitIntervalSec=600
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+WorkingDirectory=/opt/pelegrini-comissoes
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+StateDirectory=pelegrini-comissoes
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/bin/sh -c 'echo "Comissões aguardam a captura de Pedidos em Aberto"; until [ "$(/usr/bin/systemctl show -p ActiveState --value pelegrini-pedidos-abertos-carga.service)" = inactive ] && [ "$(/usr/bin/systemctl show -p Result --value pelegrini-pedidos-abertos-carga.service)" = success ]; do /usr/bin/sleep 25; done'
+ExecStart=/usr/bin/python3 -u carregar_comissoes.py 1004 %S/pelegrini-comissoes/comissoes-1004.sqlite --sql %d/sql.json --tunel 15007 --ativar-metas
+ExecStart=/usr/bin/python3 -u carregar_comissoes.py 1004 %S/pelegrini-comissoes/comissoes-1004.sqlite --sql %d/sql.json --tunel 15007 --carga
+ExecStart=/usr/bin/python3 -u carregar_comissoes.py 10041 %S/pelegrini-comissoes/comissoes-10041.sqlite --sql %d/sql.json --tunel 15007 --ativar-metas
+ExecStart=/usr/bin/python3 -u carregar_comissoes.py 10041 %S/pelegrini-comissoes/comissoes-10041.sqlite --sql %d/sql.json --tunel 15007 --carga
+Restart=on-failure
+RestartSec=45s
+Nice=10
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=10
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost

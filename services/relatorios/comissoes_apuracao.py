@@ -3,6 +3,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, localcontext
+from typing import NamedTuple
 
 from comissoes_rsys import filiais
 
@@ -32,25 +33,42 @@ class TotalDiario:
         self.devolucao += valores.devolucao
         self.st_devolucao += valores.st_devolucao
 
+    def valores(self):
+        return (self.venda, self.st_venda, self.custo, self.comissao,
+                self.prazo, self.devolucao, self.st_devolucao)
+
+
+class Fato(NamedTuple):
+    tipo: int
+    filial: int
+    controle: int
+    documento: int
+    dia: date
+    vendedor: int
+    operacao: int
+    total: TotalDiario
+
+    @property
+    def chave(self):
+        return self[:4]
+
+
+def contribuir(vendas, devolucoes):
+    for filial, pedido, data, vendedor, operacao, *valores, prazo in vendas:
+        produtos, servicos, desconto, desconto_servico, st, custo, custo_servico, comissao = valores
+        venda = produtos + servicos - desconto - desconto_servico
+        yield Fato(0, int(filial), 0, int(pedido), data.date(), int(vendedor), int(operacao),
+                   TotalDiario(venda, st, custo + custo_servico, comissao, prazo * venda))
+    for filial, controle, nota, data, vendedor, operacao, produtos, desconto, st in devolucoes:
+        yield Fato(1, int(filial), int(controle), int(nota), data.date(), int(vendedor), int(operacao),
+                   TotalDiario(devolucao=produtos - desconto, st_devolucao=st))
+
 
 def totalizar_por_dia(vendas, devolucoes, operacoes):
     totais = defaultdict(TotalDiario)
-    for filial, _, data, vendedor, operacao, produtos, servicos, desconto, desconto_servico, st, custo, custo_servico, comissao, prazo in vendas:
-        if operacoes.get(operacao) != 0:
-            continue
-        venda = produtos + servicos - desconto - desconto_servico
-        total = totais[data.date(), int(filial), int(vendedor)]
-        total.venda += venda
-        total.st_venda += st
-        total.custo += custo + custo_servico
-        total.comissao += comissao
-        total.prazo += prazo * venda
-    for filial, _, _, data, vendedor, operacao, produtos, desconto, st in devolucoes:
-        if operacoes.get(operacao) != 1:
-            continue
-        total = totais[data.date(), int(filial), int(vendedor)]
-        total.devolucao += produtos - desconto
-        total.st_devolucao += st
+    for fato in contribuir(vendas, devolucoes):
+        if operacoes.get(fato.operacao) == fato.tipo:
+            totais[fato.dia, fato.filial, fato.vendedor].somar(fato.total)
     return totais
 
 
