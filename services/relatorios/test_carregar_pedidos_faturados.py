@@ -7,10 +7,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from carregar_pedidos_faturados import carregar, estado_atual, ler_linhas, ler_metas_locais
+from carregar_pedidos_faturados import _gravar_pagina, carregar, estado_atual, ler_linhas, ler_metas_locais, preparar, sincronizar
 from conferir_carga_comissoes import pronta
 from pedidos_faturados import apurar
-from pedidos_faturados_rsys import ler_paginas
+from pedidos_faturados_rsys import CHAVES, ler_paginas
 
 
 DIA = date(2026, 12, 2)
@@ -31,6 +31,36 @@ def fonte(*_):
 
 
 class CarregarFaturadosTest(TestCase):
+    def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
+        velha = movimento(7)
+        nova = (*velha[:3], Decimal(32), velha[4]+timedelta(days=1), *velha[5:])
+        alteracoes = dict.fromkeys(CHAVES, ())
+        alteracoes.update(MovEstoque=[(2,7)], MetaVendedor=[(1,2)])
+        with (closing(sqlite3.connect(':memory:')) as db, patch('carregar_pedidos_faturados._leitura', fonte),
+              patch('carregar_pedidos_faturados.mudancas', return_value=alteracoes),
+              patch('carregar_pedidos_faturados.documentos_atuais', return_value={(2,32)}),
+              patch('carregar_pedidos_faturados.meses_das_metas', return_value=[]),
+              patch('carregar_pedidos_faturados.reler_documentos', return_value=[[nova]]),
+              patch('carregar_pedidos_faturados.ler_metas', side_effect=RuntimeError('Falha ao reler a meta')) as ler_meta):
+            preparar(db)
+            with db:
+                db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,0)',
+                           ('10041',2,'origem:pedidos-faturados-v1',1,ORIGEM.isoformat()))
+                db.execute('INSERT INTO metas VALUES (?,?)', ('2026-12','[[2,1,11,"1200.00"]]'))
+                _gravar_pagina(db, [velha])
+            with self.assertRaises(RuntimeError):
+                sincronizar(db, '10041', 2, None)
+            self.assertEqual(estado_atual(db)['watermark'], 1)
+            self.assertEqual(list(ler_linhas(db,DIA,FIM))[0][3], 31)
+            ler_meta.side_effect = None
+            ler_meta.return_value = []
+            self.assertEqual(sincronizar(db,'10041',2,None)[:3], (2,1,1))
+            self.assertEqual(estado_atual(db)['watermark'], 2)
+            self.assertEqual(estado_atual(db)['reconciliada'], 1)
+            self.assertEqual(list(ler_linhas(db,DIA,FIM)), [])
+            self.assertEqual(list(ler_linhas(db,FIM,FIM+timedelta(days=1)))[0][3], 32)
+            self.assertEqual(ler_metas_locais(db,'2026-12','2026-12'), {(2026,12): []})
+
     def test_fila_aguarda_as_tres_filiais_de_comissoes_conciliadas(self):
         with TemporaryDirectory() as pasta:
             diretorio = Path(pasta)

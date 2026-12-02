@@ -2,10 +2,14 @@
 from datetime import date, timedelta
 
 from estoque_rsys import ESCOPOS
+from produtos_rsys import KEYS, MAX_DOCUMENTS, RecargaNecessaria, lotes
 
 
 MAX_LINHAS = 5000
 SEM_MOVIMENTO = -2_147_483_649
+CHAVES = {nome: KEYS[nome] for nome in ('NotasFiscais','MovEstoque','MovEstoqueImposto','Pedidos','Operacoes',
+                                       'Entidades','Vendedores','Cidades','Empresas')}
+CHAVES.update(MetaVendedor=('Codigo','Empresa'), MetaVendedorItem=('CodMeta','Empresa','CodVendedor','Sequencia'))
 COLUNAS = (
     'filial', 'empresa_nome', 'tipo_nota', 'documento', 'data', 'pedido', 'cliente_codigo',
     'cliente_nome', 'nome_fantasia', 'cidade', 'estado', 'vendedor_codigo', 'vendedor_nome',
@@ -20,6 +24,24 @@ def _filial(empresa, filial):
 
 
 TIPOS_NOTA = '((N.TipoControle=2 AND O.TipoMovimento=0) OR (N.TipoControle=1 AND O.TipoMovimento=1))'
+MOVIMENTO = f'COALESCE(M.NumLancamento,{SEM_MOVIMENTO})'
+CAMPOS_SQL = f'''N.Empresa,E.Nome,N.TipoControle,N.CodControle,N.DataMovimento,
+    M.CodPedido,N.CodEntidade,T.RazaoSocial,T.NomeFantasia,C.Nome,C.CodEstado,
+    ISNULL(P.CodVendInterno,N.CodVendInterno),V.Nome,N.NumDocumento,N.ValorTotalNota,N.ValorComissaoInterno,
+    M.ValorTotal,M.ValorSubTrib,I.ValorDesconto,I.ValorDescontoServicos,M.ValorCustoFor,M.FatorRedCusto,M.QuantAtendida,
+    {MOVIMENTO}'''
+JUNCAO_MOVIMENTO = '''LEFT JOIN dbo.MovEstoque M
+        ON M.Empresa=N.Empresa AND M.TipoControle=N.TipoControle AND M.CodControle=N.CodControle'''
+JUNCAO_PEDIDO = 'LEFT JOIN dbo.Pedidos P ON P.Empresa=M.Empresa AND P.CodPedido=M.CodPedido'
+JUNCAO_CLIENTE = 'LEFT JOIN dbo.Entidades T ON T.Codigo=N.CodEntidade'
+JUNCOES = f'''{JUNCAO_MOVIMENTO}
+    LEFT JOIN dbo.MovEstoqueImposto I ON I.Empresa=M.Empresa AND I.NumLancamento=M.NumLancamento
+    {JUNCAO_PEDIDO}
+    JOIN dbo.Operacoes O ON O.Codigo=N.CodOperacao
+    {JUNCAO_CLIENTE}
+    LEFT JOIN dbo.Vendedores V ON V.Codigo=ISNULL(P.CodVendInterno,N.CodVendInterno)
+    LEFT JOIN dbo.Cidades C ON C.Codigo=T.CodCidade
+    LEFT JOIN dbo.Empresas E ON E.Codigo=N.Empresa'''
 
 
 def proximo_dia(cursor, empresa, filial, inicio=None, *, descendente=False):
@@ -40,25 +62,13 @@ def ler_paginas(cursor, empresa, filial, inicio, fim, *, lote=MAX_LINHAS):
     if (type(inicio) is not date or type(fim) is not date or inicio.year < 1753 or not 1 <= (fim-inicio).days <= 31
             or type(lote) is not int or not 1 <= lote <= MAX_LINHAS):
         raise ValueError('Intervalo inválido de pedidos faturados')
-    movimento = f'COALESCE(M.NumLancamento,{SEM_MOVIMENTO})'
     parametros = (filial, inicio, fim)
-    consulta = f'''SELECT TOP ({lote}) N.Empresa,E.Nome,N.TipoControle,N.CodControle,N.DataMovimento,
-        M.CodPedido,N.CodEntidade,T.RazaoSocial,T.NomeFantasia,C.Nome,C.CodEstado,
-        ISNULL(P.CodVendInterno,N.CodVendInterno),V.Nome,N.NumDocumento,N.ValorTotalNota,N.ValorComissaoInterno,
-        M.ValorTotal,M.ValorSubTrib,I.ValorDesconto,I.ValorDescontoServicos,M.ValorCustoFor,M.FatorRedCusto,M.QuantAtendida,
-        {movimento}
+    consulta = f'''SELECT TOP ({lote}) {CAMPOS_SQL}
         FROM dbo.NotasFiscais N WITH (INDEX(NotasFiscais5),FORCESEEK)
-        LEFT JOIN dbo.MovEstoque M ON M.Empresa=N.Empresa AND M.TipoControle=N.TipoControle AND M.CodControle=N.CodControle
-        LEFT JOIN dbo.MovEstoqueImposto I ON I.Empresa=M.Empresa AND I.NumLancamento=M.NumLancamento
-        LEFT JOIN dbo.Pedidos P ON P.Empresa=M.Empresa AND P.CodPedido=M.CodPedido
-        JOIN dbo.Operacoes O ON O.Codigo=N.CodOperacao
-        LEFT JOIN dbo.Entidades T ON T.Codigo=N.CodEntidade
-        LEFT JOIN dbo.Vendedores V ON V.Codigo=ISNULL(P.CodVendInterno,N.CodVendInterno)
-        LEFT JOIN dbo.Cidades C ON C.Codigo=T.CodCidade
-        LEFT JOIN dbo.Empresas E ON E.Codigo=N.Empresa
+        {JUNCOES}
         WHERE N.Empresa=%s AND N.DataMovimento>=%s AND N.DataMovimento<%s AND N.FlagCancelada=0
           AND {TIPOS_NOTA}'''
-    ordem = f' ORDER BY N.DataMovimento,N.TipoControle,N.CodControle,{movimento} OPTION(MAXDOP 1, RECOMPILE)'
+    ordem = f' ORDER BY N.DataMovimento,N.TipoControle,N.CodControle,{MOVIMENTO} OPTION(MAXDOP 1, RECOMPILE)'
     cursor.execute(consulta + ordem, parametros)
     anterior = None
     while dados := cursor.fetchall():
@@ -73,7 +83,7 @@ def ler_paginas(cursor, empresa, filial, inicio, fim, *, lote=MAX_LINHAS):
         ultima_data, tipo, documento, lancamento = anterior
         filtro = f''' AND N.DataMovimento>=%s AND (N.DataMovimento>%s OR
             (N.DataMovimento=%s AND (N.TipoControle>%s OR (N.TipoControle=%s AND
-                (N.CodControle>%s OR (N.CodControle=%s AND {movimento}>%s))))))'''
+                (N.CodControle>%s OR (N.CodControle=%s AND {MOVIMENTO}>%s))))))'''
         cursor.execute(consulta + filtro + ordem,
                        (*parametros, ultima_data, ultima_data, ultima_data, tipo, tipo, documento, documento, lancamento))
 
@@ -89,6 +99,70 @@ def tem_notas(cursor, empresa, filial):
     cursor.execute('''SELECT TOP (1) 1 FROM dbo.NotasFiscais WITH (INDEX(NotasFiscais3),FORCESEEK)
         WHERE Empresa=%s AND TipoControle IN (1,2) AND FlagCancelada=0 OPTION(MAXDOP 1)''', (filial,))
     return cursor.fetchone() is not None
+
+
+def mudancas(cursor, filial, anterior, atual):
+    resultado = dict.fromkeys(CHAVES, ())
+    if anterior == atual:
+        return resultado
+    comandos = ['DECLARE @anterior bigint=%s, @atual bigint=%s, @filial int=%s;']
+    for tabela, colunas in CHAVES.items():
+        filtro = ' AND C.Empresa=@filial' if tabela in ('NotasFiscais','MovEstoque','MovEstoqueImposto','Pedidos') else ''
+        comandos.append(f'''SELECT TOP ({MAX_DOCUMENTS + 1}) {','.join(colunas)}
+            FROM CHANGETABLE(CHANGES dbo.{tabela},@anterior) C
+            WHERE C.SYS_CHANGE_VERSION<=@atual{filtro} OPTION(MAXDOP 1);''')
+    cursor.execute('\n'.join(comandos), (anterior, atual, filial))
+    for i, tabela in enumerate(CHAVES):
+        if i and not cursor.nextset():
+            raise RecargaNecessaria('O RSYS não retornou as mudanças completas de Pedidos Faturados')
+        linhas = cursor.fetchall()
+        if len(linhas) > MAX_DOCUMENTS:
+            raise RecargaNecessaria('Janela de mudanças de Pedidos Faturados acima do limite')
+        resultado[tabela] = linhas
+    return resultado
+
+
+def documentos_atuais(cursor, filial, alteracoes, movimentos):
+    documentos = {(int(t),int(c)) for _, t, c in alteracoes['NotasFiscais'] if t in (1,2)}
+    for coluna, ids in (('NumLancamento', movimentos), ('CodPedido', {int(c) for _,c in alteracoes['Pedidos']})):
+        for valores, params in lotes([(n,) for n in sorted(ids)]):
+            cursor.execute(f'''SELECT DISTINCT TOP ({MAX_DOCUMENTS + 1}) M.TipoControle,M.CodControle
+                FROM dbo.MovEstoque M JOIN (VALUES {valores}) K(codigo) ON K.codigo=M.{coluna}
+                WHERE M.Empresa=%s AND M.TipoControle IN (1,2) AND M.CodControle IS NOT NULL OPTION(MAXDOP 1)''',
+                           (*params, filial))
+            documentos.update((int(t),int(c)) for t,c in cursor.fetchall())
+    cadastros = {
+        'Operacoes': ('N.CodOperacao',''), 'Entidades': ('N.CodEntidade',''), 'Empresas': ('N.Empresa',''),
+        'Cidades': ('T.CodCidade',JUNCAO_CLIENTE),
+        'Vendedores': ('ISNULL(P.CodVendInterno,N.CodVendInterno)',f'{JUNCAO_MOVIMENTO} {JUNCAO_PEDIDO}'),
+    }
+    for tabela, (coluna, juncao) in cadastros.items():
+        for valores, params in lotes(alteracoes[tabela]):
+            cursor.execute(f'''SELECT DISTINCT TOP ({MAX_DOCUMENTS + 1}) N.TipoControle,N.CodControle
+                FROM dbo.NotasFiscais N {juncao} JOIN (VALUES {valores}) K(codigo) ON K.codigo={coluna}
+                WHERE N.Empresa=%s AND N.TipoControle IN (1,2) AND N.FlagCancelada=0 OPTION(MAXDOP 1)''',
+                           (*params, filial))
+            documentos.update((int(t),int(c)) for t,c in cursor.fetchall())
+    return documentos
+
+
+def reler_documentos(cursor, filial, documentos):
+    for valores, params in lotes(sorted(documentos)):
+        cursor.execute(f'''SELECT {CAMPOS_SQL} FROM dbo.NotasFiscais N
+            JOIN (VALUES {valores}) K(tipo,documento) ON K.tipo=N.TipoControle AND K.documento=N.CodControle
+            {JUNCOES} WHERE N.Empresa=%s AND N.DataMovimento IS NOT NULL AND N.FlagCancelada=0
+            AND {TIPOS_NOTA} OPTION(MAXDOP 1, RECOMPILE)''', (*params, filial))
+        while pagina := cursor.fetchmany(MAX_LINHAS):
+            if any(linha[0] != filial or (int(linha[2]), int(linha[3])) not in documentos for linha in pagina):
+                raise ValueError('O RSYS retornou uma nota fora do recorte de faturados')
+            yield pagina
+
+
+def meses_das_metas(cursor, codigos):
+    for valores, params in lotes([(c,) for c in sorted(codigos)]):
+        cursor.execute(f'''SELECT M.DataInicial FROM dbo.MetaVendedor M JOIN (VALUES {valores}) K(codigo)
+            ON M.Codigo=K.codigo WHERE M.DataInicial IS NOT NULL OPTION(MAXDOP 1)''', params)
+        yield from (linha[0].strftime('%Y-%m') for linha in cursor.fetchall())
 
 
 def ler_metas(cursor, ano, mes, vendedores=None):

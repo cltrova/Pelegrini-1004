@@ -10,12 +10,13 @@ from time import sleep
 
 from carregar_estoque import iniciar_leitura
 from estoque_rsys import ESCOPOS
-from pedidos_faturados_rsys import ler_metas, ler_paginas, proximo_dia, tem_notas
+from pedidos_faturados_rsys import (CHAVES, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
+                                    mudancas, proximo_dia, reler_documentos, tem_notas)
+from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
 
 
 PROJECAO = 'pedidos-faturados-v1'
-DEPENDENCIAS = ('NotasFiscais','MovEstoque','MovEstoqueImposto','Pedidos','Operacoes',
-                'Entidades','Vendedores','Cidades','Empresas')
+DEPENDENCIAS = tuple(CHAVES)
 JANELA_DIAS = 14
 
 
@@ -29,6 +30,8 @@ def preparar(db):
         data TEXT NOT NULL, tipo INTEGER NOT NULL, documento INTEGER NOT NULL, movimento INTEGER NOT NULL,
         brutos TEXT NOT NULL, PRIMARY KEY(data,tipo,documento,movimento)
     ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS faturados_por_nota ON linhas(tipo,documento);
+    CREATE INDEX IF NOT EXISTS faturados_por_movimento ON linhas(movimento);
     CREATE TABLE IF NOT EXISTS metas (mes TEXT PRIMARY KEY, brutos TEXT NOT NULL) WITHOUT ROWID;''')
 
 
@@ -66,6 +69,17 @@ def ler_metas_locais(db, primeiro_mes, ultimo_mes):
         metas[tuple(map(int, mes.split('-')))] = [(f, c, v, Decimal(m) if m is not None else None)
                                                   for f, c, v, m in json.loads(dados)]
     return metas
+
+
+def _gravar_pagina(db, pagina):
+    db.executemany('INSERT INTO linhas VALUES (?,?,?,?,?)', ((linha[4].isoformat(), int(linha[2]), int(linha[3]),
+                    int(linha[-1]), _codificar(linha[:-1])) for linha in pagina))
+
+
+def _gravar_metas(db, cursor, mes):
+    ano, numero = map(int, mes.split('-'))
+    metas = [(int(f), int(c), int(v) if v is not None else None, m) for f, c, v, m in ler_metas(cursor, ano, numero)]
+    db.execute('INSERT OR REPLACE INTO metas VALUES (?,?)', (mes, _codificar(metas)))
 
 
 @contextmanager
@@ -110,12 +124,9 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
                     fim = min(inicio+timedelta(days=JANELA_DIAS), ultimo+timedelta(days=1), mes_seguinte)
                     mes = inicio.isoformat()[:7]
                     if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
-                        metas = [(int(f), int(c), int(v) if v is not None else None, m)
-                                 for f, c, v, m in ler_metas(cur, inicio.year, inicio.month)]
-                        db.execute('INSERT INTO metas VALUES (?,?)', (mes, _codificar(metas)))
+                        _gravar_metas(db, cur, mes)
                     for pagina in ler_paginas(cur, empresa, filial, inicio, fim):
-                        db.executemany('INSERT INTO linhas VALUES (?,?,?,?,?)', ((linha[4].isoformat(), int(linha[2]),
-                            int(linha[3]), int(linha[-1]), _codificar(linha[:-1])) for linha in pagina))
+                        _gravar_pagina(db, pagina)
                         gravadas += len(pagina)
                     if fim <= ultimo:
                         proximo = fim.isoformat()
@@ -126,6 +137,43 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
             return
         sleep(pausa)
         estado = estado_atual(db)
+
+
+def sincronizar(db, empresa, filial, conectar_fonte):
+    db.execute('BEGIN IMMEDIATE')
+    with db:
+        estado = estado_atual(db)
+        if (not estado or estado['proximo'] is not None or (estado['empresa'], estado['filial']) != (empresa, filial)):
+            raise ValueError('A captura inicial de faturados não terminou na filial')
+        with _leitura(conectar_fonte, empresa, estado) as (cursor, (_, versao, origem)):
+            if origem.isoformat() < estado['origem']:
+                raise ValueError('O relógio da atualização voltou no tempo')
+            alteracoes = mudancas(cursor, filial, estado['watermark'], versao)
+            movimentos = {int(n) for tabela in ('MovEstoque','MovEstoqueImposto') for _,n in alteracoes[tabela]}
+            notas = documentos_atuais(cursor, filial, alteracoes, movimentos)
+            if movimentos:
+                notas.update(db.execute('''SELECT DISTINCT tipo,documento FROM linhas
+                    WHERE movimento IN (SELECT value FROM json_each(?))''', (_codificar(list(movimentos)),)))
+            if len(notas) > MAX_DOCUMENTS:
+                raise RecargaNecessaria('Mais notas alteradas que o limite de reconciliação de faturados')
+            codigos_meta = {int(linha[0]) for tabela in ('MetaVendedor','MetaVendedorItem') for linha in alteracoes[tabela]}
+            meses = set(meses_das_metas(cursor, codigos_meta))
+            if codigos_meta:
+                meses.update(mes for mes, in db.execute('''SELECT DISTINCT M.mes FROM metas M, json_each(M.brutos) I
+                    WHERE json_extract(I.value,'$[1]') IN (SELECT value FROM json_each(?))''',
+                    (_codificar(list(codigos_meta)),)))
+            db.executemany('DELETE FROM linhas WHERE tipo=? AND documento=?', notas)
+            meses_novos = set()
+            linhas = 0
+            for pagina in reler_documentos(cursor, filial, notas):
+                _gravar_pagina(db, pagina)
+                meses_novos.update(r[4].strftime('%Y-%m') for r in pagina)
+                linhas += len(pagina)
+            meses.update(mes for mes in meses_novos if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone())
+            for mes in sorted(meses):
+                _gravar_metas(db, cursor, mes)
+        db.execute('UPDATE estado SET watermark=?,origem=?,reconciliada=1 WHERE id=1', (versao, origem.isoformat()))
+    return len(notas), linhas, len(meses), origem.isoformat()
 
 
 if __name__ == '__main__':
@@ -139,8 +187,21 @@ if __name__ == '__main__':
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
     parser.add_argument('--pausa', type=float, default=8)
+    parser.add_argument('--se-pronta', action='store_true')
     args = parser.parse_args()
     umask(0o077)
+    if args.se_pronta and not args.arquivo.is_file():
+        raise SystemExit(0)
     with closing(sqlite3.connect(args.arquivo)) as destino:
-        carregar(destino, args.empresa, args.filial, lambda: conectar(args.sql, args.empresa, timeout=12,
-                 porta_tunel=args.tunel), pausa=args.pausa)
+        def abrir_origem():
+            return conectar(args.sql, args.empresa, timeout=12, porta_tunel=args.tunel)
+
+        if args.se_pronta:
+            if not destino.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='estado'").fetchone():
+                raise SystemExit(0)
+            estado = estado_atual(destino)
+            if estado is None or not estado['reconciliada']:
+                raise SystemExit(0)
+        else:
+            carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)
+        print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, abrir_origem), flush=True)
