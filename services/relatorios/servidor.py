@@ -243,7 +243,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
                     cod_filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
-                    resultado = cache_estoque.obter((base, meses, marca, grupo, filial, cod_filial),
+                    resultado = cache_estoque.obter((base, (meses, cod_filial), marca, grupo, filial),
                         lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial, cod_filial=cod_filial))
                 else:
                     consultar = base.consultar_painel if painel else base.consultar
@@ -327,7 +327,7 @@ def main():
             def preparar_abertura(base):
                 from estoque_rsys import ESCOPOS
                 principal = ESCOPOS[base.empresa].filiais[0]
-                cache_estoque.obter((base, 0, '', '', '', principal),
+                cache_estoque.obter((base, (0, principal), '', '', ''),
                     lambda: consultar_visao_geral(base, 0, cod_filial=principal), renovar=True)
 
             estoque = dict.fromkeys(FILIAIS)
