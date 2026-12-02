@@ -15,7 +15,7 @@ from conferir_carga_retroativa import pronta
 class EstoqueRetroativoSessaoTest(TestCase):
     def test_tempo_limite_do_lote_maior_reduz_a_faixa_sem_perder_chaves(self):
         fonte = Mock(side_effect=[Mock(), Mock()])
-        ler = Mock(side_effect=[OperationalError(20003, 'timeout'), [], []])
+        ler = Mock(side_effect=[OperationalError((20003, b'timeout')), [], []])
         with closing(sqlite3.connect(':memory:')) as db:
             db.executescript(ESQUEMA)
             with db:
@@ -35,7 +35,7 @@ class EstoqueRetroativoSessaoTest(TestCase):
     def test_reutiliza_conexao_reabre_apos_falha_e_fecha_cada_snapshot(self):
         primeira, segunda = Mock(), Mock()
         fonte = Mock(side_effect=[primeira, segunda])
-        ler = Mock(side_effect=[[1], OperationalError(20017, 'EOF'), [2], [3]])
+        ler = Mock(side_effect=[[1], OperationalError((20017, b'EOF')), [2], [3]])
         with (
             closing(SessaoLeitura(fonte)) as sessao,
             patch('carregar_estoque_retroativo.iniciar_leitura', return_value='origem'),

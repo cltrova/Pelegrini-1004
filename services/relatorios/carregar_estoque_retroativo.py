@@ -100,6 +100,13 @@ class SessaoLeitura:
             conexao.close()
 
 
+def _codigo_sql(erro):
+    codigo = erro.args[0] if erro.args else None
+    if isinstance(codigo, tuple):
+        return codigo[0] if codigo else None
+    return codigo
+
+
 def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoque',), projecao=PROJECAO,
                 sessao=None, repetir_timeout=True):
     for tentativa in range(3):
@@ -113,7 +120,7 @@ def _ler_origem(abrir_origem, empresa, anterior, ler, *, dependencias=('MovEstoq
         except OperationalError as erro:
             if sessao:
                 sessao.close()
-            codigo = erro.args[0] if erro.args else None
+            codigo = _codigo_sql(erro)
             if codigo not in (20002, 20003, 20017, 20047) or tentativa == 2 or (codigo == 20003 and not repetir_timeout):
                 raise
             print(f'Estoque Retroativo {empresa}: retomando leitura após falha de transporte {codigo}.', flush=True)
@@ -150,7 +157,7 @@ def carregar(destino, empresa, abrir_origem, *, lote=LOTE_PADRAO, pausa=8, max_l
                                         lambda cur: movimentos(cur, empresa, inicio, fim), sessao=sessao,
                                         repetir_timeout=not lote_maior)
             except OperationalError as erro:
-                if not lote_maior or not erro.args or erro.args[0] != 20003:
+                if not lote_maior or _codigo_sql(erro) != 20003:
                     raise
                 lote = LOTE_PADRAO
                 print(f'Estoque Retroativo {empresa}: reduzindo o lote após tempo limite na chave {inicio}.', flush=True)
