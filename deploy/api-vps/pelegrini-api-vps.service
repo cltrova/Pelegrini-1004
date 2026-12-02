@@ -1,0 +1,15 @@
+[Unit]
+Description=Pelegrini API de leitura na VPS
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+ExecStart=/usr/bin/docker run --rm --name pelegrini-api-vps --network host --read-only --tmpfs /tmp:rw,nosuid,noexec,size=64m --cap-drop ALL --security-opt no-new-privileges --memory=1536m --cpus=1 --pids-limit 64 --mount type=bind,src=%d/sql.json,dst=/run/api-credentials/sql.json,readonly pelegrini-api-vps:r19-compat --porta 18342
+ExecStop=/usr/bin/docker stop --timeout 10 pelegrini-api-vps
+Restart=on-failure
+RestartSec=8
+
+[Install]
+WantedBy=multi-user.target
