@@ -147,6 +147,34 @@ class OficinasGatewayTest(unittest.TestCase):
                                        headers={"Cookie": "pelegrini_visitas=" + "B" * 43})
         self.assertEqual(resposta.status_code, 401)
 
+    def test_bairros_da_cidade_independem_da_pagina_e_filtram_antes_do_offset(self):
+        catalogo = {
+            **carregar_catalogo(),
+            "oficinas": [
+                {**self.oficina, "cnpj": "00000000000191", "nome_fantasia": "Oficina Alfa", "bairro": "São Jorge"},
+                {**self.oficina, "cnpj": "00000000000272", "nome_fantasia": "Oficina Beta", "bairro": "SAO JORGE"},
+                {**self.oficina, "cnpj": "00000000000353", "nome_fantasia": "Oficina Centro", "bairro": "Centro"},
+                {**self.oficina, "cnpj": "00000000000434", "nome_fantasia": "Oficina Sem Bairro", "bairro": ""},
+            ],
+        }
+        headers = {"Cookie": "pelegrini_visitas=" + "A" * 43}
+        params = {**self.escopo, "cidade": catalogo["cidade"], "uf": catalogo["uf"],
+                  "bairro": " sao jorge ", "busca": "oficina", "offset": 1, "limit": 1}
+        with (patch("oficinas_gateway.carregar_catalogo", return_value=catalogo),
+              patch("oficinas_gateway.verificar_sessao_visitador"),
+              patch("oficinas_gateway.historico_consistente", return_value=[])):
+            resposta = self.client.get(f"{self.rota}/busca", params=params, headers=headers)
+            sem_resultados = self.client.get(self.rota, params={**params, "bairro": "Bairro inexistente"},
+                                              headers=self.headers)
+        self.assertEqual(resposta.status_code, 200, resposta.text)
+        resultado = resposta.json()
+        self.assertEqual(resultado["bairros"], ["Centro", "São Jorge"])
+        self.assertEqual(resultado["total"], 2)
+        self.assertEqual([oficina["nome"] for oficina in resultado["oficinas"]], ["Oficina Beta"])
+        self.assertEqual(sem_resultados.status_code, 200, sem_resultados.text)
+        self.assertEqual(sem_resultados.json()["total"], 0)
+        self.assertEqual(sem_resultados.json()["bairros"], resultado["bairros"])
+
     def test_catalogo_e_relido_quando_uma_nova_competencia_e_instalada(self):
         original = carregar_catalogo()
         with TemporaryDirectory() as pasta:

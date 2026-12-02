@@ -55,6 +55,7 @@ class Oficina(OficinaCadastro):
 
 class PaginaCadastroOficinas(BaseModel):
     catalogo: CoberturaCatalogo
+    bairros: list[str]
     oficinas: list[OficinaCadastro]
     total: int
 
@@ -165,8 +166,10 @@ def classificar_oficinas(catalogo, rows) -> list[Oficina]:
     return oficinas
 
 
-def filtrar_oficinas(oficinas: list[Oficina], busca: str, status: FiltroSituacao) -> list[Oficina]:
+def filtrar_oficinas(oficinas: list[Oficina], busca: str, status: FiltroSituacao, bairro: str = "") -> list[Oficina]:
     termos = normalizar_texto(busca).split()
+    bairro = bairro.strip()
+    bairro_normalizado = normalizar_texto(bairro)
     compacto = normalizar_documento(busca)
     documentos = {normalizar_documento(doc) for doc in CNPJ_NO_TEXTO.findall(busca)}
     documentos.add(compacto)
@@ -177,6 +180,8 @@ def filtrar_oficinas(oficinas: list[Oficina], busca: str, status: FiltroSituacao
     resultados = []
     for oficina in oficinas:
         if status != "todas" and oficina.status != status:
+            continue
+        if bairro and (not bairro_normalizado or normalizar_texto(oficina.bairro or "") != bairro_normalizado):
             continue
         if documentos_exatos:
             if oficina.cnpj not in documentos_exatos:
@@ -195,11 +200,18 @@ def catalogo_cobre(catalogo, uf: str | None, cidade: str | None) -> bool:
             and (not cidade or normalizar_texto(cidade) in {normalizar_texto(municipio), normalizar_texto(f"{municipio} {estado}")}))
 
 
-def pagina_oficinas(catalogo, rows, busca: str, status: FiltroSituacao, offset: int, limit: int):
-    resultados = filtrar_oficinas(classificar_oficinas(catalogo, rows), busca.strip(), status)
+def pagina_oficinas(catalogo, rows, busca: str, status: FiltroSituacao, offset: int, limit: int, *, bairro: str = ""):
+    resultados = filtrar_oficinas(classificar_oficinas(catalogo, rows), busca.strip(), status, bairro)
     cobertura = {key: catalogo[key] for key in CoberturaCatalogo.model_fields}
-    return {"catalogo": cobertura, "oficinas": resultados[offset:offset + limit], "total": len(resultados)}
+    por_nome = {}
+    for oficina in catalogo["oficinas"]:
+        nome = oficina["bairro"].strip()
+        chave = normalizar_texto(nome)
+        if chave:
+            por_nome.setdefault(chave, nome)
+    bairros = [por_nome[chave] for chave in sorted(por_nome)]
+    return {"catalogo": cobertura, "bairros": bairros, "oficinas": resultados[offset:offset + limit], "total": len(resultados)}
 
 
-def pagina_busca_oficinas(catalogo, rows, busca: str, offset: int, limit: int) -> PaginaCadastroOficinas:
-    return PaginaCadastroOficinas.model_validate(pagina_oficinas(catalogo, rows, busca, "todas", offset, limit))
+def pagina_busca_oficinas(catalogo, rows, busca: str, offset: int, limit: int, *, bairro: str = "") -> PaginaCadastroOficinas:
+    return PaginaCadastroOficinas.model_validate(pagina_oficinas(catalogo, rows, busca, "todas", offset, limit, bairro=bairro))

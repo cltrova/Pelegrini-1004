@@ -61,6 +61,64 @@ describe('Relatórios de visitas', () => {
     if (!scrollIntoView) Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   });
 
+  it('filtra as oficinas por um bairro da cidade e mantém o bairro ao buscar por nome ou CNPJ', async () => {
+    const catalogo = { uf: 'MG', cidade: 'Uberlândia', competencia: '2026-11', fonte: 'https://dados.gov.br/' };
+    const centro = { id: '1', nome: 'Oficina Central', bairro: 'Centro', origem: 'receita' };
+    const jardim = { id: '2', nome: 'Oficina do Jardim', bairro: 'Jardim Brasília', origem: 'receita' };
+    mock.fetch.mockImplementation(async (url) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      return Response.json({
+        catalogo, bairros: ['Centro', 'Jardim Brasília'], total: 1,
+        oficinas: [params.get('bairro') === jardim.bairro ? jardim : centro],
+      });
+    });
+
+    renderPage();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Oficinas' }), { button: 0, ctrlKey: false });
+    expect(await screen.findByText(centro.nome)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    const filtro = screen.getByRole('form', { name: 'Filtros de oficinas' });
+    const campoCidade = within(filtro).getByLabelText('Cidade');
+    const campoBairro = within(filtro).getByLabelText('Bairro');
+    expect(campoCidade).toHaveValue(catalogo.cidade);
+    fireEvent.change(campoBairro, { target: { value: jardim.bairro } });
+    fireEvent.change(campoCidade, { target: { value: '' } });
+    expect(campoBairro).toBeDisabled();
+    expect(campoBairro).toHaveValue('');
+    expect(within(campoBairro).queryByRole('option', { name: jardim.bairro })).not.toBeInTheDocument();
+    fireEvent.change(campoCidade, { target: { value: catalogo.cidade } });
+    expect(campoBairro).toBeEnabled();
+    expect(campoBairro).toHaveValue('');
+    expect(within(campoBairro).getByRole('option', { name: jardim.bairro })).toBeInTheDocument();
+    fireEvent.change(campoBairro, { target: { value: jardim.bairro } });
+    fireEvent.click(within(filtro).getByRole('button', { name: 'Aplicar' }));
+    expect(await screen.findByText(jardim.nome)).toBeVisible();
+    expect(screen.queryByText(centro.nome)).not.toBeInTheDocument();
+    expect(mock.fetch.mock.lastCall?.[0]).toContain('bairro=Jardim+Bras%C3%ADlia');
+
+    fireEvent.change(screen.getByLabelText('Nome ou CNPJ'), { target: { value: 'Oficina do Jardim' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    await waitFor(() => {
+      const params = new URL(mock.fetch.mock.lastCall?.[0], 'http://localhost').searchParams;
+      expect(params.get('busca')).toBe(jardim.nome);
+      expect(params.get('cidade')).toBe(catalogo.cidade);
+      expect(params.get('bairro')).toBe(jardim.bairro);
+    });
+
+    const cnpj = '11.222.333/0001-81';
+    fireEvent.change(screen.getByLabelText('Nome ou CNPJ'), { target: { value: cnpj } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    await waitFor(() => {
+      const params = new URL(mock.fetch.mock.lastCall?.[0], 'http://localhost').searchParams;
+      expect(params.get('busca')).toBe(cnpj);
+      expect(params.get('bairro')).toBe(jardim.bairro);
+    });
+
+    fireEvent.click(within(filtro).getByRole('button', { name: 'Limpar' }));
+    expect(await screen.findByText(centro.nome)).toBeVisible();
+    expect(within(filtro).getByLabelText('Bairro')).toHaveValue('');
+  });
+
   it('registra a visita no escopo do visitador e abre seu histórico', async () => {
     renderPage(false, [transmissao, chevrolet]);
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();

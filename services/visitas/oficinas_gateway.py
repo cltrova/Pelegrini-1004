@@ -153,6 +153,7 @@ def listar_oficinas(
     authorization: Annotated[str | None, Header()] = None,
     uf: Annotated[str | None, Query(max_length=2)] = None,
     cidade: Annotated[str | None, Query(max_length=200)] = None,
+    bairro: Annotated[str, Query(max_length=200)] = "",
     busca: Annotated[str, Query(max_length=200)] = "",
     status: FiltroSituacao = "todas",
     offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
@@ -167,7 +168,7 @@ def listar_oficinas(
         logger.warning("Histórico de Visitas indisponível para a consulta de Oficinas.")
         raise HTTPException(503, "Não foi possível consultar o histórico das oficinas.") from None
 
-    return pagina_oficinas(catalogo_da_regiao(uf, cidade), rows, busca, status, offset, limit)
+    return pagina_oficinas(catalogo_da_regiao(uf, cidade), rows, busca, status, offset, limit, bairro=bairro)
 
 
 @app.get("/operacional/visitas/oficinas/busca", response_model=PaginaCadastroOficinas)
@@ -177,6 +178,7 @@ def buscar_oficinas(
     token: Annotated[str | None, Cookie(alias=COOKIE_VISITAS)] = None,
     uf: Annotated[str | None, Query(max_length=2)] = None,
     cidade: Annotated[str | None, Query(max_length=200)] = None,
+    bairro: Annotated[str, Query(max_length=200)] = "",
     busca: Annotated[str, Query(max_length=200)] = "",
     offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -191,4 +193,4 @@ def buscar_oficinas(
     except (OSError, HTTPClientError, ValidationError, HistoricoInconsistente):
         logger.warning("Consulta do visitador indisponível na API de Visitas.")
         raise HTTPException(503, "Não foi possível consultar as oficinas.") from None
-    return pagina_busca_oficinas(catalogo, rows, busca, offset, limit)
+    return pagina_busca_oficinas(catalogo, rows, busca, offset, limit, bairro=bairro)

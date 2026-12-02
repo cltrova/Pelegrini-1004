@@ -122,6 +122,7 @@ type Oficina = {
 
 type PaginaOficinas = {
   catalogo: { uf: string; cidade: string; competencia: string; fonte: string };
+  bairros?: string[];
   oficinas: Oficina[];
   total: number;
 };
@@ -135,6 +136,7 @@ async function consultarOficinas(path: string, params: URLSearchParams, signal: 
   try {
     const data = await request<PaginaOficinas>(`${path}?${params}`, { signal, headers }, 200, fallback);
     if (!data.catalogo?.cidade || !data.catalogo.uf || !Array.isArray(data.oficinas)
+        || (data.bairros !== undefined && (!Array.isArray(data.bairros) || data.bairros.some((bairro) => typeof bairro !== 'string')))
         || !Number.isInteger(data.total) || data.total < 0) throw new Error(fallback);
     return data;
   } catch (error) {

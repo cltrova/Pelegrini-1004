@@ -23,7 +23,7 @@ const statusLabels = {
 } satisfies Record<StatusOficina, string>;
 const filtrosStatus = { todas: 'Todas', ...statusLabels };
 const statusVisiveis = ['todas', 'visitada', 'sem_visita'] as const;
-const filtrosVazios = { busca: '', uf: '', cidade: '' };
+const filtrosVazios = { busca: '', uf: '', cidade: '', bairro: '' };
 
 type Props = {
   usuario: string;
@@ -39,6 +39,8 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
   const porPagina = ambiente ? TAMANHO_LOTE_VISITAS : pageSize;
   const [textoBusca, setTextoBusca] = useState('');
   const [status, setStatus] = useState<(typeof statusVisiveis)[number]>('todas');
+  const [cidadeRascunho, setCidadeRascunho] = useState<string | null>(null);
+  const [bairroSelecionado, setBairroSelecionado] = useState('');
   const [filtros, setFiltros] = useState(filtrosVazios);
   const [pagina, setPagina] = useState(0);
   const query = useInfiniteQuery({
@@ -47,7 +49,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
     getNextPageParam: (ultima: Awaited<ReturnType<CarregarOficinas>>, _paginas, offset) =>
       ambiente ? proximoOffset(offset, ultima.oficinas.length, ultima.total) : undefined,
     retry: false,
-    placeholderData: ambiente ? undefined : keepPreviousData,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal, pageParam }) => {
       const params = new URLSearchParams({ ...filial, limit: String(porPagina), offset: String(pageParam) });
       if (!onSelecionar) params.set('status', status);
@@ -56,12 +58,15 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
     },
     select: ({ pages }) => ({
       catalogo: pages[0].catalogo,
+      bairros: pages[0].bairros ?? [],
       total: pages[pages.length - 1].total,
       oficinas: Array.from(new Map(pages.flatMap((lote) => lote.oficinas.map((oficina) => [oficina.id, oficina] as const))).values()),
     }),
   });
   useEffect(() => { setPagina(0); }, [porPagina]);
   const catalogo = query.data?.catalogo;
+  const cidadeSelecionada = (cidadeRascunho === null || cidadeRascunho === catalogo?.cidade) ? catalogo?.cidade ?? '' : '';
+  const bairros = cidadeSelecionada ? query.data?.bairros ?? [] : [];
   const total = query.data?.total ?? 0;
   const paginas = Math.ceil(total / porPagina);
   const carregando = query.isPending || query.isPlaceholderData;
@@ -75,7 +80,12 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
     const form = new FormData(event.currentTarget);
     const valor = (campo: string) => String(form.get(campo) ?? '').trim();
     setPagina(0);
-    setFiltros({ busca: textoBusca.trim(), uf: valor('uf'), cidade: valor('cidade') });
+    setFiltros({
+      busca: textoBusca.trim(),
+      uf: valor('uf'),
+      cidade: cidadeSelecionada,
+      bairro: bairros.includes(bairroSelecionado) ? bairroSelecionado : '',
+    });
   }
 
   function buscar(event: FormEvent<HTMLFormElement>) {
@@ -88,6 +98,8 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
     setPagina(0);
     setFiltros(filtrosVazios);
     setTextoBusca('');
+    setCidadeRascunho(null);
+    setBairroSelecionado('');
   }
 
   return (
@@ -99,7 +111,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
           <div role="group" aria-label="Ações de oficinas" className="flex items-center gap-1.5">
             <CollapsibleTrigger asChild>
               <WorkspaceIconButton label="Filtros" disabled={!catalogo}
-                active={Boolean(filtros.uf || filtros.cidade)}>
+                active={Boolean(filtros.uf || filtros.cidade || filtros.bairro)}>
                 <Filter aria-hidden="true" />
               </WorkspaceIconButton>
             </CollapsibleTrigger>
@@ -113,7 +125,7 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
         {catalogo && (
           <CollapsibleContent asChild forceMount>
             <form aria-label="Filtros de oficinas" onSubmit={aplicar} onReset={limpar}
-              className="grid max-h-[45dvh] shrink-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-2 overflow-y-auto border-b bg-card px-3 py-2 data-[state=closed]:hidden sm:grid-cols-[5rem_minmax(0,11rem)_auto] sm:items-end sm:justify-end sm:px-4">
+              className="grid max-h-[45dvh] shrink-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-2 overflow-y-auto border-b bg-card px-3 py-2 data-[state=closed]:hidden sm:grid-cols-[5rem_minmax(0,11rem)_minmax(0,13rem)_auto] sm:items-end sm:justify-end sm:px-4">
               <div className="space-y-1">
                 <Label htmlFor="oficina-uf">UF</Label>
                 <select id="oficina-uf" name="uf" className="h-8 w-full rounded-sm border bg-background px-2 text-sm">
@@ -122,8 +134,23 @@ export function OficinasVisitas({ usuario, filial, carregar, acoesContainer, onS
               </div>
               <div className="space-y-1">
                 <Label htmlFor="oficina-cidade">Cidade</Label>
-                <select id="oficina-cidade" name="cidade" className="h-8 w-full rounded-sm border bg-background px-2 text-sm">
+                <select id="oficina-cidade" name="cidade" value={cidadeSelecionada}
+                  onChange={(event) => {
+                    setCidadeRascunho(event.target.value);
+                    setBairroSelecionado('');
+                  }}
+                  className="h-8 w-full rounded-sm border bg-background px-2 text-sm">
+                  <option value="">Selecione a cidade</option>
                   <option value={catalogo.cidade}>{catalogo.cidade}</option>
+                </select>
+              </div>
+              <div className="col-span-2 min-w-0 space-y-1 sm:col-span-1">
+                <Label htmlFor="oficina-bairro">Bairro</Label>
+                <select id="oficina-bairro" name="bairro" value={bairros.includes(bairroSelecionado) ? bairroSelecionado : ''}
+                  onChange={(event) => setBairroSelecionado(event.target.value)}
+                  disabled={!bairros.length} className="h-8 w-full rounded-sm border bg-background px-2 text-sm disabled:text-muted-foreground">
+                  <option value="">{bairros.length ? 'Todos os bairros' : cidadeSelecionada ? 'Nenhum bairro disponível' : 'Selecione a cidade primeiro'}</option>
+                  {bairros.map((bairro) => <option key={bairro} value={bairro}>{bairro}</option>)}
                 </select>
               </div>
               <div className="col-span-2 flex justify-end gap-2 sm:col-span-1">

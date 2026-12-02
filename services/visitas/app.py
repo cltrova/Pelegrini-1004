@@ -232,6 +232,7 @@ def listar_oficinas(
     filial_id: Filial,
     uf: Annotated[str | None, Query(max_length=2)] = None,
     cidade: Annotated[str | None, Query(max_length=200)] = None,
+    bairro: Annotated[str, Query(max_length=200)] = "",
     busca: Annotated[str, Query(max_length=200)] = "",
     status: FiltroSituacao = "todas",
     offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
@@ -256,4 +257,4 @@ def listar_oficinas(
         logging.getLogger(__name__).error("Falha ao cruzar oficinas com o histórico de visitas.")
         raise HTTPException(503, "Não foi possível consultar o histórico das oficinas.") from None
 
-    return pagina_oficinas(catalogo, rows, busca, status, offset, limit)
+    return pagina_oficinas(catalogo, rows, busca, status, offset, limit, bairro=bairro)
