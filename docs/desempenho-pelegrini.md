@@ -305,6 +305,14 @@ A API de compatibilidade na VPS carrega os módulos da R19 conferida pelo manife
 | Vendas perdidas | A lista e o resumo foram encaminhados à VPS. No recorte de 26 a 28/11 a Transmissão retornou um registro; no recorte de 23 a 28/11 a Chevrolet retornou uma lista vazia. A tela autenticada da Chevrolet exibiu zero no recorte de dezembro. |
 | Financeiro | A configuração R19 disponível não mapeia as fontes do Financeiro. DRE e Resumo retornaram erro no serviço isolado. Reconciliar cada fonte e a filial antes de publicar. |
 | Estoque, Giro e Produtividade | Inventariar e testar as rotas de detalhes, filtros, histórico e contingência além das visões já servidas pela VPS. |
+
+#### Réplica de Pedidos em Aberto
+
+O RSYS usa a mesma seleção de pedidos pendentes na Transmissão e na Chevrolet. O formato da resposta muda de 36 para 32 campos. A VPS aplica os filtros de operação e situação e cruza os pedidos com clientes, cidades e vendedores. O SQL Server entrega campos brutos por filial em faixas de até 5.000 chaves. A busca dos limites aproveita o índice de faturamento de cada casa e resolve a filial vazia sem percorrer a chave primária das outras filiais.
+
+No recorte de 24/11 até o início de 02/12/2026, os 8 pedidos da Transmissão e 130 da Chevrolet coincidiram campo a campo com as duas procedures. A filial física 3 retornou zero pedidos no recorte. A VPS aplicou Change Tracking e leu as amostras conciliadas no armazenamento local em 0,98 ms e 4,15 ms. A leitura da página preserva a data final exclusiva e só libera dados conciliados com menos de 60 segundos de idade.
+
+O coletor retoma pelo último intervalo gravado e reconcilia exclusões, faturamentos, reaberturas e alterações de cadastro. A carga histórica de três filiais está na fila após a captura de duplicatas. A atualização periódica só consulta o RSYS quando a filial tem sua primeira cópia conciliada. O portal continua usando a rota de compatibilidade nesta etapa.
 | Visitas, configurações e serviços integrados | Auditar os fluxos que já usam serviços independentes, incluindo as operações de escrita. |
 
 A API de compatibilidade tira o tratamento em Python do executável para as rotas liberadas, mas ainda executa as procedures de origem pelo túnel. Para encerrar a migração, conferir as cargas frias e os intervalos históricos por filial e perfil, confirmar que a API Windows não recebe tráfego do portal, medir o custo das leituras na origem e comparar a memória do Windows com a medição anterior. A redução do pico de RAM ainda não foi medida.
