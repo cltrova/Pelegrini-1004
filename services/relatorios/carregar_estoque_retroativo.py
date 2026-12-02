@@ -22,6 +22,7 @@ from sincronizar_produtos import conectar
 PROJECAO = 'estoque-retroativo-movimentos-v1'
 PROJECAO_CATALOGO = 'estoque-retroativo-catalogo-v1'
 LOTE_PADRAO = 5000
+LIMITE_REUSO_LEITURA_MS = 30_000
 FONTES_CATALOGO = ('Produtos', 'EstoqueProduto', 'ItemListaPreco', 'Marcas', 'Moedas',
                    'Operacoes', 'ParamControle', 'Empresas')
 ESQUEMA = '''
@@ -155,8 +156,12 @@ def carregar(destino, empresa, abrir_origem, *, lote=LOTE_PADRAO, pausa=8, max_l
                 print(f'Estoque Retroativo {empresa}: reduzindo o lote após tempo limite na chave {inicio}.', flush=True)
                 sleep(pausa)
                 continue
+            leitura_ms = round(1000 * (perf_counter() - instante))
             gravar_lote(destino, inicio, fim, linhas)
             print(empresa, inicio, fim, len(linhas), round(1000 * (perf_counter() - instante)), flush=True)
+            if leitura_ms >= LIMITE_REUSO_LEITURA_MS:
+                sessao.close()
+                print(f'Estoque Retroativo {empresa}: conexão renovada após leitura de {leitura_ms} ms.', flush=True)
             inicio = fim
             numero += 1
             if numero == max_lotes:

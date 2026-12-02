@@ -50,6 +50,28 @@ class EstoqueRetroativoSessaoTest(TestCase):
             self.assertEqual(segunda.cursor.return_value.execute.call_count, 2)
         segunda.close.assert_called_once()
 
+    def test_renova_transporte_lento_depois_de_confirmar_o_lote(self):
+        primeira, segunda = Mock(), Mock()
+        fonte = Mock(side_effect=[primeira, segunda])
+        ler = Mock(return_value=[])
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript(ESQUEMA)
+            with db:
+                db.execute('INSERT INTO captura VALUES(1,?,?,?,?,?,?)',
+                           ('10041', f'banco:{PROJECAO}', 10, '2026-12-02', 10001, 30001))
+            with (
+                patch('carregar_estoque_retroativo.iniciar_leitura', return_value='origem'),
+                patch('carregar_estoque_retroativo.movimentos', ler),
+                patch('carregar_estoque_retroativo.perf_counter', side_effect=[0, 141, 142, 150, 153, 154]),
+                patch('carregar_estoque_retroativo.sleep'), patch('builtins.print'),
+            ):
+                carregar(db, '10041', fonte, lote=10000)
+            self.assertEqual([call.args[2:] for call in ler.call_args_list], [(10001, 20001), (20001, 30001)])
+            self.assertEqual(db.execute('SELECT proximo FROM captura').fetchone(), (30001,))
+        self.assertEqual(fonte.call_count, 2)
+        primeira.close.assert_called_once()
+        segunda.close.assert_called_once()
+
     def test_catalogo_reaproveita_a_conexao_e_avanca_sem_perder_o_marcador(self):
         fonte = Mock()
         lidos = []
