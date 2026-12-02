@@ -319,4 +319,6 @@ As três consultas de metadados de Estoque passaram a responder pela VPS nos doi
 
 O serviço `pelegrini-central-estoque-carga.service` grava uma captura privada e retomável em `/var/lib/pelegrini-central-estoque`. Ele lê uma casa por vez com lotes de 200 produtos, pausa de oito segundos e limite de um núcleo por consulta no SQL Server. A amostra com referências de movimento levou 4,119 s para 200 linhas na Transmissão e 6,730 s para 400 linhas na Chevrolet, que tem duas filiais físicas. A captura preserva as linhas por filial, localização, custos e as últimas datas de movimento, compra, venda e transferência. As referências dos movimentos permitem identificar os produtos afetados por edições ou exclusões no RSYS.
 
-Os arquivos dessa captura ainda não atendem à Central. Antes da publicação, reconciliar a captura pelo Change Tracking desde a versão de origem, reproduzir a classificação baseada nos movimentos recentes e conferir os totais e os filtros do Consolidado e do Detalhado no navegador nas duas casas.
+Em cópias das réplicas reais de movimentos na VPS, o cálculo do consumo recente levou 17 ms no Consolidado e 25 ms no Detalhado da Transmissão, e 25 ms e 39 ms na Chevrolet, respectivamente. A classificação por cobertura foi testada nos limites de 15 e 30 dias. São medições do cálculo isolado.
+
+Os arquivos dessa captura ainda não atendem à Central. Antes da publicação, reconciliar a captura pelo Change Tracking desde a versão de origem e conferir a classificação, os totais e os filtros do Consolidado e do Detalhado no navegador nas duas casas.
