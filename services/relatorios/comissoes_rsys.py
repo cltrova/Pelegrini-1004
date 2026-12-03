@@ -5,6 +5,7 @@ from estoque_rsys import ESCOPOS
 
 
 MAX_LINHAS = 5_000
+MAX_DIAS_LOTE = 93
 MAX_ALTERACOES = 10_000
 CAMPOS_VENDAS = (
     'Empresa', 'CodPedido', 'DataFaturamento', 'CodVendInterno', 'CodOperacao',
@@ -49,8 +50,8 @@ def _movimentos(cursor, empresa, filial, inicio, fim, tabela, campos, campo_data
     filiais(empresa, filial)
     ultimo_dia = fim is None and inicio == date.max
     if not ultimo_dia and (type(inicio) is not date or type(fim) is not date
-                           or inicio >= fim or (fim - inicio).days > 31):
-        raise ValueError('Informe um lote de até 31 dias para as comissões')
+                           or inicio >= fim or (fim - inicio).days > MAX_DIAS_LOTE):
+        raise ValueError(f'Informe um lote de até {MAX_DIAS_LOTE} dias para as comissões')
     ate = '' if ultimo_dia else f' AND {campo_data}<%s'
     params = (filial, inicio) if ultimo_dia else (filial, inicio, fim)
     consulta = f'''SELECT TOP ({MAX_LINHAS + 1}) {','.join(campos)}

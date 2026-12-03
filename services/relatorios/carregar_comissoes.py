@@ -14,7 +14,7 @@ from change_tracking_produtos import configurar
 from comissoes_apuracao import contribuir
 from comissoes_replica import aplicar_fatos, estado_atual, gravar_cadastros, preparar
 from comissoes_rsys import (
-    CHAVES_METAS, DEPENDENCIAS, LoteComissoesGrande, alteracoes, devolucoes, filiais, limites,
+    CHAVES_METAS, DEPENDENCIAS, MAX_DIAS_LOTE, MAX_LINHAS, LoteComissoesGrande, alteracoes, devolucoes, filiais, limites,
     metas, mudou_cadastro, operacoes, proximo_dia, vendas, vendedores,
 )
 from estoque_rsys import ESCOPOS
@@ -94,8 +94,8 @@ def carregar(base, empresa, conectar, *, pausa=8, max_lotes=None):
               'vendas', len(faturados), 'devoluções', len(devolvidos), flush=True)
         if max_lotes is not None and lotes >= max_lotes:
             return
-        if len(faturados) + len(devolvidos) < 1_250:
-            pagina = min(31, 2 * pagina)
+        if len(faturados) + len(devolvidos) < MAX_LINHAS // 2:
+            pagina = min(MAX_DIAS_LOTE, 2 * pagina)
         if _proximo(base):
             sleep(pausa)
 
