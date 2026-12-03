@@ -26,6 +26,7 @@ FONTES = (
 )
 PROJECAO = 'duplicatas-rsys-v1'
 DEPENDENCIAS = (*CHAVES, 'NotasFiscais', 'Entidades')
+DEPENDENCIAS_TITULOS = ('Duplicatas', 'NotasFiscais', 'Entidades')
 POSICAO_DOCUMENTO = tuple(CAMPOS_TITULO.index(c) for c in ('Empresa', 'TipoControle', 'CodControle'))
 POSICAO_CLIENTE = CAMPOS_TITULO.index('CodEntidade')
 ERROS_TRANSITORIOS = (20002, 20003, 20017, 20047)
@@ -129,15 +130,16 @@ def _gravar(destino, tabela, campos, linhas, *, atualizar=False):
 
 
 @contextmanager
-def _leitura(conectar_fonte, empresa, estado, *, sessao=None):
+def _leitura(conectar_fonte, empresa, estado, *, sessao=None, somente_titulos=False):
     fonte = nullcontext(sessao.abrir()) if sessao else closing(_abrir_fonte(conectar_fonte))
     with fonte as conexao, closing(conexao.cursor()) as cursor:
-        fonte = iniciar_leitura(cursor, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
+        dependencias = DEPENDENCIAS_TITULOS if somente_titulos else DEPENDENCIAS
+        fonte = iniciar_leitura(cursor, empresa, estado, dependencias=dependencias, projecao=PROJECAO)
         yield cursor, fonte
         cursor.execute('ROLLBACK TRANSACTION')
 
 
-def _completar_documentos(destino, empresa, conectar_fonte, estado):
+def _completar_documentos(destino, empresa, conectar_fonte, estado, **escopo):
     """Acrescenta vínculos a lotes já copiados antes de a projeção existir."""
     if destino.execute('PRAGMA user_version').fetchone()[0] >= 1:
         return
@@ -145,7 +147,7 @@ def _completar_documentos(destino, empresa, conectar_fonte, estado):
         FROM Duplicatas D LEFT JOIN notas_duplicatas N ON N.empresa=D.Empresa
             AND N.tipo=D.TipoControle AND N.controle=D.CodControle
         WHERE D.TipoControle IN (1,2) AND D.CodControle>0 AND N.empresa IS NULL LIMIT ?''', (LOTE_NOTAS,)).fetchall():
-        with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
+        with _leitura(conectar_fonte, empresa, estado, **escopo) as (cursor, _):
             documentos = documentos_vinculados(cursor, empresa, chaves)
         destino.execute('BEGIN IMMEDIATE')
         with destino:
@@ -156,14 +158,14 @@ def _completar_documentos(destino, empresa, conectar_fonte, estado):
         destino.execute('PRAGMA user_version=1')
 
 
-def _completar_clientes(destino, empresa, conectar_fonte, estado):
+def _completar_clientes(destino, empresa, conectar_fonte, estado, **escopo):
     if destino.execute('PRAGMA user_version').fetchone()[0] >= 2:
         return
     while linhas := destino.execute('''SELECT DISTINCT trim(D.CodEntidade)
         FROM Duplicatas D LEFT JOIN clientes_duplicatas C ON C.codigo=trim(D.CodEntidade)
         WHERE trim(D.CodEntidade)<>'' AND C.codigo IS NULL LIMIT ?''', (LOTE_NOTAS,)).fetchall():
         chaves = {codigo for codigo, in linhas}
-        with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
+        with _leitura(conectar_fonte, empresa, estado, **escopo) as (cursor, _):
             nomes = _nomes_clientes(cursor, chaves)
         destino.execute('BEGIN IMMEDIATE')
         with destino:
@@ -174,26 +176,39 @@ def _completar_clientes(destino, empresa, conectar_fonte, estado):
         destino.execute('PRAGMA user_version=2')
 
 
-def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lotes=None):
+def _fontes_da_replica(destino, somente_titulos):
+    with destino:
+        if somente_titulos:
+            destino.execute('CREATE TABLE IF NOT EXISTS replica_somente_titulos (id INTEGER PRIMARY KEY CHECK (id=1))')
+            destino.execute('INSERT OR IGNORE INTO replica_somente_titulos VALUES (1)')
+            return FONTES[:1]
+        if destino.execute("SELECT 1 FROM sqlite_schema WHERE name='replica_somente_titulos'").fetchone():
+            raise ValueError('Use uma captura independente para reconstruir as baixas brutas')
+    return FONTES
+
+
+def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lotes=None, somente_titulos=False):
     if ((tamanho is not None and not 1 <= tamanho <= min(MAX_LINHAS_LOTE.values()))
             or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1)):
         raise ValueError('Cadência de duplicatas inválida')
     preparar(destino)
     estado = _estado(destino)
+    if estado and estado['empresa'] != empresa:
+        raise ValueError('A réplica é de outra empresa')
+    fontes = _fontes_da_replica(destino, somente_titulos)
+    escopo = {'somente_titulos': True} if somente_titulos else {}
     if not estado:
-        with _leitura(conectar_fonte, empresa, None) as (_, (identidade, versao, origem)):
+        with _leitura(conectar_fonte, empresa, None, **escopo) as (_, (identidade, versao, origem)):
             pass
         with destino:
             destino.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', (empresa, identidade, versao, origem.isoformat()))
-            destino.executemany('INSERT INTO carga(tabela) VALUES (?)', ((tabela,) for tabela in CHAVES))
+            destino.executemany('INSERT INTO carga(tabela) VALUES (?)', ((tabela,) for tabela, _, _ in fontes))
         estado = _estado(destino)
-    if estado['empresa'] != empresa:
-        raise ValueError('A réplica é de outra empresa')
     if estado['reconciliada']:
         return
     with closing(SessaoLeitura(conectar_fonte)) as sessao:
         lotes = 0
-        for tabela, campos, ler in FONTES:
+        for tabela, campos, ler in fontes:
             limite = MAX_LINHAS_LOTE[tabela] if tamanho is None else tamanho
             while True:
                 marcador, concluida = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
@@ -203,7 +218,7 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lot
                     sleep(pausa)
                 depois = tuple(json.loads(marcador)) if marcador else None
                 linhas, chaves, documentos, clientes, nomes = _ler_lote(
-                    destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, limite)
+                    destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, limite, **escopo)
                 destino.execute('BEGIN IMMEDIATE')
                 with destino:
                     progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
@@ -224,11 +239,11 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lot
                     return
 
 
-def _ler_lote(destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, tamanho):
+def _ler_lote(destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, tamanho, **escopo):
     for tentativa in range(2):
         inicio = perf_counter()
         try:
-            with _leitura(conectar_fonte, empresa, estado, sessao=sessao) as (cursor, _):
+            with _leitura(conectar_fonte, empresa, estado, sessao=sessao, **escopo) as (cursor, _):
                 linhas = ler(cursor, empresa, depois=depois, tamanho=tamanho)
                 chaves = _chaves_documentos(linhas) if tabela == 'Duplicatas' else set()
                 documentos = documentos_vinculados(cursor, empresa, chaves) if chaves else {}
@@ -248,16 +263,20 @@ def _ler_lote(destino, empresa, conectar_fonte, estado, sessao, tabela, ler, dep
             sleep(2)
 
 
-def sincronizar(destino, empresa, conectar_fonte):
+def sincronizar(destino, empresa, conectar_fonte, *, somente_titulos=False):
     preparar(destino)
     estado = _estado(destino)
-    if (not estado or estado['empresa'] != empresa
-            or destino.execute('SELECT COUNT(*) FROM carga WHERE concluida=1').fetchone()[0] != len(CHAVES)):
+    if not estado or estado['empresa'] != empresa:
         raise ValueError('Carga de duplicatas incompleta')
-    _completar_documentos(destino, empresa, conectar_fonte, estado)
-    _completar_clientes(destino, empresa, conectar_fonte, estado)
-    with _leitura(conectar_fonte, empresa, estado) as (cursor, (_, versao, origem)):
-        mudancas = alteracoes(cursor, empresa, estado['watermark'], versao)
+    fontes = _fontes_da_replica(destino, somente_titulos)
+    concluidas = {tabela for tabela, in destino.execute('SELECT tabela FROM carga WHERE concluida=1')}
+    if any(tabela not in concluidas for tabela, _, _ in fontes):
+        raise ValueError('Carga de duplicatas incompleta')
+    escopo = {'somente_titulos': True} if somente_titulos else {}
+    _completar_documentos(destino, empresa, conectar_fonte, estado, **escopo)
+    _completar_clientes(destino, empresa, conectar_fonte, estado, **escopo)
+    with _leitura(conectar_fonte, empresa, estado, **escopo) as (cursor, (_, versao, origem)):
+        mudancas = alteracoes(cursor, empresa, estado['watermark'], versao, **escopo)
         alteradas = documentos_alterados(cursor, empresa, estado['watermark'], versao)
         chaves = _chaves_documentos(mudancas['Duplicatas'][1])
         chaves.update(chave for chave in alteradas if destino.execute(
@@ -275,7 +294,7 @@ def sincronizar(destino, empresa, conectar_fonte):
     with destino:
         if _estado(destino) != estado:
             raise ValueError('Outra atualização de duplicatas já foi gravada')
-        for tabela, campos, _ in FONTES:
+        for tabela, campos, _ in fontes:
             excluir, atualizar = mudancas[tabela]
             chave = CHAVES[tabela]
             predicado = ' AND '.join(f'{c}=?' for c in chave)
@@ -322,6 +341,7 @@ def main():
     modo_execucao.add_argument('--carga', action='store_true')
     modo_execucao.add_argument('--se-pronta', action='store_true')
     parser.add_argument('--max-lotes', type=int)
+    parser.add_argument('--somente-titulos', action='store_true', help='captura só as fontes que o Resumo Financeiro lê')
     args = parser.parse_args()
     if args.max_lotes is not None and not args.carga:
         parser.error('--max-lotes exige --carga')
@@ -341,10 +361,11 @@ def main():
             if not estado or not estado['reconciliada']:
                 return
         if args.carga:
-            carregar(destino, args.empresa, conectar_fonte, max_lotes=args.max_lotes)
+            carregar(destino, args.empresa, conectar_fonte, max_lotes=args.max_lotes, somente_titulos=args.somente_titulos)
             if args.max_lotes is not None:
                 return
-        print(args.empresa, sincronizar(destino, args.empresa, conectar_fonte), flush=True)
+        escopo = {'somente_titulos': True} if args.somente_titulos else {}
+        print(args.empresa, sincronizar(destino, args.empresa, conectar_fonte, **escopo), flush=True)
 
 
 if __name__ == '__main__':

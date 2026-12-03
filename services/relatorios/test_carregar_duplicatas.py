@@ -22,6 +22,39 @@ def titulo(codigo, valor, controle=None, cliente=None):
 
 
 class CarregarDuplicatasTest(unittest.TestCase):
+    def test_concilia_titulos_sem_exigir_ou_marcar_as_baixas_como_concluidas(self):
+        origem = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        cursor = Mock()
+
+        @contextmanager
+        def ler(_conectar, _empresa, _estado, *, somente_titulos):
+            self.assertTrue(somente_titulos)
+            yield cursor, ('id-origem', 167, origem)
+
+        antigo = titulo('A', '10')
+        novo = titulo('A', '20')
+        with (
+            closing(sqlite3.connect(':memory:')) as db,
+            patch('carregar_duplicatas._leitura', ler),
+            patch('carregar_duplicatas.alteracoes', return_value={'Duplicatas': ([], [novo])}) as alteracoes,
+            patch('carregar_duplicatas.documentos_alterados', return_value=set()),
+            patch('carregar_duplicatas.referencias_alteradas', return_value=set()),
+            patch('carregar_duplicatas.referencias_fluxo', return_value=({}, set())),
+        ):
+            preparar(db)
+            with db:
+                db.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', ('10041', 'id-origem', 161, origem.isoformat()))
+                db.executemany('INSERT INTO carga(tabela,concluida) VALUES (?,?)', [('Duplicatas', 1), ('MovDuplicata', 0)])
+                _gravar(db, 'Duplicatas', CAMPOS_TITULO, [antigo])
+            carregar(db, '10041', Mock(), somente_titulos=True)
+            sincronizar(db, '10041', Mock(), somente_titulos=True)
+            alteracoes.assert_called_once_with(cursor, '10041', 161, 167, somente_titulos=True)
+            self.assertEqual(db.execute('SELECT ValorDuplicata FROM Duplicatas').fetchone(), (2000,))
+            self.assertEqual(db.execute('SELECT watermark,reconciliada FROM replica').fetchone(), (167, 1))
+            self.assertEqual(db.execute("SELECT concluida FROM carga WHERE tabela='MovDuplicata'").fetchone(), (0,))
+            with self.assertRaisesRegex(ValueError, 'captura independente'):
+                carregar(db, '10041', Mock())
+
     def test_reabre_a_conexao_depois_de_falha_transitoria(self):
         conexao = Mock()
         abrir = Mock(side_effect=[OperationalError(20017, 'túnel'), conexao])

@@ -130,17 +130,18 @@ def documentos_alterados(cursor, empresa, anterior, atual):
     return {tuple(map(int, linha)) for linha in linhas}
 
 
-def alteracoes(cursor, empresa, anterior, atual):
+def alteracoes(cursor, empresa, anterior, atual, *, somente_titulos=False):
     """Captura alterações, exclusões e movimentos que saíram do escopo."""
     escopo = ESCOPOS.get(empresa)
     if not escopo or type(anterior) is not int or type(atual) is not int or not 0 <= anterior <= atual:
         raise ValueError('Escopo ou versões de duplicatas inválidos')
     filiais = ','.join(str(filial) for filial in escopo.filiais)
     resultado = {}
-    for tabela, campos, chave, campo_filial in (
+    fontes = (
         ('Duplicatas', CAMPOS_TITULO, CHAVE_TITULO, 'Empresa'),
         ('MovDuplicata', CAMPOS_MOVIMENTO, CHAVE_MOVIMENTO, 'EmpresaDuplicata'),
-    ):
+    )
+    for tabela, campos, chave, campo_filial in fontes[:1] if somente_titulos else fontes:
         chaves = ','.join(f'T.{campo}' for campo in chave)
         dados = ','.join(f'R.{campo}' for campo in campos[len(chave):])
         juncao = ' AND '.join(f'R.{campo}=T.{campo}' for campo in chave)
