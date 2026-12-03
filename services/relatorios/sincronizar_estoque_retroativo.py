@@ -13,6 +13,7 @@ from carregar_estoque_retroativo import (FONTES_CATALOGO, INSERIR, PROJECAO, PRO
 from estoque_retroativo_rsys import (MAX_PRODUTOS, alteracoes, cadastro_dos_produtos,
                                      dimensoes, produtos_alterados)
 from estoque_rsys import ESCOPOS
+from giro_compras import preparar_compras
 from sincronizar_produtos import conectar
 
 
@@ -90,6 +91,8 @@ def sincronizar(arquivo, empresa, abrir_origem, *, se_carregado=False):
             raise ValueError('O arquivo pertence a outra captura de Estoque Retroativo')
         anterior = {'identidade': estado[1], 'watermark': estado[2]}
         estado_catalogo = _estado_catalogo(destino)
+        if estado_catalogo and estado_catalogo[6]:
+            preparar_compras(destino)
         catalogo = None
         total_produtos = None
         with closing(abrir_origem()) as fonte, closing(fonte.cursor()) as cursor:

@@ -65,11 +65,21 @@ export interface PreparedGiro {
   resumo: Pick<import('@/components/operacional/estoque/giroIntelligence').GiroManagementSummary,
     'counts' | 'idleCapital' | 'knownCoverageCount' | 'averageKnownCoverageMonths'>;
   opcoes: { marcas: string[]; grupos: string[] };
+  analise?: GiroPreparedAnalysis;
+}
+
+export interface GiroPreparedAnalysis extends Pick<import('@/components/operacional/estoque/giroIntelligence').GiroManagementSummary,
+  'stockVersusSales' | 'noSaleBuckets' | 'idleCapitalRanking' | 'abcValueDistribution'> {
+  topGiro: { fullName: string; giro: number }[];
+  topParados: { fullName: string; dias: number }[];
+  vendasMensais: { mes: string; vendas: number }[];
+  comprasMensais: { mes: string; compras: number }[];
+  alertas: import('@/utils/salesTrendAnalysis').ProductTrend[];
 }
 
 export interface GiroRecorte {
   marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string;
-  ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number;
+  ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number; analise?: boolean;
 }
 export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {},
   empresa: '1004' | '10041' = '10041', meses = 3): Promise<PreparedGiro> {
@@ -91,5 +101,10 @@ export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, re
       (data.offset ?? 0) !== offset || data.itens.length !== Math.min(data.total - offset, limite) || !data.resumo?.counts ||
       !Array.isArray(data.opcoes?.grupos) || !Array.isArray(data.opcoes?.marcas) ||
       data.itens.some(r => r.cod_empresa_bi !== Number(empresa) || !filiais.includes(r.cod_empresa))) throw new PreparedStockError(503);
+  if (recorte.analise && (!data.analise || ![
+    data.analise.stockVersusSales, data.analise.noSaleBuckets, data.analise.idleCapitalRanking,
+    data.analise.abcValueDistribution, data.analise.topGiro, data.analise.topParados,
+    data.analise.vendasMensais, data.analise.comprasMensais, data.analise.alertas,
+  ].every(Array.isArray))) throw new PreparedStockError(503);
   return { ...data, origem_dados: origem };
 }

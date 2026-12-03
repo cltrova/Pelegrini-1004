@@ -16,6 +16,7 @@ from estoque_retroativo_custos import atualizar_operacoes_custo, preparar_custos
 from estoque_retroativo_rsys import MAX_CHAVES, cadastro, dimensoes, limites_movimentos, movimentos
 from estoque_retroativo_saldos import preparar_saldos
 from estoque_rsys import ESCOPOS
+from giro_compras import preparar_compras
 from sincronizar_produtos import conectar
 
 
@@ -258,3 +259,4 @@ if __name__ == '__main__':
                 carregar_catalogo(destino, empresa, abrir_origem, pausa=args.pausa)
                 preparar_saldos(destino)
                 preparar_custos(destino)
+                preparar_compras(destino)

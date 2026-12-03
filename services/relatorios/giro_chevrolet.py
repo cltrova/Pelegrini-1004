@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 from estoque_painel import _inicio_mes, origem_reconciliada
 from estoque_rsys import ESCOPOS
+from giro_analise import consultar as analise_giro
 from historico import RelatorioVencido, VALIDADE
 
 
@@ -13,7 +14,8 @@ ORDENS = {'produto': 'LOWER(descricao)', 'valor_estoque': 'valor', 'total_vendas
 
 
 def validar_filtros(filtros):
-    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite','offset'}
+    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite','offset','analise'}
+            or type(filtros.get('analise',False)) is not bool
             or not isinstance(filtros.get('ordem','valor_estoque'),str) or filtros.get('ordem','valor_estoque') not in ORDENS
             or filtros.get('dir','desc') not in ('desc','asc')
             or type(filtros.get('limite',50)) is not int or not 1 <= filtros.get('limite',50) <= 500
@@ -81,10 +83,11 @@ def _linhas_transmissao(db, hoje, meses):
             CASE WHEN vendas>0 THEN meses_estoque END AS cobertura,
             greatest(0,floor(epoch(?::TIMESTAMP-ultima)/86400))::INTEGER AS dias
         FROM medidas''', [inicio, fim, list(escopo.saidas), list(escopo.devolucoes), meses, hoje])
+    return inicio, fim
 
 
-def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
-    if base.empresa not in ESCOPOS or meses not in ((3,) if base.empresa == '10041' else (0, 3, 6, 12)):
+def primeira_pagina(base, *, filtros=None, meses=3, instante=None, fontes_analise=None):
+    if base.empresa not in ESCOPOS or meses not in ((0, 3) if base.empresa == '10041' else (0, 3, 6, 12)):
         raise ValueError('Empresa ou período inválido para o Giro')
     filtros = validar_filtros({} if filtros is None else filtros)
     instante = instante or datetime.now(timezone.utc)
@@ -94,8 +97,23 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
         try:
             origem, versao = origem_reconciliada(db, instante)
             if base.empresa == '1004':
-                _linhas_transmissao(db, hoje, meses)
+                inicio, fim = _linhas_transmissao(db, hoje, meses)
             else:
+                inicio = _inicio_mes(hoje, 3)
+                fim = hoje.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                horizonte = meses
+                if meses == 0:
+                    escopo = ESCOPOS[base.empresa]
+                    primeiro, ultimo = db.execute('''SELECT min(instante),max(instante) FROM movimentos
+                        WHERE instante<? AND (
+                            (tipo=2 AND operacao IN (SELECT unnest(?::INTEGER[]))) OR
+                            (tipo=1 AND operacao IN (SELECT unnest(?::INTEGER[]))))''',
+                        [fim, list(escopo.saidas), list(escopo.devolucoes)]).fetchone()
+                    if primeiro:
+                        inicio = primeiro.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                        horizonte = (ultimo.year - primeiro.year) * 12 + ultimo.month - primeiro.month + 1
+                    else:
+                        horizonte = 1
                 # A consulta da R18 agrupa por empresa de origem, filial do saldo e produto.
                 db.execute('''CREATE TEMP TABLE giro_linhas AS
                 WITH ultimas AS (
@@ -131,13 +149,13 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
                     WHERE S.filial IN (2,3) AND (P.elegivel OR M.produto IS NOT NULL)
                       AND COALESCE(P.marca,'') NOT ILIKE '%AGRALE%'
                 )
-                SELECT *, CASE WHEN qtd=0 THEN 'faltando'
+                SELECT * EXCLUDE (meses_estoque), CASE WHEN qtd=0 THEN 'faltando'
                     WHEN vendas=0 THEN CASE WHEN qtd>0 THEN 'excesso' ELSE 'faltando' END
-                    WHEN qtd/(vendas/3)<1 THEN 'faltando' WHEN qtd/(vendas/3)<2 THEN 'alerta'
-                    WHEN qtd/(vendas/3)>6 THEN 'excesso' ELSE 'atendendo' END status,
-                    CASE WHEN vendas>0 THEN qtd/(vendas/3) END cobertura,
+                    WHEN meses_estoque<1 THEN 'faltando' WHEN meses_estoque<2 THEN 'alerta'
+                    WHEN meses_estoque>6 THEN 'excesso' ELSE 'atendendo' END status,
+                    CASE WHEN vendas>0 THEN meses_estoque END cobertura,
                     GREATEST(0,FLOOR(epoch(?::TIMESTAMP-ultima)/86400))::INTEGER dias
-                FROM saldos''', [_inicio_mes(hoje, 3), hoje.replace(hour=0, minute=0, second=0, microsecond=0)+timedelta(days=1), hoje])
+                FROM (SELECT *, qtd/nullif(vendas/?,0) AS meses_estoque FROM saldos)''', [inicio, fim, hoje, horizonte])
             criterios, args = [], []
             for key, col in [('marcas','marca'),('grupos','nome_grupo'),('empresas','nome')]:
                 if filtros.get(key):
@@ -160,6 +178,7 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
                 conhecidos += numero
             selecionados = filtros.get('status',[])
             total = sum(counts[s] for s in set(selecionados)) if selecionados else sum(counts.values())
+            where_antes_status, args_antes_status = where, tuple(args)
             if selecionados:
                 where += (' AND ' if where else ' WHERE ') + 'status IN (SELECT unnest(?::VARCHAR[]))'
                 args.append(selecionados)
@@ -180,6 +199,12 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
             linhas = [dict(zip(cols,row)) for row in cursor.fetchall()]
             opcoes = {key: [r[0] for r in db.execute(f'SELECT DISTINCT {col} FROM giro_linhas WHERE {col} IS NOT NULL ORDER BY 1').fetchall()]
                       for key,col in [('marcas','marca'),('grupos','nome_grupo')]}
+            extras = {}
+            if filtros.get('analise'):
+                extras['analise'], origem_analise = analise_giro(db, where_antes_status, args_antes_status, where, args,
+                    empresa=base.empresa, inicio=inicio, fim=fim, instante=instante, fontes=fontes_analise)
+                if origem_analise is not None:
+                    origem = min(origem, origem_analise)
             db.commit()
         except Exception:
             db.rollback()
@@ -187,6 +212,6 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None):
     if datetime.now(timezone.utc)-origem >= VALIDADE:
         raise RelatorioVencido('Consulta de giro vencida')
     return {'origem':origem,'versao':versao,'dados':{'cod_empresa_bi':int(base.empresa),'cod_empresas':list(ESCOPOS[base.empresa].filiais),
-            'itens':linhas,'total':total,'offset':offset,'opcoes':opcoes,
+            'itens':linhas,'total':total,'offset':offset,'opcoes':opcoes,**extras,
             'resumo':{'counts':counts,'idleCapital':capital,'knownCoverageCount':conhecidos,
                       'averageKnownCoverageMonths':cobertura/conhecidos if conhecidos else 0}}}

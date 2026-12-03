@@ -128,7 +128,7 @@ def dimensoes(cursor, empresa):
     cursor.execute('''SELECT Codigo,ID,Nome,EmpresaEstoque,EmpresaListaPreco FROM dbo.Empresas WHERE Codigo IN %(f)s;
         SELECT Codigo,Nome,PerAcrescimoCusto FROM dbo.Marcas;
         SELECT Codigo,TipoCalculoPreco,UltimaCotacao FROM dbo.Moedas;
-        SELECT Codigo,FlagCustoMedio FROM dbo.Operacoes;
+        SELECT Codigo,FlagCustoMedio,TipoMovimento FROM dbo.Operacoes;
         SELECT Empresa,TipoPreco,QtdCasasVenda FROM dbo.ParamControle WHERE Empresa IN %(f)s;
         SELECT EmpresaCustoMedio,EmpresaPrincipal FROM dbo.EmpresasCustoMedio WHERE EmpresaCustoMedio IN %(f)s;''',
                    {'f': filiais})
@@ -137,6 +137,11 @@ def dimensoes(cursor, empresa):
         if resultado and not cursor.nextset():
             raise ValueError('Leitura das referências de Estoque Retroativo incompleta')
         resultado[tabela] = cursor.fetchall()
+    operacoes = resultado['operacoes']
+    resultado['operacoes'] = [(codigo, custo_medio) for codigo, custo_medio, _tipo in operacoes]
+    resultado['tipos_operacoes'] = [
+        (int(codigo), int(tipo) if tipo is not None else None) for codigo, _custo_medio, tipo in operacoes
+    ]
     if ({int(linha[0]) for linha in resultado['empresas']} != set(filiais)
             or any(codigo != estoque or codigo != lista for codigo, _, _, estoque, lista in resultado['empresas'])
             or any(principal not in filiais for _, principal in resultado['empresas_custo_medio'])):

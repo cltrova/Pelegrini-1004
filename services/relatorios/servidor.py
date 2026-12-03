@@ -179,7 +179,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
-             pedidos_faturados=None, exportacoes_receita=None):
+             pedidos_faturados=None, exportacoes_receita=None, giro_compras=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -189,6 +189,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     consultas_faturados = BoundedSemaphore(1)
     cache_estoque = cache_estoque or CacheEstoque()
     cache_central = CacheEstoque(simultaneas=1) if central is not None else None
+    fontes_giro = (central, giro_compras) if central is not None and giro_compras is not None else None
+    cache_analise_giro = CacheEstoque(simultaneas=1) if fontes_giro else None
     rotas = {ROTA: bases}
     if produtividade is not None:
         rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
@@ -354,7 +356,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 params = {key: value[0] for key, value in pares.items()}
                 meses = int(params.get('periodo_meses', 3))
                 giro = url.path == ROTA_ESTOQUE and 'painel' in params and not pagina_central
-                periodos_giro = {'1004': (0, 3, 6, 12), '10041': (3,)}
+                periodos_giro = {'1004': (0, 3, 6, 12), '10041': (0, 3)}
                 if giro and (params['painel'] != 'giro'
                         or meses not in periodos_giro.get(params.get('cod_empresa_bi'), ())
                         or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
@@ -484,8 +486,12 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     resultado = cache_central.obter(chave, lambda: consultar_central(base, central, filtros_central))
                 elif giro:
                     from giro_chevrolet import primeira_pagina
-                    resultado = cache_estoque.obter((base, 'giro', meses, params.get('recorte','')),
-                        lambda: primeira_pagina(base, filtros=filtros_giro, meses=meses))
+                    analise = filtros_giro.get('analise', False)
+                    if analise and not fontes_giro:
+                        raise RelatorioVencido('A análise do Giro ainda não está disponível')
+                    cache_giro = cache_analise_giro if analise else cache_estoque
+                    resultado = cache_giro.obter((base, 'giro', meses, params.get('recorte','')),
+                        lambda: primeira_pagina(base, filtros=filtros_giro, meses=meses, fontes_analise=fontes_giro))
                 elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
@@ -533,6 +539,7 @@ def main():
     parser.add_argument('--estoque-sql-credencial', type=Path)
     parser.add_argument('--estoque-porta-tunel', type=int)
     parser.add_argument('--estoque-central-diretorio', type=Path)
+    parser.add_argument('--giro-compras-diretorio', type=Path)
     parser.add_argument('--somente-estoque', action='store_true')
     parser.add_argument('--somente-estoque-retroativo', action='store_true')
     parser.add_argument('--somente-dre', action='store_true')
@@ -589,6 +596,8 @@ def main():
         parser.error('--somente-estoque exige a configuração de estoque')
     if options.estoque_central_diretorio and not options.estoque_diretorio:
         parser.error('Central exige a réplica de movimentos de estoque')
+    if options.giro_compras_diretorio and not options.estoque_central_diretorio:
+        parser.error('A análise do Giro exige o catálogo da Central')
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     with ExitStack() as cleanup:
         bases = {} if options.somente_produtos or options.somente_estoque else {
@@ -630,7 +639,8 @@ def main():
             exportacoes_receita = ExportacoesReceita(pasta_exportacoes)
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       produtos=produtos, estoque=estoque, cache_estoque=cache_estoque,
-                      central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita) as api:
+                      central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita,
+                      giro_compras=options.giro_compras_diretorio) as api:
             api.serve_forever()
 
 

@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 from pathlib import Path
@@ -10,6 +11,7 @@ from estoque_retroativo import EstoqueAtual, MovimentoCusto, MovimentoSaldo, Reg
 from estoque_retroativo_consulta import consultar
 from estoque_retroativo_custos import preparar_custos
 from estoque_retroativo_saldos import preparar_saldos, saldo_posterior
+from giro_compras import consultar_compras, preparar_compras
 from historico import RelatorioVencido
 from sincronizar_estoque_retroativo import Catalogo, aplicar
 
@@ -19,6 +21,38 @@ AMANHA = DATA + timedelta(days=1)
 
 
 class EstoqueRetroativoTest(unittest.TestCase):
+    def test_compras_respeitam_a_operacao_filial_e_limites_de_data(self):
+        diretorio = Path(self.enterContext(TemporaryDirectory()))
+        db = self.enterContext(closing(sqlite3.connect(diretorio / 'movimentos-10041.sqlite')))
+        db.executescript(ESQUEMA + ESQUEMA_CATALOGO)
+        instante = DATA.replace(tzinfo=timezone.utc)
+        with db:
+            db.execute('INSERT INTO captura VALUES (1,?,?,?,?,?,?)', ('10041', 'movimento', 4, instante.isoformat(), 1, 12))
+            db.execute('INSERT INTO captura_catalogo VALUES (1,?,?,?,?,?,1)', ('10041', 'catalogo', 4, instante.isoformat(), 107))
+            db.execute('CREATE TABLE conciliacao(id INTEGER PRIMARY KEY,watermark INTEGER)')
+            db.execute('INSERT INTO conciliacao VALUES(1,4)')
+            gravar_dimensoes(db, {'tipos_operacoes': [(45, 0), (46, 3)]})
+
+        def entrada(lancamento, filial, produto, operacao, data, quantidade):
+            return (filial, lancamento, filial, produto, produto, data, 1, 1, D(quantidade),
+                    0, 1, operacao, *([None] * 8))
+
+        gravar_lote(db, 1, 12, [
+            entrada(1, 2, 107, 45, DATA, '2.25'),
+            entrada(2, 2, 107, 45, AMANHA, '70'),
+            entrada(3, 2, 107, 46, DATA, '70'),
+            entrada(4, 3, 107, 45, DATA, '70'),
+        ])
+        preparar_compras(db)
+        preparar_compras(db)
+        resultado, origem = consultar_compras(diretorio, '10041', [(2,107)], DATA, AMANHA, instante)
+        self.assertEqual(origem, instante)
+        self.assertEqual(resultado, [{'mes': '2026-11', 'compras': 2.25}])
+        with db:
+            db.execute('DELETE FROM movimentos WHERE lancamento=1')
+        resultado, _ = consultar_compras(diretorio, '10041', [(2,107)], DATA, AMANHA, instante)
+        self.assertEqual(resultado, [])
+
     def test_preco_da_lista_respeita_margem_moeda_e_regra_da_empresa(self):
         self.assertEqual(preco_venda(D(10), D('0.6'), 0, 1, D(9), D(10), 3, 'PELEGRINI'), D('18.3330'))
         self.assertEqual(preco_venda(D(12), D('1.25'), 1, 2, D('4.05'), D(5), 2, 'PELEGRINI'), D('63.7900'))
