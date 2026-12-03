@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from pymssql import OperationalError
 
-from carregar_comissoes import _conectar_com_retentativa, carregar, sincronizar
+from carregar_comissoes import _ajustar_janela, _conectar_com_retentativa, carregar, sincronizar
 from comissoes_apuracao import apurar, contribuir, totalizar_por_dia
 from comissoes_replica import aplicar_fatos, consultar, gravar_cadastros, preparar
 import comissoes_rsys
@@ -31,6 +31,13 @@ def venda(codigo, dia, *, filial=2, valor='205.02', operacao=61):
 
 
 class ComissoesReplicaTest(unittest.TestCase):
+    def test_ajusta_o_periodo_sem_aumentar_o_limite_de_linhas(self):
+        self.assertEqual(_ajustar_janela(15, 2500, 650), 24)
+        self.assertEqual(_ajustar_janela(31, 4800, 800), 25)
+        self.assertEqual(_ajustar_janela(31, 200, 30), 62)
+        self.assertEqual(_ajustar_janela(62, 0, 0), 93)
+        self.assertEqual(_ajustar_janela(4, 0, 4800), 3)
+
     def test_reabre_conexao_transitoria_sem_repetir_erro_de_credencial(self):
         conexao = object()
         abrir = Mock(side_effect=[OperationalError(20017, b'EOF'), OperationalError((20002, b'TDS')), conexao])

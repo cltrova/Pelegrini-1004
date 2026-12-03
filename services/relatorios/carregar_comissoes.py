@@ -49,6 +49,14 @@ def _proximo(base):
         WHERE proximo IS NOT NULL ORDER BY filial LIMIT 1''').fetchone()
 
 
+def _ajustar_janela(dias, vendas, devolucoes):
+    maior = max(vendas, devolucoes)
+    if maior == 0:
+        return min(MAX_DIAS_LOTE, max(1, 2 * dias))
+    alvo = MAX_LINHAS * 4 // 5
+    return max(1, min(MAX_DIAS_LOTE, 2 * dias, dias * alvo // maior))
+
+
 def carregar(base, empresa, conectar, *, pausa=8, max_lotes=None):
     escopo = filiais(empresa)
     if not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
@@ -94,8 +102,8 @@ def carregar(base, empresa, conectar, *, pausa=8, max_lotes=None):
               'vendas', len(faturados), 'devoluções', len(devolvidos), flush=True)
         if max_lotes is not None and lotes >= max_lotes:
             return
-        if len(faturados) + len(devolvidos) < MAX_LINHAS // 2:
-            pagina = min(MAX_DIAS_LOTE, 2 * pagina)
+        if dias and proximo:
+            pagina = _ajustar_janela(dias, len(faturados), len(devolvidos))
         if _proximo(base):
             sleep(pausa)
 
