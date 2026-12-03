@@ -47,7 +47,8 @@ def _fatos_dashboard(db, chevrolet, params, projetados, *, completo=False):
         codigo = 'F.codigo_cch' if chevrolet else 'F.codigo'
         tabela = 'fatos_dashboard F NOT INDEXED' if completo else 'fatos_dashboard F'
         return f'''WITH projetados AS (
-            SELECT F.tipo,F.grupo,V.meta,F.mes,F.data,nullif(F.pedido,0) pedido,coalesce(F.cliente,'') cliente,
+            SELECT F.tipo,F.grupo,V.meta,F.mes,F.data,F.data fim,
+                nullif(F.pedido,0) pedido,coalesce(F.cliente,'') cliente,
                 F.codigo codigo_origem,{codigo} codigo,F.nome,F.valor,F.venda,
                 CASE WHEN F.tipo=1 THEN 1 ELSE COALESCE(V.quantidade,M.quantidade,1) END repeticoes
             FROM {tabela} LEFT JOIN metas_mes M ON F.tipo=2 AND M.mes=substr(F.data,1,7)
@@ -254,11 +255,18 @@ def _ano_anterior(dia):
     return date(ano, dia.month, min(dia.day, monthrange(ano, dia.month)[1]))
 
 
-def _historico_geografico(db, empresa, filial, params, inicio, fim):
+def _historico_geografico(db, empresa, filial, params, inicio, fim, projetados=False):
     anterior_inicio, anterior_fim = _ano_anterior(inicio), _ano_anterior(fim)
     historico_inicio = min(anterior_inicio, fim - timedelta(days=181)).isoformat()
     chevrolet = empresa == '10041'
-    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'inicio': historico_inicio, 'vendedores': '[]'}, False)
+    # A data vem da mesma nota fiscal em todas as linhas de cada fato.
+    completo = False
+    if projetados:
+        primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
+            (SELECT MAX(data) FROM fatos_dashboard)''').fetchone()
+        completo = primeira is not None and historico_inicio <= primeira and params['fim'] > ultima
+    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'inicio': historico_inicio, 'vendedores': '[]'},
+                                       projetados, completo=completo)
     db.execute('PRAGMA temp.cache_size=-32768')
     db.execute('CREATE TEMP TABLE recorte_geografico AS ' + sql + ''', movimentos AS (
         SELECT grupo,tipo,cliente,codigo,nome,pedido,codigo_origem,substr(MAX(fim),1,10) dia,
@@ -349,7 +357,8 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])
             if visao == 'geografia':
-                return dict(dados=_historico_geografico(db, empresa, filial, params, inicio, fim),
+                return dict(dados=_historico_geografico(db, empresa, filial, params, inicio, fim,
+                                                        versao_schema == VERSAO_FATOS_DASHBOARD),
                             origem=origem, versao=revisao)
             if visao == 'dashboard':
                 return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
