@@ -40,7 +40,7 @@ export function ResumoFinanceiroFilters({ filters, onChange, empresas, anos }: R
         label="Status"
         onChange={(value) => update({ status: (value as ResumoFilters['status'] | undefined) ?? 'todos' })}
         options={statusOptions}
-        contentClassName="financial-overlay data-[state=closed]:animate-none"
+        contentClassName="financial-overlay data-[state=closed]:!animate-none"
         value={filters.status === 'todos' ? undefined : filters.status}
       />
       <EnterpriseSelectFilter
@@ -48,7 +48,7 @@ export function ResumoFinanceiroFilters({ filters, onChange, empresas, anos }: R
         label="Filial"
         onChange={(empresa) => update({ empresa: empresa ?? 'todas' })}
         options={empresas.map((empresa) => ({ value: empresa, label: empresa }))}
-        contentClassName="financial-overlay data-[state=closed]:animate-none"
+        contentClassName="financial-overlay data-[state=closed]:!animate-none"
         value={filters.empresa === 'todas' ? undefined : filters.empresa}
       />
       <EnterpriseMultiSelectFilter
