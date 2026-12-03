@@ -66,6 +66,22 @@ def _linhas_filial(db, empresa, filial, corte, refs):
                    **valores_retroativos(saldos.get(produto), *custos.get(produto, ())))
 
 
+def estado_retroativo(db, empresa, instante):
+    estado = db.execute('''SELECT M.identidade,M.watermark,M.origem FROM captura M
+        JOIN captura_catalogo C ON C.id=M.id AND C.empresa=M.empresa AND C.origem=M.origem AND C.watermark=M.watermark
+        JOIN conciliacao K ON K.id=M.id AND K.watermark=M.watermark
+        WHERE M.empresa=? AND M.proximo=M.fim AND C.concluido=1''', (empresa,)).fetchone()
+    if not estado:
+        raise RelatorioVencido('O Estoque Retroativo ainda não foi reconciliado')
+    identidade, versao, origem_iso = estado
+    origem = datetime.fromisoformat(origem_iso)
+    if not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
+        raise RelatorioVencido('O Estoque Retroativo venceu')
+    if db.execute('SELECT 1 FROM produtos WHERE tipo_lote=1 AND lote_unitario=1 LIMIT 1').fetchone():
+        raise RelatorioVencido('A origem passou a ter produtos de lote unitário')
+    return origem, f'{identidade}:{versao}'
+
+
 def consultar(diretorio, empresa, dia, filial=None, *, instante=None):
     escopo = ESCOPOS.get(empresa)
     if not escopo or (filial is not None and filial not in escopo.filiais) or type(dia) is not date or dia.year < 1753:
@@ -75,22 +91,11 @@ def consultar(diretorio, empresa, dia, filial=None, *, instante=None):
     try:
         with closing(sqlite3.connect(arquivo.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
             db.execute('BEGIN')
-            estado = db.execute('''SELECT M.identidade,M.watermark,M.origem FROM captura M
-                JOIN captura_catalogo C ON C.id=M.id AND C.empresa=M.empresa AND C.origem=M.origem AND C.watermark=M.watermark
-                JOIN conciliacao K ON K.id=M.id AND K.watermark=M.watermark
-                WHERE M.empresa=? AND M.proximo=M.fim AND C.concluido=1''', (empresa,)).fetchone()
-            if not estado:
-                raise RelatorioVencido('O Estoque Retroativo ainda não foi reconciliado')
-            identidade, versao, origem_iso = estado
-            origem = datetime.fromisoformat(origem_iso)
-            if not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
-                raise RelatorioVencido('O Estoque Retroativo venceu')
-            if db.execute('SELECT 1 FROM produtos WHERE tipo_lote=1 AND lote_unitario=1 LIMIT 1').fetchone():
-                raise RelatorioVencido('A origem passou a ter produtos de lote unitário')
+            origem, versao = estado_retroativo(db, empresa, instante)
             refs = {tabela: json.loads(registros) for tabela, registros in db.execute('SELECT * FROM dimensoes')}
             corte = datetime.combine(dia, time.min)
             dados = [linha for f in (escopo.filiais if filial is None else (filial,))
                      for linha in _linhas_filial(db, empresa, f, corte, refs)]
     except (sqlite3.Error, KeyError) as erro:
         raise RelatorioVencido('A réplica de Estoque Retroativo está indisponível') from erro
-    return {'dados': dados, 'origem': origem, 'versao': f'{identidade}:{versao}'}
+    return {'dados': dados, 'origem': origem, 'versao': versao}
