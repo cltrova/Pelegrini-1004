@@ -15,13 +15,15 @@ export function formatCnpjDisplay(value?: string | null): string {
   return /^[a-z0-9]{12}\d{2}$/i.test(characters) ? applyCnpjMask(characters) : value ?? '';
 }
 
+const currency = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 export function formatCurrency(value: number, showSign = false): string {
-  const formatted = new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Math.abs(value));
+  const formatted = currency.format(Math.abs(value));
   
   if (showSign && value !== 0) {
     return value > 0 ? `+${formatted}` : `-${formatted}`;
