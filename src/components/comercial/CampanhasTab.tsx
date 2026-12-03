@@ -23,6 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Checkbox } from '@/components/ui/checkbox';
 import { EnterpriseBadge, EnterpriseFilterBar } from '@/components/enterprise';
 import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@/components/ui/tooltip';
@@ -435,9 +436,10 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
     return { inicio: inicios[0], fim: fins[fins.length - 1] };
   }, [campanhas, periodoCampanhas]);
 
-  const { produtos, isFetching: isFetchingProdutos } = useComercialProdutos(
+  const { produtos, isLoading: carregandoProdutos, isFetching: isFetchingProdutos,
+    error: erroProdutos, refetch: atualizarProdutos } = useComercialProdutos(
     periodoProdutosCampanhas ? { periodo: periodoProdutosCampanhas, ignorarEquipePadrao: true } : { ignorarEquipePadrao: true },
-    { enabled: !isLoading, consultarComissao: false },
+    { enabled: !isLoading, consultarComissao: false, produtosPreparados: import.meta.env.VITE_CAMPANHAS_PRODUTOS_PREPARADOS === 'true' },
   );
 
   // Calcula progresso por marca em cada campanha
@@ -607,7 +609,7 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
   // Insights IA (consolidados)
   const insightsQuery = useQuery({
     queryKey: ['campanhas-insights', campanhasFiltradas.map(c => `${c.id}:${Math.round(c.realizadoTotal)}`).join(',')],
-    enabled: campanhasFiltradas.length > 0,
+    enabled: campanhasFiltradas.length > 0 && !isFetchingProdutos && !erroProdutos,
     staleTime: 5 * 60 * 1000,
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -750,7 +752,9 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
     dashboardFilterTarget,
   );
 
-  if (showInitialLoading) return <>{campaignFilters}<CampanhasSkeleton /></>;
+  if (showInitialLoading || carregandoProdutos) return <>{campaignFilters}<CampanhasSkeleton /></>;
+  if (erroProdutos) return <>{campaignFilters}<ErrorState title="Não foi possível carregar as vendas das campanhas"
+    message="Tente carregar novamente os dados da filial." onRetry={() => void atualizarProdutos()} /></>;
 
   return (
     <TooltipProvider>
