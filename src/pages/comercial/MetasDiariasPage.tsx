@@ -68,8 +68,11 @@ export default function MetasDiariasPage({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const resolvedScopeRef = useRef<string | null>(null);
   
-  const { vendedoresPerformance, pedidos, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching, error } = useComercialData(appliedFilters);
   const companyKey = String(codEmpresaAtiva ?? '').trim();
+  const isPelegrini = companyKey === '1004' || companyKey === '10041';
+  const filtrosConsulta = appliedFilters ?? (isPelegrini ? getDefaultFiltersForEmpresa(codEmpresaAtiva) : undefined);
+  const { vendedoresPerformance, pedidos, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching, error } =
+    useComercialData(filtrosConsulta, { consultarDevolucoes: !isPelegrini });
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = companyKey ? `${companyKey}:${branchKey}` : '';
 
@@ -80,7 +83,7 @@ export default function MetasDiariasPage({
     isLoading: isLoadingProdutos,
     isFetching: isFetchingProdutos,
     error: produtosError,
-  } = useComercialProdutos(appliedFilters);
+  } = useComercialProdutos(filtrosConsulta, { enabled: !isPelegrini || isEmpresa1004 });
   const companyDataError = error || (isEmpresa1004 ? produtosError : null);
   const isCompanyDataPending = isLoading
     || isFetching

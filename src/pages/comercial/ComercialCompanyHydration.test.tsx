@@ -29,7 +29,7 @@ const { commercialState, empresaState, filialState, produtosState } = vi.hoisted
 }));
 
 vi.mock('@/hooks/useComercialData', () => ({
-  useComercialData: () => commercialState.value,
+  useComercialData: vi.fn(() => commercialState.value),
 }));
 
 vi.mock('@/hooks/useComercialProdutos', () => ({
@@ -110,6 +110,24 @@ describe('commercial company hydration ownership', () => {
       isFetching: false,
       error: null,
     };
+  });
+
+  it('consulta o mês atual da Chevrolet diretamente ao abrir Metas Diárias', () => {
+    empresaState.value = {
+      empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true },
+      codEmpresaAtiva: '10041',
+      isLoading: false,
+    };
+    filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+    vi.mocked(useComercialData).mockClear();
+    const hoje = new Date();
+    const mes = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+
+    render(<MetasDiariasPage />);
+    expect(vi.mocked(useComercialData).mock.calls[0]).toEqual([
+      expect.objectContaining({ periodo: { inicio: `${mes}-01`, fim: expect.stringMatching(`^${mes}-`) } }),
+      { consultarDevolucoes: false },
+    ]);
   });
 
   it('bloqueia metas diarias ate a empresa nova resolver seus proprios dados', async () => {
