@@ -1,10 +1,14 @@
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import json
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import MagicMock, patch
 
-from central_estoque import consultar_catalogo, ler_filtros
+from central_estoque import consultar_catalogo, consultar_central, ler_filtros
+from historico import RelatorioVencido
 
 
 HOJE = date(2026, 12, 2)
@@ -31,6 +35,39 @@ class PaginaCentralTest(unittest.TestCase):
     def pagina(self, modo, **extra):
         params = {'modo': [modo], 'formato': ['pagina'], **extra}
         return consultar_catalogo(self.db, '10041', ler_filtros(params, '10041'), self.consumos, HOJE)
+
+    def test_reaproveita_projecao_sem_reaproveitar_origem_ou_versao_vencida(self):
+        instante = datetime(2026, 12, 2, 15, tzinfo=timezone.utc)
+        with TemporaryDirectory() as temp:
+            pasta = Path(temp)
+            caminho = pasta / 'central-10041.sqlite'
+            self.db.commit()
+            with closing(sqlite3.connect(caminho)) as destino, destino:
+                self.db.backup(destino)
+                destino.execute('CREATE TABLE estado(empresa,identidade,watermark,origem,carregado,reconciliado)')
+                destino.execute("INSERT INTO estado VALUES ('10041','catalogo',2,?,1,1)", (instante.isoformat(),))
+            base = MagicMock()
+            base.empresa = '10041'
+            base._db.cursor.return_value.execute.return_value.fetchone.return_value = ('movimentos',)
+            filtros = ler_filtros({'modo': ['consolidado'], 'formato': ['pagina']}, '10041')
+            origem = instante
+            with (patch('central_estoque.origem_reconciliada', side_effect=lambda *_: (origem, '3')),
+                  patch('central_estoque.consumo_recente', return_value=self.consumos) as consumo):
+                primeira = consultar_central(base, pasta, filtros, instante=instante)
+                origem = instante + timedelta(seconds=8)
+                with closing(sqlite3.connect(caminho)) as destino, destino:
+                    destino.execute('UPDATE estado SET origem=?', (origem.isoformat(),))
+                segunda = consultar_central(base, pasta, filtros, instante=origem)
+                self.assertEqual(primeira['dados']['itens'], segunda['dados']['itens'])
+                self.assertEqual(segunda['dados']['origem_dados'], origem.isoformat())
+                consumo.assert_called_once()
+                with closing(sqlite3.connect(caminho)) as destino, destino:
+                    destino.execute('UPDATE estado SET watermark=4')
+                terceira = consultar_central(base, pasta, filtros, instante=origem)
+                self.assertEqual(terceira['versao'], '4:3')
+                self.assertEqual(consumo.call_count, 2)
+                with self.assertRaises(RelatorioVencido):
+                    consultar_central(base, pasta, filtros, instante=origem + timedelta(seconds=60))
 
     def test_consolidado_pagina_produto_e_retorna_as_filiais_da_pagina(self):
         pagina = self.pagina('consolidado', tamanho_pagina=['1'])

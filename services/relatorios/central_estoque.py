@@ -1,5 +1,5 @@
 """Consulta paginada da Central sobre o catálogo e os movimentos locais."""
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -8,6 +8,7 @@ from functools import lru_cache
 from heapq import nsmallest
 import json
 import sqlite3
+from threading import Lock
 from unicodedata import combining, normalize
 from zoneinfo import ZoneInfo
 
@@ -27,6 +28,8 @@ PARAMETROS = ({'cod_empresa_bi', 'cod_empresa', 'painel', 'modo', 'formato', 'pa
               {f'{campo}_{sufixo}' for campo in NUMEROS for sufixo in ('min', 'max')} |
               {f'{campo}_{sufixo}' for campo in DATAS for sufixo in ('ini', 'fim', 'sem_data')})
 ESTADOS = {'out', 'critical', 'low', 'available'}
+_RESULTADOS = OrderedDict()
+_RESULTADOS_LOCK = Lock()
 
 
 def _decimal(texto):
@@ -322,11 +325,16 @@ def consultar_central(base, diretorio, filtros, *, instante=None):
         raise RelatorioVencido('O catálogo da Central ainda não está disponível')
     try:
         return _consultar_arquivos(base, arquivo, filtros, instante, hoje)
-    except sqlite3.Error as erro:
+    except (sqlite3.Error, OSError) as erro:
         raise RelatorioVencido('Catálogo da Central indisponível') from erro
 
 
 def estado_catalogo(catalogo, empresa, instante):
+    _, versao, origem = _estado_catalogo(catalogo, empresa, instante)
+    return versao, origem
+
+
+def _estado_catalogo(catalogo, empresa, instante):
     estado = catalogo.execute('SELECT identidade,watermark,origem,carregado,reconciliado FROM estado WHERE empresa=?',
                               (empresa,)).fetchone()
     if not estado or not (estado[3] and estado[4]):
@@ -334,19 +342,42 @@ def estado_catalogo(catalogo, empresa, instante):
     origem = datetime.fromisoformat(estado[2])
     if not timedelta(0) <= instante - origem < VALIDADE:
         raise RelatorioVencido('O catálogo da Central venceu')
-    return estado[1], origem
+    return estado[0], estado[1], origem
+
+
+def _chave_filtros(filtros):
+    listas = tuple((nome, tuple(sorted(valores))) for nome, valores in sorted(filtros.listas.items()))
+    return (filtros.cod_empresa, filtros.detalhado, filtros.pagina, filtros.tamanho, filtros.ordem,
+            listas, filtros.busca, filtros.produto, filtros.estoque, filtros.numeros, filtros.datas)
 
 
 def _consultar_arquivos(base, arquivo, filtros, instante, hoje):
+    estatistica = arquivo.stat()
     with closing(sqlite3.connect(arquivo.as_uri() + '?mode=ro', uri=True, timeout=2)) as catalogo:
         catalogo.execute('BEGIN')
-        versao_catalogo, origem_catalogo = estado_catalogo(catalogo, base.empresa, instante)
+        identidade_catalogo, versao_catalogo, origem_catalogo = _estado_catalogo(catalogo, base.empresa, instante)
         with closing(base._db.cursor()) as db:
             db.begin()
             origem_movimentos, versao_movimentos = origem_reconciliada(db, instante)
-            consumos = consumo_recente(db, base.empresa, hoje)
+            identidade_movimentos, = db.execute('SELECT identidade FROM captura').fetchone()
+            chave = (arquivo, estatistica.st_dev, estatistica.st_ino, base, hoje,
+                     identidade_catalogo, versao_catalogo, identidade_movimentos, versao_movimentos,
+                     _chave_filtros(filtros))
+            with _RESULTADOS_LOCK:
+                dados = _RESULTADOS.get(chave)
+                if dados is not None:
+                    _RESULTADOS.move_to_end(chave)
+            if dados is None:
+                consumos = consumo_recente(db, base.empresa, hoje)
             db.commit()
         origem = min(origem_catalogo, origem_movimentos)
-        dados = consultar_catalogo(catalogo, base.empresa, filtros, consumos, hoje)
-    dados.update(origem_dados=origem.isoformat(), atualizado_em=origem.isoformat(), consulta_em=instante.isoformat())
+        if dados is None:
+            dados = consultar_catalogo(catalogo, base.empresa, filtros, consumos, hoje)
+            with _RESULTADOS_LOCK:
+                _RESULTADOS[chave] = dados
+                _RESULTADOS.move_to_end(chave)
+                while len(_RESULTADOS) > 16:
+                    _RESULTADOS.popitem(last=False)
+    dados = dict(dados, origem_dados=origem.isoformat(), atualizado_em=origem.isoformat(),
+                 consulta_em=instante.isoformat())
     return {'dados': dados, 'origem': origem, 'versao': f'{versao_catalogo}:{versao_movimentos}'}
