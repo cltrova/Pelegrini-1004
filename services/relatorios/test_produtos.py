@@ -99,6 +99,54 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(sem_itens['indicadores']['clientes'], 0)
         self.assertEqual(sem_itens['serie_diaria'], [])
 
+    def test_dashboard_resume_ajustes_da_receita_oficial_por_filial(self):
+        filtros = dict(aba='dashboard', vendedores=[], busca='', marca='', tipo=2, codigo='')
+        dia = date(2026, 6, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(246509, 2176384, dia=dia, vendedor=0, liquido='100') | {
+                'cod_pedido': '529460', 'num_nf': '177852',
+            },
+            registro(7, 1, dia=dia, vendedor=63, liquido='50') | {'cod_pedido': '50'},
+            registro(8, 2, dia=dia, vendedor=63, liquido='30') | {'cod_pedido': '51', 'num_cfop': '6.933'},
+        ])
+        self.base.preparar_painel()
+        ct = self.base.consultar_painel(dia, dia, 0, 1, **filtros)['ajustes_receita']
+        self.assertEqual(ct['cfop_6933'], [{'codigo': '63', 'valor': 30}])
+        self.assertEqual(ct['detalhes'], [{
+            'codigo': '63', 'nome': 'FABIO R', 'total': 150, 'devolucoes': 0, 'qtdFat': 3, 'corrigido': 100,
+        }])
+        nova_data = date(2026, 6, 25)
+        self.assertEqual(self.base.consultar_painel(nova_data, nova_data, 0, 1, **filtros)['ajustes_receita'],
+                         {'cfop_6933': [], 'detalhes': []})
+        self.base.publicar(self.snapshot(2), [], documentos={(2, 8)}, esperado=self.base.estado())
+        atualizado = self.base.consultar_painel(dia, dia, 0, 1, **filtros)['ajustes_receita']
+        self.assertEqual(atualizado['cfop_6933'], [])
+        self.assertEqual(atualizado['detalhes'], ct['detalhes'])
+
+        with closing(Produtos(self.base.diretorio, '10041')) as chevrolet:
+            chevrolet.publicar(self.snapshot(1), [
+                registro(31, 11, filial=2, dia=dia, vendedor=59, liquido='100') | {
+                    'codempresa_bi': 10041, 'cod_pedido': '101', 'vendedor': 'VENDEDOR 59',
+                },
+                registro(32, 12, filial=2, dia=dia, vendedor=59, tipo=1, liquido='-8') | {
+                    'codempresa_bi': 10041, 'vendedor': 'VENDEDOR 59',
+                },
+                registro(33, 13, filial=2, dia=dia, vendedor=59) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '102', 'num_cfop': '5.933',
+                },
+                registro(34, 14, filial=2, dia=dia, vendedor=59) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '103', 'produto': 'Serviços',
+                },
+            ])
+            chevrolet.preparar_painel()
+            cch = chevrolet.consultar_painel(dia,dia,0,1,**filtros)['ajustes_receita']
+            chevrolet.publicar(self.snapshot(2), [], documentos={(1, 32)}, esperado=chevrolet.estado())
+            cch_atualizado = chevrolet.consultar_painel(dia,dia,0,1,**filtros)['ajustes_receita']
+        self.assertEqual(cch, {'cfop_6933': [], 'detalhes': [{
+            'codigo': '59', 'nome': 'VENDEDOR 59', 'total': 92, 'devolucoes': 8, 'qtdFat': 0, 'corrigido': 0,
+        }]})
+        self.assertEqual(cch_atualizado['detalhes'][0]['total'], 100)
+
     def test_exporta_recorte_ordenado_em_abas_sem_gerar_formulas(self):
         dia = date(2026, 11, 24)
         self.base.publicar(self.snapshot(1), [

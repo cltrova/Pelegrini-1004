@@ -158,6 +158,25 @@ export default function MetasVendedoresPage() {
   });
   const [vendedorDetalhe, setVendedorDetalhe] = useState<{ row: VendedorDetalheRow; ranking: number } | null>(null);
   const [receitaDetalheOpen, setReceitaDetalheOpen] = useState(false);
+
+  const hoje = useMemo(() => new Date(), []);
+  const diaAtual = hoje.getDate();
+
+  // Extrair período dos filtros aplicados para cálculos de dias úteis
+  const periodoFiltros = useMemo(() => {
+    return getPeriodoReferencia(appliedFilters, periodoDisponivel, hoje);
+  }, [appliedFilters, hoje, periodoDisponivel]);
+  const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
+  const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
+    activeTab === 'visao-geral' && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
+  const { data: painelProdutos } = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
+  const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
+  const vendedoresSelecionados = filtrosTotalizadores1004?.vendedores;
+  const usarContagensPreparadas = !isEmpresa10041Page && vendedoresSelecionados?.length
+    && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
+  const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
+  const precisaItensVisuais = !painelAtual || Boolean(vendedorDetalhe);
+
   const {
     produtos: produtos1004,
     receitaTotalizada: receita1004Totalizada,
@@ -169,6 +188,7 @@ export default function MetasVendedoresPage() {
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
     keepPreviousData: true,
+    ajustesReceita: painelAtual?.ajustes_receita,
   });
   const {
     produtos: produtos1004Totalizadores,
@@ -179,6 +199,7 @@ export default function MetasVendedoresPage() {
     error: errorProdutosTotalizadores1004,
   } = useComercialProdutos(filtrosTotalizadores1004, {
     keepPreviousData: true,
+    ajustesReceita: painelAtual?.ajustes_receita,
   });
   const {
     pedidos: pedidosTotalizadorOficial,
@@ -245,24 +266,6 @@ export default function MetasVendedoresPage() {
     if (vendedoresAplicados.length > 0) return vendedoresAplicados;
     return [...vendedoresDisponiveis].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   }, [filtersOpen, isEmpresa10041Page, isLoadingVendedoresFiltro1004, isFetchingVendedoresFiltro1004, isPelegriniPage, produtosVendedoresFiltro1004, receitaPorVendedorFiltro1004, receita1004PorVendedor, vendedoresDisponiveis]);
-
-  const hoje = useMemo(() => new Date(), []);
-  const diaAtual = hoje.getDate();
-
-  // Extrair período dos filtros aplicados para cálculos de dias úteis
-  const periodoFiltros = useMemo(() => {
-    return getPeriodoReferencia(appliedFilters, periodoDisponivel, hoje);
-  }, [appliedFilters, hoje, periodoDisponivel]);
-  const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
-  const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
-    activeTab === 'visao-geral' && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
-  const { data: painelProdutos } = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
-  const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
-  const vendedoresSelecionados = filtrosTotalizadores1004?.vendedores;
-  const usarContagensPreparadas = !isEmpresa10041Page && vendedoresSelecionados?.length
-    && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
-  const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
-  const precisaItensVisuais = !painelAtual || Boolean(vendedorDetalhe);
 
   const periodoCampanhas = useMemo(() => {
     if (appliedFilters?.periodo?.inicio && appliedFilters?.periodo?.fim) {

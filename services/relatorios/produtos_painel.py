@@ -21,6 +21,10 @@ ORDENS_RECEITA = {
 }
 VENDEDORES_RECEITA_CCH = ('8', '10', '11', '14', '20', '34', '47', '51', '59', '99', '512')
 FILIAIS_RECEITA = {'1004': (1, 'Casa da Transmissão'), '10041': (2, 'Casa da Chevrolet')}
+DOCUMENTO_CORRIGIDO_CT = 246509
+LANCAMENTO_CORRIGIDO_CT = 2176384
+VENDEDOR_CORRIGIDO_CT = '63'
+VENDEDOR_COMPLEMENTAR_CCH = '59'
 # The RSYS projection has only the principal seller. Use the same aliases and
 # precedence as vendedores1004.ts for that field.
 CCH = (
@@ -36,6 +40,8 @@ CCH = (
 FATOS = 'produtos_painel_fatos_v1'
 RESUMO = 'produtos_painel_resumo_v2'
 RANKING = 'produtos_painel_ranking_v1'
+CFOP_RECEITA_CT = 'produtos_receita_cfop_6933_v1'
+COMPLEMENTO_RECEITA_CCH = 'produtos_receita_complemento_cch_v1'
 
 def normalizar(coluna):
     return f"upper(strip_accents(trim(coalesce({coluna},''))))"
@@ -95,8 +101,8 @@ def fonte(empresa, join=''):
             CASE WHEN corrigir THEN '63' ELSE cod_vendedor END AS cod_vendedor,
             CASE WHEN corrigir THEN 'FABIO R' ELSE nome_vendedor END AS nome_vendedor
         FROM (
-          SELECT *, '{empresa}'='1004' AND trim(pedido)='529460' AND movimento=2176384
-            AND documento=246509 AND trim(nf)='177852' AND cod_vendedor IN ('','0')
+          SELECT *, '{empresa}'='1004' AND trim(pedido)='529460' AND movimento={LANCAMENTO_CORRIGIDO_CT}
+            AND documento={DOCUMENTO_CORRIGIDO_CT} AND trim(nf)='177852' AND cod_vendedor IN ('','0')
             AND nome_vendedor='' AS corrigir
           FROM valores
         )
@@ -120,7 +126,31 @@ def fonte(empresa, join=''):
 
 def preparar(db, empresa):
     db.execute(f'CREATE TABLE IF NOT EXISTS {FATOS} AS {fonte(empresa)}')
+    if empresa == '1004':
+        db.execute(f'CREATE TABLE IF NOT EXISTS {CFOP_RECEITA_CT} AS {fonte_cfop_receita()}')
+    else:
+        db.execute(f'CREATE TABLE IF NOT EXISTS {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
     gravar_resumo(db)
+
+
+def fonte_cfop_receita(join=''):
+    return f'''SELECT P.tipo, P.documento, P.movimento, P.dia, P.vendedor AS codigo, coalesce(abs(P.venda),0) AS valor
+        FROM produtos P {join}
+        WHERE regexp_replace(coalesce(json_extract_string(P.registro,'$.num_cfop'),''),'[^0-9]','','g')='6933' '''
+
+
+def fonte_complemento_receita(join=''):
+    return f'''WITH itens_vendedor AS MATERIALIZED (
+        SELECT F.tipo, F.documento, F.dia, F.codigo_vendedor, F.vendedor_nome, F.receita, F.qtd,
+            P.devolucao, P.produto, P.registro
+        FROM {FATOS} F {join}
+        JOIN produtos P ON F.tipo=P.tipo AND F.documento=P.documento AND F.movimento=P.movimento AND F.dia=P.dia
+        WHERE F.codigo_vendedor='{VENDEDOR_COMPLEMENTAR_CCH}' AND F.elegivel
+        LIMIT ALL
+    )
+    SELECT * EXCLUDE(produto, registro) FROM itens_vendedor
+    WHERE regexp_replace(coalesce(json_extract_string(registro,'$.num_cfop'),''),'[^0-9]','','g') NOT IN ('5933','6933')
+        AND {normalizar('produto')} NOT IN ('SERVICO','SERVICOS')'''
 
 
 def atualizar(db, empresa, *, alterados):
@@ -128,8 +158,20 @@ def atualizar(db, empresa, *, alterados):
         documentos = '(SELECT DISTINCT documento FROM alterados) a'
         db.execute(f'DELETE FROM {FATOS} f USING {documentos} WHERE f.documento=a.documento')
         db.execute(f'INSERT INTO {FATOS} ' + fonte(empresa, f'JOIN {documentos} ON a.documento=p.documento'))
+        if empresa == '1004':
+            db.execute(f'DELETE FROM {CFOP_RECEITA_CT} f USING alterados a WHERE f.documento=a.documento AND f.tipo=a.tipo')
+            db.execute(f'INSERT INTO {CFOP_RECEITA_CT} ' +
+                       fonte_cfop_receita('JOIN alterados a ON a.documento=P.documento AND a.tipo=P.tipo'))
+        else:
+            db.execute(f'DELETE FROM {COMPLEMENTO_RECEITA_CCH} f USING {documentos} WHERE f.documento=a.documento')
+            db.execute(f'INSERT INTO {COMPLEMENTO_RECEITA_CCH} ' +
+                       fonte_complemento_receita(f'JOIN {documentos} ON a.documento=F.documento'))
     else:
         db.execute(f'CREATE OR REPLACE TABLE {FATOS} AS {fonte(empresa)}')
+        if empresa == '1004':
+            db.execute(f'CREATE OR REPLACE TABLE {CFOP_RECEITA_CT} AS {fonte_cfop_receita()}')
+        else:
+            db.execute(f'CREATE OR REPLACE TABLE {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
     gravar_resumo(db)
 
 
@@ -416,7 +458,46 @@ def base_dashboard(inicio, fim, vendedores, movimento, cliente):
     return base + f', itens_dashboard AS (SELECT * FROM vendas{where}) ', [*args, cliente] if cliente else args
 
 
-def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico):
+def ajustes_receita_dashboard(db, empresa, inicio, fim):
+    """Mantém os insumos do cartão oficial mesmo sem baixar as linhas de Produtos."""
+    inicio, fim = inicio or date.min, fim or date.max
+    if empresa == '10041':
+        detalhes = objetos(db.execute(f'''SELECT codigo_vendedor AS codigo,
+            coalesce(min(nullif(vendedor_nome,codigo_vendedor)),codigo_vendedor) AS nome,
+            sum(receita) AS total, sum(abs(coalesce(devolucao,0))) AS devolucoes, sum(qtd) AS qtdFat, 0 AS corrigido
+            FROM {COMPLEMENTO_RECEITA_CCH} WHERE dia BETWEEN ? AND ?
+            GROUP BY codigo_vendedor''', [inicio, fim]))
+        return {'cfop_6933': [], 'detalhes': detalhes}
+
+    cfop = objetos(db.execute(f'''SELECT codigo::VARCHAR AS codigo, sum(valor) AS valor
+        FROM {CFOP_RECEITA_CT} WHERE dia BETWEEN ? AND ? AND tipo=2 AND codigo IS NOT NULL
+        GROUP BY codigo ORDER BY codigo''', [inicio, fim]))
+
+    corrigido = db.execute(f'''SELECT F.receita FROM {FATOS} F
+        JOIN produtos P ON F.tipo=P.tipo AND F.documento=P.documento AND F.movimento=P.movimento AND F.dia=P.dia
+        WHERE F.documento=? AND F.movimento=? AND F.codigo_vendedor=? AND F.elegivel AND F.dia BETWEEN ? AND ?
+            AND coalesce(P.vendedor,0)=0
+            AND trim(coalesce(json_extract_string(P.registro,'$.vendedor'),''))=''
+            AND trim(coalesce(json_extract_string(P.registro,'$.cod_pedido'),''))='529460'
+            AND trim(coalesce(json_extract_string(P.registro,'$.num_nf'),''))='177852'
+            AND regexp_replace(coalesce(json_extract_string(P.registro,'$.num_cfop'),''),'[^0-9]','','g')<>'6933'
+        LIMIT 1''', [DOCUMENTO_CORRIGIDO_CT, LANCAMENTO_CORRIGIDO_CT, VENDEDOR_CORRIGIDO_CT, inicio, fim]).fetchone()
+    detalhes = []
+    if corrigido and corrigido[0] > 0:
+        detalhes = objetos(db.execute(f'''SELECT F.codigo_vendedor AS codigo,
+            coalesce(min(nullif(F.vendedor_nome,F.codigo_vendedor)),F.codigo_vendedor) AS nome,
+            sum(F.receita) AS total, sum(abs(coalesce(P.devolucao,0))) AS devolucoes,
+            sum(F.qtd) AS qtdFat, cast(? AS DECIMAL(26,4)) AS corrigido
+            FROM {FATOS} F JOIN produtos P
+                ON F.tipo=P.tipo AND F.documento=P.documento AND F.movimento=P.movimento AND F.dia=P.dia
+            WHERE F.codigo_vendedor=? AND F.elegivel AND F.dia BETWEEN ? AND ? AND P.dia BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM {CFOP_RECEITA_CT} C
+                    WHERE C.tipo=F.tipo AND C.documento=F.documento AND C.movimento=F.movimento AND C.dia=F.dia)
+            GROUP BY F.codigo_vendedor''', [corrigido[0], VENDEDOR_CORRIGIDO_CT, inicio, fim, inicio, fim]))
+    return {'cfop_6933': cfop, 'detalhes': detalhes}
+
+
+def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, *, empresa):
     base, args = base_dashboard(inicio, fim, vendedores, movimento, cliente)
     indicadores = objetos(db.execute(base + '''SELECT
         GROUPING(codigo_vendedor)=1 AS totalizador, codigo_vendedor AS codigo, min(vendedor_nome) AS nome,
@@ -452,7 +533,8 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
                          ELSE coalesce(nullif(abs(liquido),0),greatest(0,abs(venda)-abs(desconto)))-abs(devolucao)
                     END) AS realizado
             FROM valores_grafico GROUP BY dia,codigo_vendedor ORDER BY dia,codigo_vendedor''', [*args_mes, desde, ate]))
-    return {'indicadores': tot, 'vendedores': por_vendedor, 'serie_diaria': serie}
+    return {'indicadores': tot, 'vendedores': por_vendedor, 'serie_diaria': serie,
+            'ajustes_receita': ajustes_receita_dashboard(db, empresa, inicio, fim)}
 
 
 def gravar_resumo(db):
@@ -474,7 +556,7 @@ def consultar(db, *, aba, empresa, inicio, fim, vendedores, busca, marca, tipo, 
         return consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca.strip().lower(),
                                  movimento, ordem, direcao, limit, offset)
     if aba == 'dashboard':
-        return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico)
+        return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, empresa=empresa)
     base, args = base_painel(inicio, fim, vendedores, movimento)
     termo = tirar_acentos(busca.strip())
     marca = marca.strip().upper()

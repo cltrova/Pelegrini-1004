@@ -21,6 +21,7 @@ const {
   dailyInsightsState,
   dashboardState,
   visaoGeralProps,
+  chamadasProdutos,
   produtosState,
   produtosTotalizadoresState,
   produtosFiltroState,
@@ -52,6 +53,7 @@ const {
   } | null },
   dashboardState: { value: undefined as unknown },
   visaoGeralProps: vi.fn(),
+  chamadasProdutos: vi.fn(),
   produtosState: {
     value: {
       produtos: [],
@@ -90,6 +92,7 @@ vi.mock('@/hooks/useCampanhas', () => ({ useCampanhas: () => campanhasState.valu
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
 vi.mock('@/hooks/useComercialProdutos', () => ({
   useComercialProdutos: (filters?: Record<string, unknown>, options?: { enabled?: boolean }) => {
+    chamadasProdutos(filters, options);
     if (options?.enabled !== undefined) return produtosFiltroState.value;
     if (filters?.ignorarEquipePadrao) return produtosTotalizadoresState.value;
     return produtosState.value;
@@ -225,11 +228,15 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       dashboardState.value = {
         origem: new Date().toISOString(), versao: 'produtos-v1',
         indicadores: { itens: 208, pedidos: 67, clientes: 49 }, serie_diaria: [],
+        ajustes_receita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
       };
       render(<MetasVendedoresPage />);
       expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
       expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
         pedidos: [], totalItens: 208, kpisGerais: expect.objectContaining({ clientesAtendidos: 49, qtdPedidos: 67 }),
+      }));
+      expect(chamadasProdutos).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+        ajustesReceita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
       }));
     } finally {
       vi.unstubAllEnvs();

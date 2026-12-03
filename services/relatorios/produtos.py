@@ -60,9 +60,15 @@ class Produtos:
         for chave in PRODUTOS_DIMENSOES:
             self._db.execute(f'CREATE TABLE IF NOT EXISTS produtos_ranking_{chave} AS '
                              f'{consulta_ranking(chave, " WHERE FALSE")}')
-        self._painel = self._db.execute('SELECT count(*) FROM duckdb_tables() WHERE table_name IN (?,?,?)',
-                                        [produtos_painel.FATOS, produtos_painel.RESUMO,
-                                         produtos_painel.RANKING]).fetchone()[0] == 3
+        tabelas_painel = [produtos_painel.FATOS, produtos_painel.RESUMO, produtos_painel.RANKING]
+        if self.empresa == '1004':
+            tabelas_painel.append(produtos_painel.CFOP_RECEITA_CT)
+        else:
+            tabelas_painel.append(produtos_painel.COMPLEMENTO_RECEITA_CCH)
+        self._painel = self._db.execute(
+            'SELECT count(*) FROM duckdb_tables() WHERE table_name IN (SELECT unnest(?::VARCHAR[]))',
+            [tabelas_painel],
+        ).fetchone()[0] == len(tabelas_painel)
 
     def close(self):
         self._db.close()

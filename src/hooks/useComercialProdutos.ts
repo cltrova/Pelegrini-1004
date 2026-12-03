@@ -34,6 +34,7 @@ import type {
   ClienteGrupoLinha,
 } from '@/types/comercialProdutos';
 import type { ComercialFilters } from '@/types/comercial';
+import type { AjustesReceitaPelegrini } from '@/hooks/useProdutosPreparados';
 
 // ----------------------------------------------------------------
 // Helpers
@@ -1159,6 +1160,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   enabled?: boolean;
   keepPreviousData?: boolean;
   consultarComissao?: boolean;
+  ajustesReceita?: AjustesReceitaPelegrini;
 }) {
   const { empresa, codEmpresaAtiva, isLoading: loadingEmpresa } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
@@ -1173,6 +1175,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   const hasEndpoint = !!(empresa?.endpoint_url || empresa?.usar_vps_intermediaria);
   const hasSource = hasJson || hasEndpoint;
   const consultarComissao = isPelegriniComercial && hasEndpoint && options?.consultarComissao !== false;
+  const ajustesReceita = options?.ajustesReceita;
 
   const query = useQuery({
     queryKey: [
@@ -1582,6 +1585,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   }, [allEscopoPelegrini, filters, codEmpresaParaFiltro10041, isContextoChevrolet10041Ativo, usarTodasFiliais1004]);
 
   const cfop6933PorVendedor1004 = useMemo(() => {
+    if (ajustesReceita) return new Map(ajustesReceita.cfop_6933.map(linha => [linha.codigo, linha.valor]));
     const mapa = new Map<string, number>();
     if (String(codEmpresaAtiva ?? '').trim() !== '1004') return mapa;
 
@@ -1601,15 +1605,17 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     }
 
     return mapa;
-  }, [allEscopoPelegrini, filters?.periodo, codEmpresaAtiva]);
+  }, [allEscopoPelegrini, filters?.periodo, codEmpresaAtiva, ajustesReceita]);
 
   const receitaOficial1004 = useMemo(() => {
     if (!consultarComissao) return null;
     const linhas = comissao1004Query.data || [];
     if (!isEmpresaPelegrini1004Like(codEmpresaAtiva) || linhas.length === 0) return null;
 
-    const detalhePorVendedor = new Map<string, DetalheReceita1004Linha>();
-    for (const p of baseReceita1004) {
+    const detalhePorVendedor = new Map<string, DetalheReceita1004Linha>(
+      ajustesReceita?.detalhes.map(linha => [linha.codigo, linha]),
+    );
+    for (const p of ajustesReceita ? [] : baseReceita1004) {
       const codigo = String((p as any).vendedor_codigo ?? '').trim();
       if (!codigo) continue;
       const atual = detalhePorVendedor.get(codigo) || {
@@ -1661,7 +1667,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       isContextoChevrolet10041Ativo,
     );
   }, [consultarComissao, comissao1004Query.data, cfop6933PorVendedor1004, baseReceita1004,
-    filters?.excluirVendedoresOcultos1004, codEmpresaAtiva, isContextoChevrolet10041Ativo]);
+    filters?.excluirVendedoresOcultos1004, codEmpresaAtiva, isContextoChevrolet10041Ativo, ajustesReceita]);
 
   const podeUsarReceitaOficial1004 = useMemo(() => {
     const codEmpresaNorm = String(codEmpresaParaFiltro10041 ?? codEmpresaAtiva ?? '').trim();
