@@ -263,6 +263,18 @@ type Parametros = {
   buscaRanking: string;
 };
 
+export function useFiltrosProdutosPreparados(empresa: string | undefined,
+  usuario: string | undefined, habilitar: boolean, versao?: string) {
+  return useQuery({
+    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao],
+    queryFn: ({ signal }) => carregar<Abas['filtros']>(
+      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal),
+    enabled: !!empresa && !!usuario && habilitar,
+    retry: false,
+    refetchInterval: 20_000,
+  });
+}
+
 export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tipo, pagina, abrirFiltros,
   codigoDetalhe, paginaRanking, buscaRanking }: Parametros) {
   const { user } = useAuth();
@@ -307,14 +319,7 @@ export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tip
     retry: false,
     refetchInterval: 20_000,
   });
-  const opcoes = useQuery({
-    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao],
-    queryFn: ({ signal }) => carregar<Abas['filtros']>(
-      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal),
-    enabled: enabled && abrirFiltros,
-    retry: false,
-    refetchInterval: 20_000,
-  });
+  const opcoes = useFiltrosProdutosPreparados(empresa, usuario, abrirFiltros, versao);
   const detalhesParams = new URLSearchParams(base);
   if (versao) detalhesParams.set('versao', versao);
   if (codigoDetalhe) detalhesParams.set('codigo', codigoDetalhe);

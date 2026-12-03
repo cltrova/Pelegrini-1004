@@ -1208,6 +1208,7 @@ export function resolveComissaoPlaceholderData<T>(
 export function useComercialProdutos(filters?: ComercialFilters, options?: {
   enabled?: boolean;
   produtosPreparados?: boolean;
+  somenteTotalizadores?: boolean;
   keepPreviousData?: boolean;
   consultarComissao?: boolean;
   ajustesReceita?: AjustesReceitaPelegrini;
@@ -1282,7 +1283,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   const usarVendedoresPreparados = consultarComissao && !!vendedoresReceitaPreparados &&
     !filters?.cliente && (!filters?.tipo || filters.tipo === 'todos') &&
     (comissaoDisponivel || estadoComissao.isFetching || (comissaoPreparada && !!erroComissao));
-  const lerProdutos = !options?.aguardarDadosPreparados && !usarVendedoresPreparados;
+  const lerProdutos = !options?.somenteTotalizadores && !options?.aguardarDadosPreparados && !usarVendedoresPreparados;
   const query = useQuery({
     queryKey: [
       'comercial-produtos',

@@ -106,6 +106,13 @@ describe('requisição de produtos do Comercial', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('não solicita itens quando a tela depende apenas dos totalizadores', () => {
+    renderHook(() => useComercialProdutos(undefined, { somenteTotalizadores: true }));
+    const itens = vi.mocked(useQuery).mock.calls.map(([q]) => q)
+      .find(q => q.queryKey[0] === 'comercial-produtos');
+    expect(itens?.enabled).toBe(false);
+  });
+
   it('pula os itens com indicadores e comissão prontos e retoma a leitura se a comissão não tiver linhas', () => {
     let comissao = [{ codigo: '63', nome: 'Fabio', faturadoAteHoje: 1000, stVenda: 0, devolucaoVenda: 10, qtdFat: 9 }];
     vi.mocked(useQuery).mockImplementation(({ queryKey }) => ({

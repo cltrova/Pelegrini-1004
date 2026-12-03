@@ -21,7 +21,8 @@ import { VisaoGeralRapida1004 } from '@/components/comercial/VisaoGeralRapida100
 import { ReceitaDetalheDialog } from '@/components/comercial/ReceitaDetalheDialog';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { useComercialTotaisIdeal } from '@/hooks/useComercialTotais';
-import { dadosProdutosAtuais, paramsReceitaPreparada, useDashboardProdutosPreparados, useDetalheVendedorPreparado } from '@/hooks/useProdutosPreparados';
+import { dadosProdutosAtuais, paramsReceitaPreparada, useDashboardProdutosPreparados, useDetalheVendedorPreparado,
+  useFiltrosProdutosPreparados } from '@/hooks/useProdutosPreparados';
 import { useDashboardPedidosPreparados, type FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
 import {
   aplicarEquipeContextualPelegrini1004AoFiltro,
@@ -110,7 +111,7 @@ const ANOS_DISPONIVEIS = ['2023', '2024', '2025', '2026'];
 
 export default function MetasVendedoresPage() {
   const queryClient = useQueryClient();
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, isGerencial } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, isGerencial, usuarioId } = useEmpresaAtiva();
   const { filialAtiva, filialNome } = useFilialSelecionada();
   const codEmpresaNorm = String(codEmpresaAtiva ?? '').trim();
   const empresaComFilial = useMemo(() => {
@@ -237,9 +238,11 @@ export default function MetasVendedoresPage() {
     !!consultaReceitaPreparada && !filtrosAplicadosParaDados?.cliente && !filtrosAplicadosParaDados?.vendedor &&
     (!filtrosAplicadosParaDados?.tipo || filtrosAplicadosParaDados.tipo === 'todos') &&
     !filtrosAplicadosParaDados?.incluirTodasFiliais1004;
-  const aguardarPainel = !!podePularItensReceita && !painelProdutos &&
+  const aguardarPainel = detalhesPreparados ? !painelAtual : !!podePularItensReceita && !painelProdutos &&
     consultaPainel.fetchStatus === 'fetching' && !consultaPainel.error;
-  const vendedoresPreparados = podePularItensReceita ? painelAtual?.vendedores_receita : undefined;
+  const vendedoresPreparados = detalhesPreparados || podePularItensReceita ? painelAtual?.vendedores_receita : undefined;
+  const filtrosDetalhes = useFiltrosProdutosPreparados(detalhesPreparados ? escopoPedidos?.empresa : undefined,
+    usuarioId, filtersOpen);
 
   const {
     produtos: produtos1004,
@@ -253,7 +256,7 @@ export default function MetasVendedoresPage() {
   } = useComercialProdutos(filtrosAplicadosParaDados, {
     enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
-    produtosPreparados: detalhesPreparados,
+    somenteTotalizadores: detalhesPreparados,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: carregarDetalheLegado ? undefined : vendedoresPreparados,
     aguardarDadosPreparados: !carregarDetalheLegado && aguardarPainel,
@@ -268,7 +271,7 @@ export default function MetasVendedoresPage() {
   } = useComercialProdutos(filtrosTotalizadores1004, {
     enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
-    produtosPreparados: detalhesPreparados,
+    somenteTotalizadores: detalhesPreparados,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: vendedoresPreparados,
     aguardarDadosPreparados: aguardarPainel,
@@ -294,12 +297,12 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingVendedoresFiltro1004,
     error: errorVendedoresFiltro1004,
   } = useComercialProdutos(filtrosVendedoresPendentes1004, {
-    enabled: filtersOpen && isPelegriniPage && !abaComDadosProprios,
+    enabled: filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados,
     keepPreviousData: false,
-    produtosPreparados: detalhesPreparados,
   });
-  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage && !abaComDadosProprios;
+  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados;
   const companyDataError = (usarPedidosPreparados ? erroPedidos : error)
+    || (detalhesPreparados ? consultaPainel.error : null)
     || (isPelegriniPage ? errorProdutos1004 || errorProdutosTotalizadores1004 : null)
     || (isEmpresa10041Page && !usarPedidosPreparados ? errorTotalizadorOficial : null)
     || (isFiltroProdutosRequired ? errorVendedoresFiltro1004 : null);
@@ -323,6 +326,11 @@ export default function MetasVendedoresPage() {
   const blockingCompanyDataError = erroPedidos || (hasResolvedData ? null : companyDataError);
 
   const vendedoresParaFiltro1004 = useMemo(() => {
+    if (detalhesPreparados) {
+      return filtrosDetalhes.data?.vendedores ?? painelAtual?.vendedores_receita.map(vendedor => ({
+        codigo: vendedor.codigo, nome: vendedor.nome || vendedor.codigo,
+      })) ?? [];
+    }
     if (!isPelegriniPage || !filtersOpen) return vendedoresDisponiveis;
     const isCarregandoPeriodo = isLoadingVendedoresFiltro1004 || isFetchingVendedoresFiltro1004;
     if (isEmpresa10041Page && isCarregandoPeriodo) return [];
@@ -338,7 +346,9 @@ export default function MetasVendedoresPage() {
     const vendedoresAplicados = montarVendedoresFiltroReceita1004(receita1004PorVendedor);
     if (vendedoresAplicados.length > 0) return vendedoresAplicados;
     return [...vendedoresDisponiveis].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [filtersOpen, isEmpresa10041Page, isLoadingVendedoresFiltro1004, isFetchingVendedoresFiltro1004, isPelegriniPage, produtosVendedoresFiltro1004, receitaPorVendedorFiltro1004, receita1004PorVendedor, vendedoresDisponiveis]);
+  }, [detalhesPreparados, filtrosDetalhes.data, painelAtual, filtersOpen, isEmpresa10041Page, isLoadingVendedoresFiltro1004,
+    isFetchingVendedoresFiltro1004, isPelegriniPage, produtosVendedoresFiltro1004, receitaPorVendedorFiltro1004,
+    receita1004PorVendedor, vendedoresDisponiveis]);
 
   const periodoCampanhas = useMemo(() => {
     if (appliedFilters?.periodo?.inicio && appliedFilters?.periodo?.fim) {
