@@ -301,6 +301,28 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     }
   });
 
+  it('reaproveita os totalizadores preparados no Comparativo, sem consultar pedidos brutos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    sessionStorage.setItem('comercial:metas:tab', 'comparativos');
+    try {
+      pedidosDashboardState.value = {
+        origem: new Date().toISOString(),
+        dados: { empresa: '1004', filial: 1, registros: 132, clientes: 30, movimentos_venda: 120, pedidos_distintos: 75,
+          vendedores: [{ codigo: '63', nome: 'Fabio', meta: '24000.00', movimentos: 120,
+            faturado: '18000.00', devolucoes: '750.00' }] },
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByRole('heading', { name: 'Fabio' })).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({
+        enabled: true, queryKey: expect.arrayContaining(['dashboard-produtos-preparados']),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('mantém a consulta dos perfis sem acesso aos pedidos preparados', async () => {
     vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
     perfilMaster.value = false;

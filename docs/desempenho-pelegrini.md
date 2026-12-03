@@ -704,3 +704,5 @@ A versão 2.14.1 (`7b318223f1347686d22c00c55440e6ec5a4fbf3d`) deixou de executar
 O atualizador de Faturados foi preparado para usar WAL antes da reconciliação inicial ou incremental. Os 14 testes de Faturados passaram. O arquivo da VPS foi atualizado sem reiniciar a carga em execução da Transmissão. A primeira rotina incremental aplicará a mudança à filial que já estava em carga.
 
 O log dos dois encaminhamentos ao executável Windows registrou três solicitações de Distribuidores com HTTP 504 entre 04:23 e 04:25 UTC. A consulta ao log às 07:22 UTC não encontrou acesso posterior. Essa verificação cobre somente os dois encaminhamentos monitorados. O pico de RAM do Windows ainda depende da medição na loja.
+
+O Comparativo do Dashboard passou a reaproveitar a consulta candidata de Pedidos Faturados e os indicadores de Produtos usados na Visão Geral. O teste mostra a projeção do vendedor com os totais preparados e confirma que a consulta de pedidos brutos fica desativada. Passaram 39 testes do Dashboard. A parte de Faturados depende da mesma opção de publicação e da liberação da réplica por casa.

@@ -132,6 +132,7 @@ export default function MetasVendedoresPage() {
   });
   
   const abaMetasDiarias = isPelegriniPage && activeTab === 'metas-diarias';
+  const usaTotalizadores = activeTab === 'visao-geral' || activeTab === 'comparativos';
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType | undefined>(
     () => getDefaultFiltersForEmpresa(codEmpresaAtiva),
   );
@@ -188,7 +189,7 @@ export default function MetasVendedoresPage() {
       : undefined;
   const configPedidosPreparados = import.meta.env.VITE_DASHBOARD_PEDIDOS_PREPARADOS;
   const usarPedidosPreparados = !!escopoPedidos && (configPedidosPreparados === 'true' || configPedidosPreparados === escopoPedidos.empresa) &&
-    (isMaster || isGerencial) && activeTab === 'visao-geral' &&
+    (isMaster || isGerencial) && usaTotalizadores &&
     !!filtrosAplicadosParaDados?.periodo?.inicio && !!filtrosAplicadosParaDados.periodo.fim &&
     !filtrosAplicadosParaDados.cliente && !filtrosAplicadosParaDados.uf && !filtrosAplicadosParaDados.incluirTodasFiliais1004 &&
     (isEmpresa10041Page || (vendedoresPedidos.length > 0 && vendedoresPedidos.every(codigo =>
@@ -220,7 +221,7 @@ export default function MetasVendedoresPage() {
   }, [appliedFilters, hoje, periodoDisponivel]);
   const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
   const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
-    activeTab === 'visao-geral' && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
+    usaTotalizadores && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
   const consultaPainel = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
   const { data: painelProdutos } = consultaPainel;
   const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
