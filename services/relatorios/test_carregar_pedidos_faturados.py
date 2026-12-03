@@ -1,4 +1,5 @@
 from contextlib import closing, contextmanager
+import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -60,6 +61,18 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(primeira['dados']['vendas'], Decimal('40.20'))
             self.assertEqual(primeira['dados']['devolucoes'], Decimal('10.05'))
             self.assertEqual(consultar(diretorio,'10041',2,fim=DIA,agora=agora)['dados']['vendas'], Decimal('20.10'))
+            dashboard = consultar(diretorio,'10041',2,visao='dashboard',agora=agora)['dados']
+            self.assertEqual(dashboard, dict(empresa='10041', filial=2, registros=3, clientes=1,
+                movimentos_venda=2, pedidos_distintos=1, vendedores=[
+                    dict(codigo='11', nome='Vendedora', meta=Decimal('1200.00'), movimentos=2,
+                         faturado=Decimal('40.20'), devolucoes=Decimal('10.05')),
+                ]))
+            so_devolucoes = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['11'],
+                                     movimento=1,agora=agora)['dados']
+            self.assertEqual((so_devolucoes['registros'],so_devolucoes['movimentos_venda']), (1,0))
+            self.assertEqual(so_devolucoes['vendedores'][0]['meta'], 0)
+            sem_vendas = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['99'],agora=agora)['dados']
+            self.assertEqual((sem_vendas['registros'],sem_vendas['vendedores']), (0,[]))
             with self.assertRaises(RelatorioVencido):
                 consultar(diretorio,'10041',2,agora=agora+timedelta(seconds=60))
             with self.assertRaises(VersaoTrocada):
@@ -78,6 +91,12 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(filial_invalida.exception.code,422)
             with urlopen(Request(url+'2&limit=1',headers=auth),timeout=2) as resposta:
                 self.assertEqual(resposta.headers['X-Data-Version'], primeira['versao'])
+            with urlopen(Request(url+'2&visao=dashboard&movimento=2',headers=auth),timeout=2) as resposta:
+                self.assertEqual(resposta.headers['X-Data-Version'], primeira['versao'])
+                self.assertEqual(json.load(resposta)['movimentos_venda'], 2)
+            with self.assertRaises(HTTPError) as filtro_invalido:
+                urlopen(Request(url+'2&visao=lista&movimento=2',headers=auth),timeout=2)
+            self.assertEqual(filtro_invalido.exception.code,422)
 
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)
@@ -101,6 +120,33 @@ class CarregarFaturadosTest(TestCase):
                 db.execute('PRAGMA user_version=0')
             preparar(db)
             self.assertEqual(len(list(ler_fatos(db,DIA,ultimo))), 3)
+
+    def test_dashboard_soma_a_maior_meta_de_cada_mes_com_venda(self):
+        with TemporaryDirectory() as pasta:
+            diretorio = Path(pasta)
+            venda = movimento(7)
+            janeiro = (*venda[:3], 32, venda[4] + timedelta(days=31), *venda[5:-1], 8)
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db:
+                preparar(db)
+                with db:
+                    db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,1)',
+                               ('10041',2,'origem',2,ORIGEM.isoformat()))
+                    db.executemany('INSERT INTO metas VALUES (?,?)', [
+                        ('2026-12','[[2,1,11,"1200.00"],[2,2,11,"1000.00"]]'),
+                        ('2027-01','[[2,1,11,"2000.00"]]'),
+                        ('2027-02','[[2,1,11,"4000.00"]]'),
+                    ])
+                    _gravar_pagina(db, [venda, janeiro])
+                    _atualizar_fatos(db, [(2,31),(2,32)])
+                itens = apurar('10041',ler_linhas(db,DIA,date(2027,3,1)),ler_metas_locais(db,'2026-12','2027-02'))
+            esperado = {}
+            for item in itens:
+                mes = item['data_faturamento'].strftime('%Y-%m')
+                esperado[mes] = max(esperado.get(mes,0),item['MetaVendedor'])
+            totais = consultar(diretorio,'10041',2,visao='dashboard',agora=ORIGEM)['dados']
+            self.assertEqual(totais['movimentos_venda'],len(itens))
+            self.assertEqual(totais['vendedores'][0]['meta'],sum(esperado.values()))
+            self.assertEqual(totais['vendedores'][0]['meta'],Decimal('3200.00'))
 
     def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
         velha = movimento(7)

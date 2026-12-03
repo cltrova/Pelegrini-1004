@@ -46,7 +46,7 @@ FILTROS_CARTEIRA = (PARAMETROS - {'inicio', 'fim'}) | RECORTE_CARTEIRA | {
     'cod_empresa', 'visao', 'busca', 'classificacao', 'ordem', 'direcao'}
 FILTROS_COBRANCA = (PARAMETROS - {'inicio', 'fim'}) | {'cod_empresa', 'visao', 'gatilhos'}
 FILTROS_PEDIDOS_ABERTOS = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim', 'operacao_de', 'operacao_ate'}
-FILTROS_PEDIDOS_FATURADOS = PARAMETROS | {'cod_empresa'}
+FILTROS_PEDIDOS_FATURADOS = PARAMETROS | {'cod_empresa', 'visao', 'vendedores', 'movimento'}
 FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', 'vendedor_final',
     'deduzir_devolucao', 'calcula_st', 'exibir_margem', 'dias_uteis'}
 
@@ -437,7 +437,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     if 'cod_empresa' not in params:
                         raise ValueError('Informe a filial física dos pedidos faturados')
                     resultado = consultar(base, empresa, int(params['cod_empresa']), inicio=inicio, fim=fim,
-                                          limite=limit, offset=offset, versao=versao)
+                                          limite=limit, offset=offset, versao=versao, visao=params.get('visao', 'lista'),
+                                          vendedores=json.loads(params.get('vendedores', '[]')),
+                                          movimento=int(params['movimento']) if 'movimento' in params else None)
                 elif url.path == ROTA_COMISSOES:
                     resultado = consultar_comissoes(base, empresa, inicio, fim, params)
                 elif url.path == ROTA_RESUMO:
