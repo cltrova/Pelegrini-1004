@@ -12,7 +12,7 @@ from time import sleep
 from carregar_estoque import iniciar_leitura
 from estoque_rsys import ESCOPOS
 from pedidos_faturados import Somatorio, agrupar_documento
-from pedidos_faturados_rsys import (CHAVES, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
+from pedidos_faturados_rsys import (CHAVES, MAX_DIAS_LOTE, MAX_LINHAS, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
                                     mudancas, proximo_dia, reler_documentos, tem_notas)
 from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
 from vendedores_pelegrini import vendedor_chevrolet
@@ -164,6 +164,12 @@ def _leitura(conectar_fonte, empresa, estado):
         cur.execute('ROLLBACK TRANSACTION')
 
 
+def _ajustar_janela(dias, linhas):
+    alvo = MAX_LINHAS * 4 // 5
+    projetado = dias * alvo // linhas if linhas else 2 * dias
+    return max(1, min(MAX_DIAS_LOTE, 2 * dias, projetado))
+
+
 def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais or
             not 1 <= pausa <= 60 or (max_lotes is not None and not 1 <= max_lotes <= 10_000)):
@@ -182,6 +188,7 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
     if (estado['empresa'], estado['filial']) != (empresa, filial):
         raise ValueError('O arquivo pertence a outra filial')
     concluidos = 0
+    janela = JANELA_DIAS
     while estado['proximo'] is not None:
         marco = date.fromisoformat(estado['proximo'])
         ultimo = date.fromisoformat(estado['ultimo'])
@@ -196,7 +203,7 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
                 proximo = None
                 if inicio is not None and inicio <= ultimo:
                     mes_seguinte = date(inicio.year+(inicio.month == 12), inicio.month % 12+1, 1)
-                    fim = min(inicio+timedelta(days=JANELA_DIAS), ultimo+timedelta(days=1), mes_seguinte)
+                    fim = min(inicio+timedelta(days=janela), ultimo+timedelta(days=1), mes_seguinte)
                     mes = inicio.isoformat()[:7]
                     if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
                         _gravar_metas(db, cur, mes)
@@ -206,6 +213,9 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
                         gravadas += len(pagina)
                     if fim <= ultimo:
                         proximo = fim.isoformat()
+                    dias = (fim - inicio).days
+                    if dias == janela or gravadas >= MAX_LINHAS:
+                        janela = _ajustar_janela(dias, gravadas)
             _atualizar_fatos(db, notas)
             db.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
         concluidos += 1

@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from carregar_pedidos_faturados import (_atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
+from carregar_pedidos_faturados import (_ajustar_janela, _atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
                                         ler_linhas, ler_metas_locais, preparar, sincronizar)
 from conferir_carga_comissoes import pronta
 from consulta_pedidos_faturados import consultar
@@ -39,6 +39,44 @@ def fonte(*_):
 
 
 class CarregarFaturadosTest(TestCase):
+    def test_ajusta_janela_e_preserva_fatos_e_metas_na_virada_do_mes(self):
+        primeiro = date(2026, 11, 1)
+        ultimo = date(2026, 12, 30)
+        dias = [primeiro, date(2026, 11, 15), date(2026, 11, 30), date(2026, 12, 1), ultimo]
+        brutos = []
+        for numero, dia in enumerate(dias, 1):
+            linha = list(movimento(numero))
+            linha[3], linha[4] = numero, datetime.combine(dia, datetime.min.time())
+            brutos.append(tuple(linha))
+
+        def proximo(_cursor, _empresa, _filial, desde=None, *, descendente=False):
+            return (ultimo if descendente else
+                    next((dia for dia in dias if desde is None or dia >= desde), None))
+
+        def paginas(_cursor, _empresa, _filial, inicio, fim):
+            yield [linha for linha in brutos if inicio <= linha[4].date() < fim]
+
+        with (closing(sqlite3.connect(':memory:')) as db,
+              patch('carregar_pedidos_faturados._leitura', fonte),
+              patch('carregar_pedidos_faturados.tem_notas', return_value=True),
+              patch('carregar_pedidos_faturados.proximo_dia', side_effect=proximo),
+              patch('carregar_pedidos_faturados.ler_metas', return_value=[META]) as metas,
+              patch('carregar_pedidos_faturados.ler_paginas', side_effect=paginas) as ler,
+              patch('carregar_pedidos_faturados.sleep') as pausas):
+            carregar(db, '10041', 2, None)
+            self.assertEqual([(args[-2], args[-1]) for args, _ in ler.call_args_list], [
+                (primeiro, date(2026, 11, 15)),
+                (date(2026, 11, 15), date(2026, 12, 1)),
+                (date(2026, 12, 1), date(2026, 12, 29)),
+                (ultimo, ultimo + timedelta(days=1)),
+            ])
+            self.assertEqual(metas.call_count, 2)
+            self.assertEqual([args for args, _ in pausas.call_args_list], [(8,), (8,), (8,)])
+            self.assertEqual(list(ler_linhas(db, primeiro, ultimo + timedelta(days=1))),
+                             [list(linha[:-1]) for linha in brutos])
+            self.assertIsNone(estado_atual(db)['proximo'])
+        self.assertEqual(_ajustar_janela(14, 5600), 10)
+
     def test_consulta_paginada_conserva_o_recorte_total_e_recusa_filial_invalida(self):
         with TemporaryDirectory() as pasta:
             diretorio = Path(pasta)

@@ -6,6 +6,7 @@ from produtos_rsys import KEYS, MAX_DOCUMENTS, RecargaNecessaria, lotes
 
 
 MAX_LINHAS = 5000
+MAX_DIAS_LOTE = 31
 SEM_MOVIMENTO = -2_147_483_649
 CHAVES = {nome: KEYS[nome] for nome in ('NotasFiscais','MovEstoque','MovEstoqueImposto','Pedidos','Operacoes',
                                        'Entidades','Vendedores','Cidades','Empresas')}
@@ -59,7 +60,7 @@ def proximo_dia(cursor, empresa, filial, inicio=None, *, descendente=False):
 
 def ler_paginas(cursor, empresa, filial, inicio, fim, *, lote=MAX_LINHAS):
     _filial(empresa, filial)
-    if (type(inicio) is not date or type(fim) is not date or inicio.year < 1753 or not 1 <= (fim-inicio).days <= 31
+    if (type(inicio) is not date or type(fim) is not date or inicio.year < 1753 or not 1 <= (fim-inicio).days <= MAX_DIAS_LOTE
             or type(lote) is not int or not 1 <= lote <= MAX_LINHAS):
         raise ValueError('Intervalo inválido de pedidos faturados')
     parametros = (filial, inicio, fim)
