@@ -111,6 +111,8 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
                     consultar_http(f'cod_empresa_bi=1004&{query}&versao=antiga', 409)
                     dados = consultar_http(f'cod_empresa_bi=1004&{query}', 200)
                     self.assertEqual([l['grupo'] for l in dados], ['Pesado', 'Leve', 'Antigo'])
+                    compacto = consultar_http(f'cod_empresa_bi=1004&{query}&formato=compacto', 200)
+                    self.assertEqual([dict(zip(compacto['colunas'], linha)) for linha in compacto['linhas']], dados)
                     filtrados = consultar_http(f'cod_empresa_bi=1004&{query}&pedidos_abertos=false', 200)
                     self.assertEqual(filtrados[0]['valor_estoque'], 225)
                     relogio.now.return_value = agora.replace(minute=52)

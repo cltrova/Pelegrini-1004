@@ -48,6 +48,7 @@ describe('buildDistributorEvolutionPath', () => {
       imputar_transferencia_venda: 'true',
       operacao_de: '7',
       operacao_ate: '8',
+      formato: 'compacto',
     });
   });
 });

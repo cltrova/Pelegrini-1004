@@ -45,6 +45,7 @@ export function buildPreparedDistributorEvolutionPath(filters: DistributorEvolut
     pedidos_abertos: String(filters.considerarPedidosAbertos),
     transferencias: String(filters.considerarTransferenciaCompra),
     imputar_transferencia_venda: String(filters.imputarTransferenciaVenda),
+    formato: 'compacto',
   });
   return `/api/operacional/preparado/distribuidores?${params}`;
 }

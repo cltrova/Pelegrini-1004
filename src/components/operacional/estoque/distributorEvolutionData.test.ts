@@ -44,6 +44,12 @@ describe('distributorEvolutionData', () => {
     ]);
   });
 
+  it('preserva os indicadores no formato compacto da VPS', () => {
+    const item = { mes: '2026-08', marca: 'ZF', valor_estoque: 1234.5678, prazo_medio_compra: null };
+    expect(normalizeDistributorRows({ colunas: Object.keys(item), linhas: [Object.values(item)] }))
+      .toEqual(normalizeDistributorRows([item]));
+  });
+
   it('mantem indicadores monetarios indisponiveis como null na consolidacao', () => {
     const result = buildDistributorEvolution(normalizeDistributorRows([{
       mes: '2026-08', marca: 'ZF', cod_grupo: '1', grupo: 'ZF Pesado',

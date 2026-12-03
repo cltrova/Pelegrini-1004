@@ -40,7 +40,7 @@ FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo',
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DISTRIBUIDORES = {'cod_empresa_bi', 'inicio', 'fim', 'marcas', 'operacao_de', 'operacao_ate',
-                        'transferencias', 'pedidos_abertos', 'imputar_transferencia_venda', 'versao'}
+                        'transferencias', 'pedidos_abertos', 'imputar_transferencia_venda', 'versao', 'formato'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
                              'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte',
@@ -456,8 +456,12 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     )}
                     if any(valor not in ('true', 'false') for valor in opcoes.values()):
                         raise ValueError('Opção de Distribuidores inválida')
+                    formato = params.get('formato', 'registros')
+                    if formato not in ('registros', 'compacto'):
+                        raise ValueError('Formato de Distribuidores inválido')
                     marcas = tuple(params['marcas'].split(',')) if 'marcas' in params else MARCAS
-                    chave = (base, 'distribuidores', tuple(sorted((k,v) for k,v in params.items() if k != 'versao')))
+                    chave = (base, 'distribuidores',
+                             tuple(sorted((k,v) for k,v in params.items() if k not in ('versao', 'formato'))))
                     resultado = cache_distribuidores.obter(chave, lambda: consultar_distribuidores(
                         *base[:2], inicio, fim, marcas=marcas, operacao_de=int(params.get('operacao_de', '0')),
                         operacao_ate=int(params.get('operacao_ate', '99999')), instante=datetime.now(timezone.utc),
@@ -465,6 +469,12 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                         **{nome: valor == 'true' for nome, valor in opcoes.items()}))
                     if versao and versao != resultado['versao']:
                         raise VersaoTrocada('Abra o relatório com as fontes atuais')
+                    if formato == 'compacto':
+                        registros = resultado['dados']
+                        colunas = list(registros[0]) if registros else []
+                        resultado = {**resultado, 'dados': {
+                            'colunas': colunas, 'linhas': [list(registro.values()) for registro in registros],
+                        }}
                 elif url.path in (ROTA_DRE, ROTA_RESULTADO_DFC):
                     from dre_contabil import consultar as consultar_dre
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None

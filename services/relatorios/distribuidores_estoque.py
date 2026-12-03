@@ -35,13 +35,14 @@ def classificar(marca, grupo):
 
 def _catalogo(db):
     itens = {}
-    for produto, registro in db.execute('SELECT produto,registro FROM itens WHERE filial=?', (FILIAL,)):
-        item = json.loads(registro)
-        grupo = str(item.get('grupo') or '').strip() or 'Sem grupo'
-        marca = classificar(item.get('marca'), grupo)
+    for produto, fabricante, nome_grupo, codigo_grupo in db.execute('''SELECT produto,
+            json_extract(registro,'$.marca'),json_extract(registro,'$.grupo'),json_extract(registro,'$.cod_grupo_produto')
+            FROM itens WHERE filial=?''', (FILIAL,)):
+        grupo = str(nome_grupo or '').strip() or 'Sem grupo'
+        marca = classificar(fabricante, grupo)
         if marca is None:
             continue
-        chave = (marca, str(item.get('cod_grupo_produto') or ''), grupo)
+        chave = (marca, str(codigo_grupo or ''), grupo)
         if itens.setdefault(produto, chave) != chave:
             raise RelatorioVencido('Produto com mais de uma classificação de distribuidor')
     return itens
