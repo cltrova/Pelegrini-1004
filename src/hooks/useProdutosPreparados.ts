@@ -93,6 +93,49 @@ function paramsDaConsulta(empresa: string | undefined, filtros: ComercialFilters
 
 export type ReceitaLinha = Partial<ProdutoItem> & Pick<ProdutoItem, 'id' | 'tipo' | 'descricao'>;
 
+export type PontoDiarioDashboard = { dia: string; codigo: string | null; nome: string | null; realizado: number };
+export type AjustesReceitaPelegrini = {
+  cfop_6933: { codigo: string; valor: number }[];
+  detalhes: { codigo: string; nome: string; total: number; devolucoes: number; qtdFat: number; corrigido: number }[];
+};
+export type VendedorReceitaPreparado = { codigo: string; pedidos: number; devolucoes: number };
+
+type DashboardProdutos = {
+  indicadores: { itens: number; clientes: number; pedidos: number };
+  serie_diaria: PontoDiarioDashboard[];
+  ajustes_receita: AjustesReceitaPelegrini;
+  vendedores_receita: VendedorReceitaPreparado[];
+};
+
+export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undefined,
+  filtros: ComercialFilters | undefined, mes?: string) {
+  const { user } = useAuth();
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  params.set('painel', 'dashboard');
+  if (mes) params.set('mes_grafico', mes);
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  const consulta = params.toString();
+  const habilitado = !!empresa && !!user && !!filtros?.periodo?.inicio && !!filtros.periodo.fim;
+  return useQuery({
+    queryKey: ['dashboard-produtos-preparados', user?.id, consulta],
+    queryFn: async ({ signal }) => {
+      const painel = await carregar<DashboardProdutos>(`${rota}?${consulta}`, user!.id, signal);
+      if (!painel.indicadores || !Array.isArray(painel.serie_diaria) ||
+        !Array.isArray(painel.ajustes_receita?.cfop_6933) || !Array.isArray(painel.ajustes_receita?.detalhes) ||
+        !Array.isArray(painel.vendedores_receita) || !painel.vendedores_receita.every(linha =>
+          typeof linha.codigo === 'string' && Number.isSafeInteger(linha.pedidos) && Number.isFinite(linha.devolucoes)) ||
+        ![painel.indicadores.itens, painel.indicadores.clientes, painel.indicadores.pedidos].every(Number.isSafeInteger)) {
+        throw new ConsultaProdutosErro(503);
+      }
+      return painel;
+    },
+    enabled: habilitado,
+    staleTime: 5_000,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
 type ReceitaPagina = {
   linhas: ReceitaLinha[];
   total: number;
