@@ -830,3 +830,11 @@ Na verificação em produção após a troca, quatro consultas com uma versão m
 #### Limite de memória do SQL Server da Pelegrini
 
 O SQL Server 2012 tinha limite de 26.000 MiB, aproximadamente 25.314 MiB de RAM física em uso e 910 MiB disponíveis no Windows antes da alteração. O cache de páginas do banco era o maior consumidor interno, com 23.632 MiB. O limite foi reduzido para 24.576 MiB sem reiniciar o SQL Server. Três amostras após o ajuste registraram de 1.662 a 1.671 MiB disponíveis no Windows, sem indicação de pressão de memória do processo e sem consultas esperando concessão de memória. As amostras cobrem o período imediato após a mudança.
+
+#### Abertura do Dashboard da Chevrolet
+
+Em 03/12, às 08h50, o Dashboard exibiu erro na versão 2.14.8. No mesmo intervalo, a consulta de Produtos da Chevrolet retornou HTTP 500 ao conectar ao SQL Server. A versão publicada 2.14.10 (`e4767187b13fb6983b71bbe486ef6a74196ee0b8`) usa a réplica da VPS também quando precisa das linhas de Produtos para completar o Dashboard e seus filtros. A tela de erro permite tentar de novo e uma falha transitória na réplica recebe uma tentativa automática adicional.
+
+O atualizador passou a reaproveitar os agregados quando os documentos notificados não removem nem inserem linhas no relatório. Um ciclo lento que termine com uma leitura vencida conserva o marcador confirmado, e os endpoints continuam conferindo o frescor antes de servir. O serviço recebeu mais espaço para o cache na VPS. Passaram 17 testes de Produtos em Python. Os testes da interface registraram 52 aprovações e uma falha em Campanhas que também foi reproduzida no código anterior.
+
+Três rodadas com as rotas internas de produção para o período de 1 a 3 de dezembro retornaram nove respostas HTTP 200. O painel de Produtos levou de 0,112 a 0,535 s, as linhas de Produtos de 0,067 a 0,379 s e o painel de Pedidos Faturados de 0,009 a 0,016 s. A aba do navegador interno aguardava autenticação para o teste da interface.

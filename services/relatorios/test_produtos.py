@@ -61,11 +61,18 @@ class ProdutosTest(unittest.TestCase):
 
     def test_no_changes_advance_watermark_and_keep_the_pagination_version(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])
+        self.base.preparar_painel()
         anterior = self.base.estado()
         self.base.publicar(self.snapshot(2), [], documentos=set(), esperado=anterior)
         self.assertEqual(self.base.estado()[0], anterior[0])
         self.assertEqual(self.base.estado()[1], self.snapshot(2).origem)
         self.assertEqual(self.base.estado()[3], 2)
+        with patch.object(self.base, '_preparar_historico', side_effect=AssertionError), \
+                patch('produtos.produtos_painel.atualizar', side_effect=AssertionError):
+            self.base.publicar(self.snapshot(3), [], documentos={(2, 999)}, esperado=self.base.estado())
+        self.assertEqual(self.base.estado()[0], anterior[0])
+        self.assertEqual(self.base.estado()[3], 3)
+        self.assertEqual(self.base.consultar(None, None, 0, 10, versao=anterior[0])['total'], 1)
 
     def test_raw_pages_keep_filtered_count_and_verify_version(self):
         dia = date(2026, 11, 24)

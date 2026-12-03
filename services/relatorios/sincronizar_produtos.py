@@ -111,7 +111,9 @@ def sincronizar(base, conectar_banco, *, carga=False, cobertura=(None, None), le
                 cursor.execute('ROLLBACK TRANSACTION')
                 fim_sql = perf_counter()
 
-            copiados = base.publicar(snapshot, extrair(), documentos=documentos, cobertura=cobertura, esperado=esperado)
+            # O estado publicado guarda a hora da leitura. As rotas verificam o frescor ao servir.
+            copiados = base.publicar(snapshot, extrair(), documentos=documentos, cobertura=cobertura,
+                                     esperado=esperado, verificar_idade=carga)
     versao, _, _, _, total, _, _, confirmado, proximo = base.estado()
     return {'empresa': base.empresa, 'versao': versao, 'origem': snapshot.origem.isoformat(), 'total': total,
             'copiados': copiados, 'documentos_alterados': len(documentos) if documentos is not None else None,

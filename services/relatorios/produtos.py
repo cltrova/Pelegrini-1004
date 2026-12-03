@@ -210,6 +210,7 @@ class Produtos:
                     if atual != esperado or (atual and atual[1] >= snapshot.origem):
                         raise RecargaNecessaria('A base de Produtos avançou durante a leitura')
                     versao = uuid4().hex
+                    mudou = documentos is None or inseridos > 0
                     if documentos is None:
                         db.execute('DELETE FROM produtos')
                         total = inseridos
@@ -219,15 +220,18 @@ class Produtos:
                                    'unnest(?)::BIGINT documento', [tipos, codigos])
                         filtro = ' USING alterados a WHERE produtos.documento=a.documento AND produtos.tipo=a.tipo'
                         removidos = db.execute('DELETE FROM produtos' + filtro).fetchone()[0]
+                        mudou = mudou or removidos > 0
                         total = atual[4] - removidos + inseridos
                     else:
-                        versao, total = atual[0], atual[4]
+                        total = atual[4]
+                    if not mudou:
+                        versao = atual[0]
                     self._carregar_csv(db, arquivo, inseridos)
                     if confirmado and cobertura == (None, None) and (
-                        documentos is None or documentos or not db.execute('SELECT 1 FROM produtos_totais').fetchone()
+                        mudou or not db.execute('SELECT 1 FROM produtos_totais').fetchone()
                     ):
                         self._preparar_historico(db)
-                    if self._painel and (documentos is None or documentos):
+                    if self._painel and mudou:
                         produtos_painel.atualizar(db, self.empresa, alterados=bool(documentos))
                     if self._painel:
                         produtos_painel.preparar_serie(db, self.empresa)
