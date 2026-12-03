@@ -823,6 +823,8 @@ A versão 2.14.9 (`a0550902fe6bc592032a63f101e68afa1f508d36`) lê o último rela
 
 Em três consultas HTTP isoladas com o relatório real de 62.285 clientes e uma atualização em curso simulada, a API publicada devolveu o mesmo conteúdo e o horário antigo em 0,692, 0,699 e 0,717 s. Com a versão preparada vigente, a mesma consulta interna de produção levou 0,665 s. O primeiro ciclo dedicado refez a Carteira em 32 s sob carga, enquanto o relatório anterior continuou disponível. Passaram 15 testes do serviço e 23 da interface.
 
+A réplica passou a indexar somente os fatos elegíveis para a primeira compra da Chevrolet. Em uma cópia isolada, a consulta das 62.285 primeiras compras devolveu as mesmas datas e passou de 292 ms para 136 ms. O plano na réplica de produção confirmou o uso do novo índice, com a atualização incremental em execução.
+
 #### Limite de memória do SQL Server da Pelegrini
 
 O SQL Server 2012 tinha limite de 26.000 MiB, aproximadamente 25.314 MiB de RAM física em uso e 910 MiB disponíveis no Windows antes da alteração. O cache de páginas do banco era o maior consumidor interno, com 23.632 MiB. O limite foi reduzido para 24.576 MiB sem reiniciar o SQL Server. Três amostras após o ajuste registraram de 1.662 a 1.671 MiB disponíveis no Windows, sem indicação de pressão de memória do processo e sem consultas esperando concessão de memória. As amostras cobrem o período imediato após a mudança.
