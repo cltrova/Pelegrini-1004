@@ -105,7 +105,7 @@ export default function ResumoPage() {
   ), [duplicatas, diagnostico.data?.anos, anosDosTitulos, escopoDosTitulos]);
 
   const showResults = hasSearched && visaoLegada && !isLoading && hasSource && !error;
-  const showTabs = showResults || (hasSearched && detalhesPreparados) || (titulosPreparados && !detalhesPreparados);
+  const showTabs = showResults || titulosPreparados;
   const painel = diagnosticoPreparado ? diagnostico.data : {
     kpis, clientes: clientesAnalytics, aging, projecao, pdd, alertas, funil,
   };
@@ -127,7 +127,9 @@ export default function ResumoPage() {
       value={activeTab}
       onValueChange={aba => {
         setActiveTab(aba);
-        if (!hasSearched && titulosPreparados && ['duplicatas', 'agente', 'acompanhamento'].includes(aba)) {
+        if (!hasSearched && titulosPreparados &&
+            (['duplicatas', 'agente', 'acompanhamento'].includes(aba) ||
+             (detalhesPreparados && ['pedidos', 'clientes'].includes(aba)))) {
           markSearched();
         }
       }}
@@ -222,7 +224,7 @@ export default function ResumoPage() {
       {hasSearched && visaoPreparada && usuarioId && (
         <TabsContent value={visaoPreparada} className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
           <ResumoDetalhesPreparados key={JSON.stringify([codigo, usuarioId, visaoPreparada, aplicados])}
-            visao={visaoPreparada === 'duplicatas' && !detalhesPreparados ? 'titulos' : visaoPreparada}
+            visao={visaoPreparada === 'duplicatas' ? 'titulos' : 'lista-pedidos'}
             empresa={codigo} usuario={usuarioId} filtros={aplicados} atualizacao={atualizacao} onAnos={atualizarAnosDosTitulos} />
         </TabsContent>
       )}
