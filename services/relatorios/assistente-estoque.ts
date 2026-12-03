@@ -3,10 +3,11 @@ import { gunzipSync } from 'node:zlib';
 import {
   buildContext, type StockAssistantMovement, type StockAssistantProduct,
 } from '../../src/components/operacional/estoque/assistantContext.ts';
-import { buildStockActionInsights } from '../../src/components/operacional/estoque/assistantInsights.ts';
+import { buildStockActionInsights, type StockActionInsight } from '../../src/components/operacional/estoque/assistantInsights.ts';
 
 const SOURCE_TTL_MS = 60_000;
 const CACHE_TTL_MS = 15_000;
+const dataCivil = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
 type EstoqueLinha = [filial: number, codigo: number, nomeFilial: string, produto: string, marca: string, grupo: string,
   fornecedor: string, abc: string, quantidade: number, valor: number, custo: number, venda: string | null,
@@ -42,7 +43,9 @@ function vigente(origem: string) {
   return idade >= 0 && idade < SOURCE_TTL_MS;
 }
 
-async function carregar(porta: number, token: string, empresa: string) {
+type Preparado = { origem: string; versao: string; dia: string; contexto: string; insights: StockActionInsight[] };
+
+async function carregar(porta: number, token: string, empresa: string, anterior?: Preparado): Promise<Preparado> {
   const busca = new URLSearchParams({ cod_empresa_bi: empresa });
   const resposta = await new Promise<IncomingMessage>((resolve, reject) => {
     const consulta = get(`http://127.0.0.1:${porta}/interno/relatorios/estoque-assistente?${busca}`, {
@@ -56,6 +59,11 @@ async function carregar(porta: number, token: string, empresa: string) {
   if (resposta.statusCode !== 200 || !vigente(origem) || !versao) {
     resposta.resume();
     throw new Error('Dados do Assistente indisponíveis');
+  }
+  const dia = dataCivil.format(new Date());
+  if (anterior?.versao === versao && anterior.dia === dia) {
+    for await (const _ of resposta) { /* Descarta o corpo de uma versão já calculada. */ }
+    return { ...anterior, origem };
   }
   const gzip = resposta.headers['content-encoding'] === 'gzip';
   const limite = (gzip ? 12 : 64) * 1024 * 1024;
@@ -71,24 +79,23 @@ async function carregar(porta: number, token: string, empresa: string) {
   const { estoque, giro } = normalizar(JSON.parse(corpo.toString('utf8')) as Fonte, Number(empresa));
   const agora = new Date();
   return {
-    origem, versao, contexto: buildContext(estoque, giro, agora),
+    origem, versao, dia, contexto: buildContext(estoque, giro, agora),
     insights: buildStockActionInsights(estoque, giro, agora),
   };
 }
 
 export function criarFonteAssistenteEstoque(porta: number, token: string) {
-  type Preparado = Awaited<ReturnType<typeof carregar>>;
   const cache = new Map<string, { resultado: Preparado; expira: number }>();
   const consultas = new Map<string, Promise<Preparado>>();
 
-  return async (empresa: string) => {
+  return async (empresa: string, renovar = false) => {
     const existente = cache.get(empresa);
-    if (existente && existente.expira > Date.now() && vigente(existente.resultado.origem)) {
+    if (!renovar && existente && existente.expira > Date.now() && existente.resultado.dia === dataCivil.format(new Date()) && vigente(existente.resultado.origem)) {
       return existente.resultado;
     }
     const emAndamento = consultas.get(empresa);
     if (emAndamento) return emAndamento;
-    const consulta = carregar(porta, token, empresa).then(resultado => {
+    const consulta = carregar(porta, token, empresa, existente?.resultado).then(resultado => {
       if (!vigente(resultado.origem)) throw new Error('Dados do Assistente vencidos');
       cache.set(empresa, { resultado, expira: Date.now() + CACHE_TTL_MS });
       return resultado;

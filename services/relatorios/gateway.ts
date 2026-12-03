@@ -50,7 +50,7 @@ export function createReportsGateway(token: string, port: number, env = process.
   }
 
   const consultarAssistente = criarFonteAssistenteEstoque(stockPort, token);
-  return createServer(async (incoming, outgoing) => {
+  const gateway = createServer(async (incoming, outgoing) => {
     outgoing.setHeader('Cache-Control', 'private, no-store');
     outgoing.setHeader('X-Content-Type-Options', 'nosniff');
     incoming.resume();
@@ -172,6 +172,17 @@ export function createReportsGateway(token: string, port: number, env = process.
     internal.setTimeout(5_000, () => internal.destroy());
     internal.end();
   });
+  const empresaAquecida = env.RELATORIOS_ESTOQUE_ASSISTENTE_AQUECER;
+  if (empresaAquecida === '1004' || empresaAquecida === '10041') {
+    gateway.once('listening', () => {
+      const renovar = () => { void consultarAssistente(empresaAquecida, true).catch(() => {}); };
+      renovar();
+      const timer = setInterval(renovar, 10_000);
+      timer.unref();
+      gateway.once('close', () => clearInterval(timer));
+    });
+  }
+  return gateway;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
