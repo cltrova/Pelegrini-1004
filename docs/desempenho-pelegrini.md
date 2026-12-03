@@ -765,3 +765,9 @@ Na versão 2.14.7, a sessão Master abriu as seis abas do Resumo Financeiro sem 
 | Faturado a Receber | 3,197 s | 3,216 s |
 | Agente, primeira abertura da fila | 1,386 s | 0,880 s |
 | Acompanhamento | 0,706 s | 0,699 s |
+
+Comparativos da Transmissão exibiu os cenários do histórico completo em 2,204 s. A consulta de Pedidos Faturados retornou HTTP 200 em 2,036 s.
+
+#### Preparo dos totais históricos da Chevrolet
+
+A VPS passou a guardar os totais de todo o histórico da Chevrolet que alimentam Visão geral e Comparativos sem filtro de vendedor ou de movimento. Em uma cópia isolada com 258.692 registros até setembro de 2016, a primeira leitura sem preparo levou 8,454 s. O processo em segundo plano calculou o resultado em 2,049 s e três leituras do mesmo conteúdo levaram aproximadamente 1 ms cada. Os totais, a versão e o instante de origem coincidiram. Passaram 15 testes, incluindo o acesso com filtros de vendedor e de devoluções. A ativação da interface aguarda a conciliação da carga e a validação da API nas duas filiais físicas.
