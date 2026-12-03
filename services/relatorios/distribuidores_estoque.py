@@ -14,7 +14,7 @@ from central_estoque import estado_catalogo
 from estoque_retroativo import ZERO, valores_retroativos
 from estoque_retroativo_consulta import estado_retroativo
 from estoque_retroativo_custos import custos_fornecedor_por_mes, custos_historicos
-from estoque_retroativo_saldos import _milesimos, _movimenta, saldo_posterior
+from estoque_retroativo_saldos import PEDIDO_ABERTO, _milesimos, saldo_posterior
 from historico import RelatorioVencido
 
 
@@ -72,8 +72,7 @@ def _saldos_mensais(db, atuais):
 def _devolucao_dos_pedidos(db, produtos, corte):
     por_mes = defaultdict(list)
     for produto, mes, quantidade in db.execute(f'''SELECT produto_movimento,substr(data,1,7),-SUM({_milesimos()})
-        FROM movimentos WHERE {_movimenta()} AND empresa_estoque=?
-            AND pedido>0 AND controle=0 AND data>='1900-01-01' AND data<=?
+        FROM movimentos WHERE {PEDIDO_ABERTO} AND empresa_estoque=? AND data<=?
         GROUP BY 1,2''', (FILIAL, corte.isoformat(timespec='microseconds'))):
         if produto in produtos and quantidade:
             por_mes[mes].append((produto, Decimal(quantidade).scaleb(-3)))

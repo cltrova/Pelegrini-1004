@@ -8,6 +8,9 @@ def _movimenta(prefixo=''):
             f'AND {prefixo}quantidade IS NOT NULL')
 
 
+PEDIDO_ABERTO = f"{_movimenta()} AND pedido>0 AND controle=0 AND data>='1900-01-01'"
+
+
 def _milesimos(prefixo=''):
     # O RSYS usa decimal(10,3). A conversão individual para milésimos cabe em um inteiro exato.
     return (f'(CASE {prefixo}tipo WHEN 2 THEN -1 ELSE 1 END * '
@@ -35,10 +38,12 @@ def preparar_saldos(destino):
     """Instala a projeção e a manutenção incremental numa transação local."""
     with destino:
         destino.execute('BEGIN IMMEDIATE')
-        if destino.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='saldo_mensal'").fetchone():
-            return
         if destino.execute('SELECT proximo=fim FROM captura WHERE id=1').fetchone() != (1,):
             raise ValueError('A captura dos movimentos precisa terminar antes de preparar os saldos')
+        destino.execute(f'''CREATE INDEX IF NOT EXISTS movimento_pedido_aberto ON movimentos
+            (empresa_estoque,data,produto_movimento,tipo,quantidade) WHERE {PEDIDO_ABERTO}''')
+        if destino.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='saldo_mensal'").fetchone():
+            return
         destino.execute('''CREATE TABLE saldo_mensal (
             filial INTEGER, produto INTEGER, mes TEXT, acumulado INTEGER NOT NULL,
             PRIMARY KEY(filial,produto,mes)) WITHOUT ROWID''')
