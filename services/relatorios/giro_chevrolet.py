@@ -14,8 +14,9 @@ ORDENS = {'produto': 'LOWER(descricao)', 'valor_estoque': 'valor', 'total_vendas
 
 
 def validar_filtros(filtros):
-    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite','offset','analise'}
+    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite','offset','analise','filial'}
             or type(filtros.get('analise',False)) is not bool
+            or ('filial' in filtros and type(filtros['filial']) is not int)
             or not isinstance(filtros.get('ordem','valor_estoque'),str) or filtros.get('ordem','valor_estoque') not in ORDENS
             or filtros.get('dir','desc') not in ('desc','asc')
             or type(filtros.get('limite',50)) is not int or not 1 <= filtros.get('limite',50) <= 500
@@ -90,6 +91,9 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None, fontes_analis
     if base.empresa not in ESCOPOS or meses not in ((0, 3) if base.empresa == '10041' else (0, 3, 6, 12)):
         raise ValueError('Empresa ou período inválido para o Giro')
     filtros = validar_filtros({} if filtros is None else filtros)
+    filial = filtros.get('filial')
+    if filial is not None and filial not in ESCOPOS[base.empresa].filiais:
+        raise ValueError('Filial fora do escopo do Giro')
     instante = instante or datetime.now(timezone.utc)
     hoje = instante.astimezone(ZoneInfo('America/Sao_Paulo')).replace(tzinfo=None)
     with closing(base._db.cursor()) as db:
@@ -156,7 +160,7 @@ def primeira_pagina(base, *, filtros=None, meses=3, instante=None, fontes_analis
                     CASE WHEN vendas>0 THEN meses_estoque END cobertura,
                     GREATEST(0,FLOOR(epoch(?::TIMESTAMP-ultima)/86400))::INTEGER dias
                 FROM (SELECT *, qtd/nullif(vendas/?,0) AS meses_estoque FROM saldos)''', [inicio, fim, hoje, horizonte])
-            criterios, args = [], []
+            criterios, args = (['filial=?'], [filial]) if filial is not None else ([], [])
             for key, col in [('marcas','marca'),('grupos','nome_grupo'),('empresas','nome')]:
                 if filtros.get(key):
                     criterios.append(f"COALESCE({col},'') IN (SELECT unnest(?::VARCHAR[]))")

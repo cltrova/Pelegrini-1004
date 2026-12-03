@@ -78,7 +78,7 @@ export interface GiroPreparedAnalysis extends Pick<import('@/components/operacio
 }
 
 export interface GiroRecorte {
-  marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string;
+  marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string; filial?: number;
   ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number; analise?: boolean;
 }
 export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {},
@@ -100,7 +100,8 @@ export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, re
       !Array.isArray(data.itens) || !Number.isSafeInteger(data.total) || data.total < 0 ||
       (data.offset ?? 0) !== offset || data.itens.length !== Math.min(data.total - offset, limite) || !data.resumo?.counts ||
       !Array.isArray(data.opcoes?.grupos) || !Array.isArray(data.opcoes?.marcas) ||
-      data.itens.some(r => r.cod_empresa_bi !== Number(empresa) || !filiais.includes(r.cod_empresa))) throw new PreparedStockError(503);
+      data.itens.some(r => r.cod_empresa_bi !== Number(empresa) || !filiais.includes(r.cod_empresa)
+        || (recorte.filial !== undefined && r.cod_empresa !== recorte.filial))) throw new PreparedStockError(503);
   if (recorte.analise && (!data.analise || ![
     data.analise.stockVersusSales, data.analise.noSaleBuckets, data.analise.idleCapitalRanking,
     data.analise.abcValueDistribution, data.analise.topGiro, data.analise.topParados,

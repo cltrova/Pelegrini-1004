@@ -63,7 +63,7 @@ class GiroChevroletTest(unittest.TestCase):
                          marcas={},filiais={2:'Casa 2',3:'Casa 3'},operacoes_venda={61,62},linhas_ultimas=[])
             report = primeira_pagina(base)['dados']
             self.assertEqual(report['total'],2)
-            completo = primeira_pagina(base, meses=0, filtros={'analise':True, 'empresas':['Casa 2']})['dados']
+            completo = primeira_pagina(base, meses=0, filtros={'analise':True, 'filial':2})['dados']
             self.assertEqual([item['cod_empresa'] for item in completo['itens']], [2])
             self.assertEqual(completo['itens'][0]['total_vendas'], 11)
             self.assertEqual([v['vendas'] for v in completo['analise']['vendasMensais']], [7,4])
@@ -81,7 +81,7 @@ class GiroChevroletTest(unittest.TestCase):
                 self.assertEqual((pagina['total'], pagina['offset']), (2, 1))
                 self.assertEqual(pagina['itens'], report['itens'][1:])
                 self.assertEqual(pagina['resumo'], report['resumo'])
-            for invalido in ({'ordem': []}, {'dir':'other'}, {'status':['inexistente']}, {'limite':501},
+            for invalido in ({'ordem': []}, {'dir':'other'}, {'status':['inexistente']}, {'limite':501}, {'filial':1}, {'filial':True},
                              {'offset':-1}, {'offset':True}):
                 with self.assertRaises(ValueError):
                     primeira_pagina(base, filtros=invalido)

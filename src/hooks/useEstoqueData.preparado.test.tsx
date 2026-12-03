@@ -168,11 +168,12 @@ it.each([
   });
   vi.stubGlobal('fetch', fetcher);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const { result } = renderHook(() => useEstoqueData(0, 'giro', undefined, undefined, undefined, false, {}, true), {
+  const { result } = renderHook(() => useEstoqueData(0, 'giro', undefined, undefined, undefined, false, { filial: codigos[0] }, true), {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
   await waitFor(() => expect(result.current.analiseGiroAtual?.analise).toEqual(analise));
   expect(fetcher.mock.calls).toHaveLength(2);
   expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/operacional/preparado/estoque?')
-    && url.includes('periodo_meses=0'))).toBe(true);
+    && url.includes('periodo_meses=0')
+    && JSON.parse(new URL(url, 'https://portal.test').searchParams.get('recorte') || '{}').filial === codigos[0])).toBe(true);
 });
