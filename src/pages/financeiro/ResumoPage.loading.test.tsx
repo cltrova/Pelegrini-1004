@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ResumoPage from './ResumoPage';
 
-const state = vi.hoisted(() => ({ isLoading: false, isFetching: false }));
+const state = vi.hoisted(() => ({ isLoading: false, isFetching: false, assinaturas: 0 }));
 
 vi.mock('@/hooks/useResumoData', () => ({
   useResumoComputed: () => ({
@@ -31,7 +31,16 @@ vi.mock('@/contexts/FinanceiroSearchContext', () => ({
   useFinanceiroSearch: () => ({ hasSearched: true, markSearched: vi.fn(), resetSearch: vi.fn() }),
 }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({ empresa: null }) }));
-vi.mock('@/hooks/useCobrancaIntervencoes', () => ({ useCobrancaIntervencoes: () => ({ pendentes: [] }) }));
+vi.mock('@/hooks/useCobrancaIntervencoes', async () => {
+  const { useEffect } = await import('react');
+  return { useCobrancaIntervencoes: () => {
+    useEffect(() => {
+      state.assinaturas++;
+      return () => { state.assinaturas--; };
+    }, []);
+    return { pendentes: [], intervencoes: [], respond: { isPending: false } };
+  } };
+});
 vi.mock('@/components/resumo/ResumoVitalsKPIs', () => ({ ResumoVitalsKPIs: () => <div /> }));
 vi.mock('@/components/resumo/FunilCarteiraBar', () => ({ FunilCarteiraBar: () => <div /> }));
 vi.mock('@/components/resumo/ProjecaoRecebimentosChart', () => ({ ProjecaoRecebimentosChart: () => <div /> }));
@@ -39,7 +48,6 @@ vi.mock('@/components/resumo/AgingDetalhado', () => ({ AgingDetalhado: () => <di
 vi.mock('@/components/resumo/TopRiscoTable', () => ({ TopRiscoTable: () => <div /> }));
 vi.mock('@/components/resumo/PDDBreakdown', () => ({ PDDBreakdown: () => <div /> }));
 vi.mock('@/components/resumo/ResumoFiltersBar', () => ({ ResumoFiltersBar: () => <div /> }));
-vi.mock('@/components/resumo/AcompanhamentoTab', () => ({ AcompanhamentoTab: () => <div /> }));
 vi.mock('@/components/enterprise', () => ({
   EnterpriseBadge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   EnterprisePageHeader: ({ actions }: { actions: React.ReactNode }) => <header>{actions}</header>,
@@ -91,5 +99,7 @@ describe('ResumoPage loading action footprint', () => {
     const panel = screen.getByRole('tabpanel', { name: /Acompanhamento/ });
     expect(panel).toHaveClass('financial-data-viewport');
     expect(rail).not.toContainElement(panel);
+    expect(within(panel).getByText(/Nenhuma solicitação no momento/)).toBeVisible();
+    expect(state.assinaturas).toBe(1);
   });
 });
