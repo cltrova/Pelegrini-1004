@@ -227,12 +227,15 @@ test('aplica o módulo Comercial do usuário e da empresa, e rejeita dados venci
     const sellerAllowed = await listen(t, createReportsGateway(shared, db, env, portal('vendedor')));
     const moduleDisabled = await listen(t, createReportsGateway(shared, db, env, portal('gerencial', true, false)));
     const master = await listen(t, createReportsGateway(shared, db, env, portal('master')));
-    const read = (port: number) => fetch(`http://127.0.0.1:${port}/api/comercial/preparado/produtos?cod_empresa_bi=10041`,
+    const read = (port: number, extra = '') => fetch(`http://127.0.0.1:${port}/api/comercial/preparado/produtos?cod_empresa_bi=10041${extra}`,
       { headers: { authorization: jwt } });
     assert.equal((await read(seller)).status, 403);
     assert.equal((await read(moduleDisabled)).status, 403);
     assert.equal((await read(sellerAllowed)).status, 503);
     assert.equal((await read(master)).status, 503);
+    const detalhe = '&painel=dashboard-vendedor&codigo=47';
+    assert.equal((await read(sellerAllowed, detalhe)).status, 403);
+    assert.equal((await read(master, detalhe)).status, 503);
 });
 
 test('estoque exige módulo Operacional e acesso à empresa, e recusa dados vencidos', async (t) => {

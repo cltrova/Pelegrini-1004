@@ -18,6 +18,7 @@ import ReactMarkdown from 'react-markdown';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { LoadingIndicator } from '@/components/common/LoadingState';
 import type { Pedido, Devolucao } from '@/types/comercial';
+import type { DetalheVendedorPreparado } from '@/hooks/useProdutosPreparados';
 
 /* ─────────── Palette (escopo 1005) ─────────── */
 const C = {
@@ -50,18 +51,23 @@ interface VendedorRow {
   ticketMedio?: number;
 }
 
+type PedidoDetalhe = Pick<Pedido, 'vendedor_codigo' | 'tipo' | 'valor_devolucao_real' | 'valor_real' | 'valor_liquido'
+  | 'valor_liquido_coluna' | 'valor_bruto' | 'cliente_codigo' | 'cliente_fantasia' | 'cliente_razao'
+  | 'cliente_uf' | 'data_faturamento' | 'data_pedido'> & { valor_total?: number };
+
 interface Props {
   vendedor: VendedorRow | null;
   ranking: number;
-  pedidos: Pedido[];
+  pedidos: PedidoDetalhe[];
   devolucoes: Devolucao[];
+  detalhePreparado?: { dados?: DetalheVendedorPreparado; falhou: boolean; tentarNovamente: () => void };
   diasUteisNoMes: number;
   diasUteisDecorridos: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, diasUteisNoMes, diasUteisDecorridos, open, onOpenChange }: Props) {
+export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, detalhePreparado, diasUteisNoMes, diasUteisDecorridos, open, onOpenChange }: Props) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
   const is1005 = String(codEmpresaAtiva ?? '') === '1005';
   const useSharedLayout = true;
@@ -69,8 +75,9 @@ export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, 
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const stats = useMemo(() => {
+  const resumo = useMemo(() => {
     if (!vendedor) return null;
+    if (detalhePreparado) return detalhePreparado.dados ?? null;
     const pedidosV = pedidos.filter(p => String(p.vendedor_codigo) === String(vendedor.codigo));
     const devsV = devolucoes.filter(d => String(d.vendedor_codigo) === String(vendedor.codigo));
 
@@ -83,11 +90,10 @@ export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, 
       : devsV.reduce((s, d) => s + Math.abs(d.valor_total || d.valor_liquido || 0), 0);
     const qtdPedidos = pedidosOnly.length;
     const qtdDevolucoes = devsUnificadas.length > 0 ? devsUnificadas.length : devsV.length;
-    const ticket = qtdPedidos > 0 ? vendedor.faturamentoMesAtual / qtdPedidos : 0;
 
     // Valor por linha: prioriza valor_liquido (faturado), mas cai para valor_real/valor_liquido_coluna/valor_bruto
     // quando o pedido ainda não foi faturado (sem data_faturamento), evitando Top 5 zerado.
-    const valorLinha = (p: Pedido) => {
+    const valorLinha = (p: PedidoDetalhe) => {
       const v = Math.abs(p.valor_liquido || 0);
       if (v > 0) return v;
       return Math.abs(p.valor_real || p.valor_liquido_coluna || p.valor_bruto || 0);
@@ -122,9 +128,14 @@ export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, 
       diaMap.set(data, (diaMap.get(data) || 0) + valorLinha(p));
     }
     const diasAtivos = diaMap.size;
-    const melhorDia = Array.from(diaMap.entries()).sort((a, b) => b[1] - a[1])[0];
+    const melhorDia = Array.from(diaMap.entries()).sort((a, b) => b[1] - a[1])[0] ?? null;
+    return { qtdPedidos, qtdDevolucoes, topClientes, qtdClientes, topUFs, diasAtivos, melhorDia, totalDevolucoes };
+  }, [vendedor, pedidos, devolucoes, detalhePreparado]);
 
-    const taxaDevolucao = vendedor.faturamentoMesAtual > 0 ? (totalDevolucoes / vendedor.faturamentoMesAtual) * 100 : 0;
+  const stats = useMemo(() => {
+    if (!vendedor || !resumo) return null;
+    const ticket = resumo.qtdPedidos > 0 ? vendedor.faturamentoMesAtual / resumo.qtdPedidos : 0;
+    const taxaDevolucao = vendedor.faturamentoMesAtual > 0 ? (resumo.totalDevolucoes / vendedor.faturamentoMesAtual) * 100 : 0;
     const mediaDiaria = diasUteisDecorridos > 0 ? vendedor.faturamentoMesAtual / diasUteisDecorridos : 0;
     const projecaoFimMes = mediaDiaria * diasUteisNoMes;
     const gapMeta = vendedor.metaMensal - vendedor.faturamentoMesAtual;
@@ -132,11 +143,9 @@ export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, 
     const ritmoNecessario = diasRestantes > 0 ? gapMeta / diasRestantes : 0;
 
     return {
-      qtdPedidos, qtdDevolucoes, ticket, topClientes, qtdClientes, topUFs,
-      diasAtivos, melhorDia, taxaDevolucao, mediaDiaria, projecaoFimMes,
-      gapMeta, diasRestantes, ritmoNecessario, totalDevolucoes,
+      ...resumo, ticket, taxaDevolucao, mediaDiaria, projecaoFimMes, gapMeta, diasRestantes, ritmoNecessario,
     };
-  }, [vendedor, pedidos, devolucoes, diasUteisNoMes, diasUteisDecorridos]);
+  }, [vendedor, resumo, diasUteisNoMes, diasUteisDecorridos]);
 
   const gerarInsightsIA = async () => {
     if (!vendedor || !stats) return;
@@ -188,7 +197,23 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
     }
   };
 
-  if (!vendedor || !stats) return null;
+  if (!vendedor) return null;
+  if (!stats && detalhePreparado) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{vendedor.nome}</DialogTitle>
+            <DialogDescription>
+              {detalhePreparado.falhou ? 'Não foi possível carregar o detalhe do vendedor.' : 'Carregando detalhe do vendedor…'}
+            </DialogDescription>
+          </DialogHeader>
+          {detalhePreparado.falhou && <Button onClick={detalhePreparado.tentarNovamente}>Tentar novamente</Button>}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  if (!stats) return null;
 
   const statusInfo = vendedor.status === 'acima'
     ? { label: 'Acima da meta', cls: 'bg-emerald-500/20 text-emerald-500 border-emerald-500/30' }

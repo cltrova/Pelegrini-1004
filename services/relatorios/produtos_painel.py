@@ -8,7 +8,8 @@ import unicodedata
 from historico import linhas_json
 from vendedores_pelegrini import CCH, VENDEDORES_RECEITA_CCH
 
-ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita', 'dashboard'))
+ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita',
+                  'dashboard', 'dashboard-vendedor'))
 ORDENS_RECEITA = {
     'cod_pedido': 'try_cast(pedido AS BIGINT), pedido',
     'num_nf': 'try_cast(nf AS BIGINT), nf',
@@ -569,6 +570,54 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
             'ajustes_receita': ajustes_receita_dashboard(db, empresa, inicio, fim)}
 
 
+def consultar_dashboard_vendedor(db, empresa, inicio, fim, vendedores, movimento, cliente, codigo):
+    base, args = base_dashboard(inicio, fim, vendedores, movimento, cliente)
+    corrigir = empresa == '1004' and codigo == VENDEDOR_CORRIGIDO_CT
+    ajuste = f' OR (coalesce(vendedor,0)=0 AND documento={DOCUMENTO_CORRIGIDO_CT} AND movimento={LANCAMENTO_CORRIGIDO_CT})' if corrigir else ''
+    base += f""", selecionados AS MATERIALIZED (
+        SELECT tipo, documento, movimento, dia, venda, liquido, devolucao,
+            json_extract_string(registro, ['$.uf','$.estado','$.valordescontoitem']) AS campos
+        FROM produtos WHERE dia BETWEEN ? AND ? AND (vendedor=try_cast(? AS INTEGER){ajuste})
+    ), itens AS MATERIALIZED (
+        SELECT I.tipo, I.dia, I.cod_cliente, I.cliente,
+            coalesce(nullif(P.campos[1],''),nullif(P.campos[2],''),'—') AS uf,
+            coalesce(nullif(abs(P.liquido),0), nullif(greatest(0,abs(coalesce(P.venda,0)) -
+                abs(coalesce(try_cast(P.campos[3] AS DECIMAL(26,4)),0))),0), abs(coalesce(P.venda,0))) AS valor,
+            abs(coalesce(P.devolucao,0)) AS devolucao
+        FROM itens_dashboard I JOIN selecionados P
+            ON P.tipo=I.tipo AND P.documento=I.documento
+              AND P.movimento IS NOT DISTINCT FROM I.movimento AND P.dia=I.dia
+        QUALIFY row_number() OVER (PARTITION BY I.tipo,I.documento,I.movimento
+            ORDER BY P.liquido,P.venda,P.devolucao,P.campos)=1
+    ), pedidos AS (SELECT * FROM itens WHERE tipo=2)
+    """
+    args = [*args, inicio or date.min, fim or date.max, codigo]
+    resultado = objetos(db.execute(base + ''' , totais AS (SELECT
+        count(*) FILTER (WHERE tipo=2) AS qtdPedidos, count(*) FILTER (WHERE tipo=1) AS qtdDevolucoes,
+        count(DISTINCT cod_cliente) FILTER (WHERE tipo=2) +
+            coalesce(bool_or(tipo=2 AND cod_cliente IS NULL),false)::INTEGER AS qtdClientes,
+        count(DISTINCT dia) FILTER (WHERE tipo=2) AS diasAtivos,
+        coalesce(sum(devolucao) FILTER (WHERE tipo=1),0) AS totalDevolucoes FROM itens
+    ), clientes AS (
+        SELECT coalesce(nullif(first(cliente ORDER BY dia,cliente),''), 'Cliente ' ||
+            coalesce(cod_cliente,'undefined')) AS nome, first(uf ORDER BY dia,cliente,uf) AS uf,
+            sum(valor) AS valor, count(*) AS pedidos, cod_cliente
+        FROM pedidos GROUP BY cod_cliente ORDER BY valor DESC,cod_cliente LIMIT 5
+    ), estados AS (
+        SELECT uf,sum(valor) AS valor FROM pedidos GROUP BY uf ORDER BY valor DESC,uf LIMIT 5
+    ), melhor AS (
+        SELECT dia,sum(valor) AS valor FROM pedidos GROUP BY dia ORDER BY valor DESC,dia LIMIT 1
+    )
+    SELECT totais.*,
+        ARRAY(SELECT struct_pack(nome:=nome,uf:=uf,valor:=valor::DOUBLE,pedidos:=pedidos)
+            FROM clientes ORDER BY valor DESC,cod_cliente) AS topClientes,
+        ARRAY(SELECT struct_pack(uf:=uf,valor:=valor::DOUBLE) FROM estados ORDER BY valor DESC,uf) AS topUFs,
+        melhor.dia AS dia, melhor.valor AS valor
+    FROM totais LEFT JOIN melhor ON TRUE''', args))[0]
+    dia, valor = resultado.pop('dia'), resultado.pop('valor')
+    return dict(**resultado, melhorDia=(dia, valor) if dia else None)
+
+
 def gravar_resumo(db):
     base, args = base_painel(None, None, [])
     total, produtos = consultar_sem_giro(db, base, args, '', '', listar=True)
@@ -589,6 +638,8 @@ def consultar(db, *, aba, empresa, inicio, fim, vendedores, busca, marca, tipo, 
                                  movimento, ordem, direcao, limit, offset)
     if aba == 'dashboard':
         return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, empresa=empresa)
+    if aba == 'dashboard-vendedor':
+        return consultar_dashboard_vendedor(db, empresa, inicio, fim, vendedores, movimento, cliente, codigo)
     base, args = base_painel(inicio, fim, vendedores, movimento)
     termo = tirar_acentos(busca.strip())
     marca = marca.strip().upper()

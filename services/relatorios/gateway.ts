@@ -63,6 +63,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (!route || target?.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
     const produtos = route.upstream === '/interno/relatorios/produtos';
     const exportacao = produtos && target.searchParams.has('exportacao');
+    const detalheVendedor = produtos && target.searchParams.getAll('painel').includes('dashboard-vendedor');
     if (incoming.method !== 'GET' && !(exportacao && incoming.method === 'POST')) {
       return fail(405, 'METHOD_NOT_ALLOWED');
     }
@@ -95,7 +96,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const started = performance.now();
     let usuario: string | undefined;
     const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
-      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders,
+      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders || detalheVendedor,
       exportacao ? id => { usuario = id; } : undefined);
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');

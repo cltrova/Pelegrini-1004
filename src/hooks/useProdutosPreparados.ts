@@ -100,6 +100,35 @@ export type AjustesReceitaPelegrini = {
 };
 export type VendedorReceitaPreparado = { codigo: string; pedidos: number; devolucoes: number };
 
+export type DetalheVendedorPreparado = {
+  qtdPedidos: number;
+  qtdDevolucoes: number;
+  qtdClientes: number;
+  diasAtivos: number;
+  totalDevolucoes: number;
+  topClientes: { nome: string; uf?: string; valor: number; pedidos: number }[];
+  topUFs: { uf: string; valor: number }[];
+  melhorDia: [string, number] | null;
+};
+
+export function useDetalheVendedorPreparado(empresa: '1004' | '10041' | undefined,
+  filtros: ComercialFilters | undefined, codigo: string | undefined) {
+  const { user } = useAuth();
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  params.set('painel', 'dashboard-vendedor');
+  if (codigo) params.set('codigo', codigo);
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  const consulta = params.toString();
+  return useQuery({
+    queryKey: ['dashboard-detalhe-vendedor', user?.id, consulta],
+    queryFn: ({ signal }) => carregar<DetalheVendedorPreparado>(`${rota}?${consulta}`, user!.id, signal),
+    enabled: !!empresa && !!user && !!codigo,
+    staleTime: 5_000,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
 type DashboardProdutos = {
   indicadores: { itens: number; clientes: number; pedidos: number };
   serie_diaria: PontoDiarioDashboard[];

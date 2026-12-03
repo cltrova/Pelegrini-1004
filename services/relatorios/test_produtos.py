@@ -99,6 +99,32 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(sem_itens['indicadores']['clientes'], 0)
         self.assertEqual(sem_itens['serie_diaria'], [])
 
+    def test_detalhe_vendedor_preserva_itens_e_valores_do_dashboard(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='30') | {'cod_pedido': '25', 'cod_cliente': 50, 'cliente': 'Loja',
+                                            'uf': 'SP', 'valorliquidofinal': Decimal('24')},
+            registro(7, 2, liquido='15') | {'cod_pedido': '25', 'cod_cliente': 50, 'cliente': 'Loja', 'uf': 'SP'},
+            registro(8, 3, tipo=1, liquido='-7') | {'valordevolucao': Decimal('-10')},
+            registro(9, 4, vendedor=16) | {'cod_pedido': '26', 'cod_cliente': 51},
+        ])
+        self.base.preparar_painel()
+        filtros = dict(aba='dashboard-vendedor', vendedores=[], busca='', marca='', tipo=2, codigo='15')
+        detalhe = self.base.consultar_painel(dia, dia, 0, 50, **filtros)
+        self.assertEqual(detalhe['qtdPedidos'], 2)
+        self.assertEqual(detalhe['qtdDevolucoes'], 1)
+        self.assertEqual(detalhe['totalDevolucoes'], 10)
+        self.assertEqual(detalhe['qtdClientes'], 1)
+        self.assertEqual(detalhe['diasAtivos'], 1)
+        self.assertEqual(detalhe['melhorDia'], (dia, 39))
+        self.assertEqual(detalhe['topClientes'], [{'nome': 'Loja', 'uf': 'SP', 'valor': 39, 'pedidos': 2}])
+        self.assertEqual(detalhe['topUFs'], [{'uf': 'SP', 'valor': 39}])
+        sem_venda = self.base.consultar_painel(dia, dia, 0, 50, **filtros, movimento=1)
+        self.assertEqual(sem_venda['qtdPedidos'], 0)
+        self.assertEqual(sem_venda['qtdDevolucoes'], 1)
+        self.assertEqual(sem_venda['topClientes'], [])
+        self.assertIsNone(sem_venda['melhorDia'])
+
     def test_dashboard_resume_ajustes_da_receita_oficial_por_filial(self):
         filtros = dict(aba='dashboard', vendedores=[], busca='', marca='', tipo=2, codigo='')
         dia = date(2026, 6, 24)

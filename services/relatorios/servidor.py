@@ -123,9 +123,12 @@ def filtros_painel(params):
             len(busca) > 160 or len(busca_top) > 160 or len(marca) > 200 or len(codigo) > 64 or tipo not in (1, 2)
             or movimento not in (None, 1, 2) or (busca_top and aba != 'top')
             or (filtros_receita and aba != 'receita') or ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc')
-            or tipo_base not in (None, 1, 2) or len(cliente) > 64 or ('cliente' in params and aba not in ('receita', 'dashboard'))
+            or tipo_base not in (None, 1, 2) or len(cliente) > 64
+            or ('cliente' in params and aba not in ('receita', 'dashboard', 'dashboard-vendedor'))
             or (aba == 'receita' and params.keys() & {'marca', 'tipo', 'codigo'})
             or (aba == 'dashboard' and params.keys() & {'busca', 'marca', 'tipo', 'codigo'})
+            or (aba == 'dashboard-vendedor' and (not fullmatch(r'[0-9]{1,10}', codigo)
+                or params.keys() & {'busca', 'marca', 'tipo'}))
             or (aba == 'produto' and not codigo)):
         raise ValueError('Filtro do painel de Produtos inválido')
     return dict(aba=aba, vendedores=[v.strip() for v in vendedores],
