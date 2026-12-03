@@ -1,6 +1,6 @@
 """Mantém uma cópia retomável dos pedidos faturados e das devoluções na VPS."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import astuple
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -9,12 +9,15 @@ from pathlib import Path
 import sqlite3
 from time import sleep
 
+from pymssql import OperationalError
+
 from carregar_estoque import iniciar_leitura
 from estoque_rsys import ESCOPOS
 from pedidos_faturados import Somatorio, agrupar_documento
 from pedidos_faturados_rsys import (CHAVES, MAX_DIAS_LOTE, MAX_LINHAS, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
                                     mudancas, proximo_dia, reler_documentos, tem_notas)
 from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
+from sessao_sql import SessaoLeitura
 from vendedores_pelegrini import vendedor_chevrolet
 
 
@@ -24,6 +27,7 @@ JANELA_DIAS = 14
 ESCALA_FATOS = 1_000_000
 VERSAO_FATOS_DASHBOARD = 3
 INSERIR_DASHBOARD = 'INSERT INTO fatos_dashboard VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+ERROS_TRANSITORIOS = (20002, 20003, 20017, 20047)
 
 
 def preparar(db):
@@ -159,11 +163,17 @@ def _gravar_metas(db, cursor, mes):
 
 
 @contextmanager
-def _leitura(conectar_fonte, empresa, estado):
-    with closing(conectar_fonte()) as con, closing(con.cursor()) as cur:
-        fonte = iniciar_leitura(cur, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
-        yield cur, fonte
-        cur.execute('ROLLBACK TRANSACTION')
+def _leitura(conectar_fonte, empresa, estado, sessao=None):
+    try:
+        conexao = nullcontext(sessao.abrir()) if sessao else closing(conectar_fonte())
+        with conexao as con, closing(con.cursor()) as cur:
+            fonte = iniciar_leitura(cur, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
+            yield cur, fonte
+            cur.execute('ROLLBACK TRANSACTION')
+    except BaseException:
+        if sessao:
+            sessao.close()
+        raise
 
 
 def _ajustar_janela(dias, linhas):
@@ -189,43 +199,68 @@ def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
         estado = estado_atual(db)
     if (estado['empresa'], estado['filial']) != (empresa, filial):
         raise ValueError('O arquivo pertence a outra filial')
+    if estado['proximo'] is None:
+        return
+    with closing(SessaoLeitura(conectar_fonte)) as sessao:
+        _carregar_lotes(db, empresa, filial, conectar_fonte, estado, sessao, pausa, max_lotes)
+
+
+def _carregar_lotes(db, empresa, filial, conectar_fonte, estado, sessao, pausa, max_lotes):
     concluidos = 0
     janela = JANELA_DIAS
+    repetido = False
     while estado['proximo'] is not None:
         marco = date.fromisoformat(estado['proximo'])
         ultimo = date.fromisoformat(estado['ultimo'])
-        gravadas = 0
-        notas = set()
-        db.execute('BEGIN IMMEDIATE')
-        with db:
-            if estado_atual(db) != estado:
-                raise ValueError('O marcador de faturados avançou durante a captura')
-            with _leitura(conectar_fonte, empresa, estado) as (cur, _):
-                inicio = proximo_dia(cur, empresa, filial, marco)
-                proximo = None
-                if inicio is not None and inicio <= ultimo:
-                    mes_seguinte = date(inicio.year+(inicio.month == 12), inicio.month % 12+1, 1)
-                    fim = min(inicio+timedelta(days=janela), ultimo+timedelta(days=1), mes_seguinte)
-                    mes = inicio.isoformat()[:7]
-                    if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
-                        _gravar_metas(db, cur, mes)
-                    for pagina in ler_paginas(cur, empresa, filial, inicio, fim):
-                        _gravar_pagina(db, pagina)
-                        notas.update((int(linha[2]), int(linha[3])) for linha in pagina)
-                        gravadas += len(pagina)
-                    if fim <= ultimo:
-                        proximo = fim.isoformat()
-                    dias = (fim - inicio).days
-                    if dias == janela or gravadas >= MAX_LINHAS:
-                        janela = _ajustar_janela(dias, gravadas)
-            _atualizar_fatos(db, notas)
-            db.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
+        try:
+            proximo, gravadas, dias = _gravar_lote(db, empresa, filial, conectar_fonte, estado, sessao,
+                                                    marco, ultimo, janela)
+        except OperationalError as erro:
+            codigo = erro.args[0] if erro.args else None
+            if isinstance(codigo, tuple):
+                codigo = codigo[0] if codigo else None
+            if repetido or codigo not in ERROS_TRANSITORIOS:
+                raise
+            repetido = True
+            print(empresa, filial, marco, 'reabrindo a conexão de faturados', flush=True)
+            sleep(pausa)
+            continue
+        repetido = False
+        if dias == janela or gravadas >= MAX_LINHAS:
+            janela = _ajustar_janela(dias, gravadas)
         concluidos += 1
         print(empresa, filial, marco, proximo or 'captura inicial concluída', gravadas, flush=True)
         if concluidos == max_lotes or proximo is None:
             return
         sleep(pausa)
         estado = estado_atual(db)
+
+
+def _gravar_lote(db, empresa, filial, conectar_fonte, estado, sessao, marco, ultimo, janela):
+    gravadas, dias, proximo = 0, 0, None
+    notas = set()
+    db.execute('BEGIN IMMEDIATE')
+    with db:
+        if estado_atual(db) != estado:
+            raise ValueError('O marcador de faturados avançou durante a captura')
+        with _leitura(conectar_fonte, empresa, estado, sessao) as (cur, _):
+            inicio = proximo_dia(cur, empresa, filial, marco)
+            if inicio is not None and inicio <= ultimo:
+                mes_seguinte = date(inicio.year+(inicio.month == 12), inicio.month % 12+1, 1)
+                fim = min(inicio+timedelta(days=janela), ultimo+timedelta(days=1), mes_seguinte)
+                mes = inicio.isoformat()[:7]
+                if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
+                    _gravar_metas(db, cur, mes)
+                for pagina in ler_paginas(cur, empresa, filial, inicio, fim):
+                    _gravar_pagina(db, pagina)
+                    notas.update((int(linha[2]), int(linha[3])) for linha in pagina)
+                    gravadas += len(pagina)
+                if fim <= ultimo:
+                    proximo = fim.isoformat()
+                dias = (fim - inicio).days
+        _atualizar_fatos(db, notas)
+        db.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
+    return proximo, gravadas, dias
 
 
 def sincronizar(db, empresa, filial, conectar_fonte):

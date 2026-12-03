@@ -11,6 +11,8 @@ from urllib.request import Request, urlopen
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from pymssql import OperationalError
+
 from carregar_pedidos_faturados import (_ajustar_janela, _atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
                                         ler_linhas, ler_metas_locais, preparar, sincronizar)
 from conferir_carga_comissoes import pronta
@@ -39,6 +41,45 @@ def fonte(*_):
 
 
 class CarregarFaturadosTest(TestCase):
+    def test_reusa_sessao_e_retoma_o_lote_depois_de_queda_no_tunel(self):
+        ultimo = date(2027, 1, 2)
+        primeira = movimento(7)
+        segunda = (*primeira[:3], 32, datetime.combine(ultimo, datetime.min.time()), *primeira[5:-1], 8)
+        conexoes = [Mock(), Mock(), Mock()]
+        conectar = Mock(side_effect=conexoes)
+        chamadas = []
+
+        def proximo(_cur, _empresa, _filial, desde=None, *, descendente=False):
+            return ultimo if descendente or (desde is not None and desde > DIA) else DIA
+
+        def paginas(cur, _empresa, _filial, inicio, _fim):
+            chamadas.append((cur, inicio))
+            yield [primeira if inicio == DIA else segunda]
+            if len(chamadas) == 2:
+                raise OperationalError((20017, 'Conexão interrompida'))
+
+        with (closing(sqlite3.connect(':memory:')) as db,
+              patch('carregar_pedidos_faturados.iniciar_leitura', return_value=('origem', 2, ORIGEM)),
+              patch('carregar_pedidos_faturados.tem_notas', return_value=True),
+              patch('carregar_pedidos_faturados.proximo_dia', side_effect=proximo),
+              patch('carregar_pedidos_faturados.ler_paginas', side_effect=paginas),
+              patch('carregar_pedidos_faturados.ler_metas', return_value=[META]) as metas,
+              patch('carregar_pedidos_faturados.sleep') as pausas):
+            carregar(db, '10041', 2, conectar)
+            self.assertIsNone(estado_atual(db)['proximo'])
+            self.assertEqual([linha[3] for linha in ler_linhas(db, DIA, ultimo+timedelta(days=1))], [31, 32])
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM fatos').fetchone()[0], 2)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM metas').fetchone()[0], 2)
+        self.assertEqual(conectar.call_count, 3)
+        self.assertEqual(chamadas, [(conexoes[1].cursor.return_value, DIA),
+                                   (conexoes[1].cursor.return_value, ultimo),
+                                   (conexoes[2].cursor.return_value, ultimo)])
+        self.assertEqual(metas.call_count, 3)
+        self.assertEqual([args for args, _ in pausas.call_args_list], [(8,), (8,)])
+        for conexao in conexoes:
+            conexao.close.assert_called_once()
+            conexao.cursor.return_value.execute.assert_called_once_with('ROLLBACK TRANSACTION')
+
     def test_ajusta_janela_e_preserva_fatos_e_metas_na_virada_do_mes(self):
         primeiro = date(2026, 11, 1)
         ultimo = date(2026, 12, 30)
