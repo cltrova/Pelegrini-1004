@@ -163,6 +163,9 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(cliente['faturamentoLiquido'], receita_vendas - devolvido)
             self.assertEqual(cliente['totalDevolucoes'], devolvido)
             self.assertEqual(cliente['totalPedidos'], 2)
+            self.assertEqual(cliente['ticketMedio'], float(receita_vendas / 2))
+            self.assertEqual(cliente['participacao'], 100.0)
+            self.assertIsInstance(cliente['participacao'], float)
             self.assertEqual(cliente['primeiraCompra'], DIA.isoformat())
             self.assertEqual(carteira['evolucaoTop5'], [{
                 'mes': '2026-12', 'total': receita_vendas-devolvido, '001': receita_vendas-devolvido,

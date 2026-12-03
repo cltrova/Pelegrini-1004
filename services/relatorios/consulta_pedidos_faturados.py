@@ -157,7 +157,7 @@ def _clientes(db, empresa, filial, params, projetados):
     clientes = [
         dict(codigo=codigo, razao=razao or f'Cliente {codigo}', fantasia=fantasia, cidade=cidade, uf=uf,
              faturamentoLiquido=_decimal(vendas-devolucoes), totalPedidos=pedidos, totalDevolucoes=_decimal(devolucoes),
-             ticketMedio=_decimal(vendas)/pedidos if pedidos else Decimal(0),
+             ticketMedio=float(_decimal(vendas)/pedidos) if pedidos else 0,
              ultimaCompra=ultima)
         for codigo, razao, fantasia, cidade, uf, vendas, devolucoes, pedidos, ultima in db.execute('''
             WITH totais AS (
@@ -188,7 +188,7 @@ def _clientes(db, empresa, filial, params, projetados):
     receita = sum((cliente['faturamentoLiquido'] for cliente in clientes), Decimal(0))
     for cliente in clientes:
         cliente['primeiraCompra'] = primeiras.get(cliente['codigo'])
-        cliente['participacao'] = cliente['faturamentoLiquido'] * 100 / receita if receita > 0 else Decimal(0)
+        cliente['participacao'] = float(cliente['faturamentoLiquido'] * 100 / receita) if receita > 0 else 0
     meses = {}
     for mes, cliente, valor in db.execute('''
         SELECT substr(data,1,7),CAST(cliente AS TEXT),SUM(vendas-devolucoes) FROM recorte_clientes

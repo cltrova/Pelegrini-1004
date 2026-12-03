@@ -175,7 +175,7 @@ export function createReportsGateway(token: string, port: number, env = process.
       reply.pipe(outgoing);
     });
     internal.on('error', () => fail(503, 'DATA_UNAVAILABLE'));
-    internal.setTimeout(5_000, () => internal.destroy());
+    internal.setTimeout(invoicedOrders ? 10_000 : 5_000, () => internal.destroy());
     internal.end();
   });
   const empresasAquecidas = [...new Set((env.RELATORIOS_ESTOQUE_ASSISTENTE_AQUECER ?? '').split(','))]
