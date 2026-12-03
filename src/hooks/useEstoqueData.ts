@@ -381,6 +381,7 @@ export function useEstoqueData(
   stockPageQuery: StockPageQuery = DEFAULT_STOCK_PAGE_QUERY,
   giroCompleto = false,
   recorteGiro: GiroRecorte = {},
+  analiseGiroAberta = false,
 ) {
   const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
@@ -395,7 +396,10 @@ export function useEstoqueData(
     ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
   const usaGiroPreparado = overviewPreparado && activeTab === 'giro' &&
     (!isCT || import.meta.env.VITE_GIRO_PREPARADO_CT === 'true');
-  const mesesGiroPreparado = isCT ? periodMonths : 3;
+  const configuracaoAnaliseGiro = import.meta.env.VITE_GIRO_ANALISE_PREPARADA;
+  const usaAnaliseGiroPreparada = usaGiroPreparado &&
+    (configuracaoAnaliseGiro === 'true' || configuracaoAnaliseGiro === String(estoqueCompanyCode));
+  const mesesGiroPreparado = isCT || usaAnaliseGiroPreparada ? periodMonths : 3;
   const carregarBase = !usaGiroPreparado || giroCompleto;
   const paginaGiro = useQuery({
     queryKey: ['estoque-giro-pagina', estoqueCompanyCode, usuarioId, mesesGiroPreparado, recorteGiro],
@@ -403,6 +407,17 @@ export function useEstoqueData(
     enabled: usaGiroPreparado && !!usuarioId && !!empresa?.modulo_operacional,
     staleTime: 5_000, refetchInterval: 20_000, retry: false,
   });
+  const filtrosAnalise: GiroRecorte = { marcas: recorteGiro.marcas, grupos: recorteGiro.grupos,
+    empresas: recorteGiro.empresas, status: recorteGiro.status, busca: recorteGiro.busca, analise: true, limite: 1 };
+  const analiseGiro = useQuery({
+    queryKey: ['estoque-giro-analise', estoqueCompanyCode, usuarioId, mesesGiroPreparado, filtrosAnalise],
+    queryFn: ({ signal }) => fetchPreparedGiro(usuarioId!, signal, filtrosAnalise, isCT ? '1004' : '10041', mesesGiroPreparado),
+    enabled: usaAnaliseGiroPreparada && analiseGiroAberta && !!usuarioId && !!empresa?.modulo_operacional,
+    staleTime: 5_000, refetchInterval: 20_000, retry: false,
+  });
+  const analiseVigente = useOrigemVigente(analiseGiro.data?.origem_dados);
+  const analiseNegada = analiseGiro.error instanceof PreparedStockError && [401, 403].includes(analiseGiro.error.status);
+  const analiseGiroAtual = analiseVigente && !analiseNegada ? analiseGiro.data : undefined;
   const isPelegriniCentral = isPelegriniVps && activeTab === 'central';
   const configuracaoCentral = import.meta.env.VITE_ESTOQUE_CENTRAL_PREPARADA;
   const centralPreparada = isPelegriniCentral && (isCT || String(estoqueCompanyCode) === '10041')
@@ -637,6 +652,9 @@ export function useEstoqueData(
     periodMonths,
     activeCompanyCode: String(estoqueCompanyCode ?? ''),
     usaGiroPreparado, giroAtual,
+    usaAnaliseGiroPreparada, analiseGiroAtual,
+    erroAnaliseGiro: analiseGiro.error || (analiseGiro.data && !analiseVigente ? new PreparedStockError(503) : null),
+    refetchAnaliseGiro: analiseGiro.refetch,
     giroCompletoCarregado: giroQuery.isSuccess && consolidadoQuery.isSuccess,
     giroCompletoErro: giroQuery.error || consolidadoQuery.error,
     overviewData,

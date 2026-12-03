@@ -148,3 +148,31 @@ it('envia o período do Giro da Transmissão à réplica e recusa o resultado da
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
     '/api/operacional/preparado/estoque?cod_empresa_bi=1004&periodo_meses=6&painel=giro'));
 });
+
+it.each([
+  { filial: 'transmissao', empresa: 1004, codigos: [1] },
+  { filial: 'chevrolet', empresa: 10041, codigos: [2, 3] },
+])('consulta a análise de todo o histórico de $filial na VPS', async ({ filial, empresa, codigos }) => {
+  context.filial = filial;
+  vi.stubEnv('VITE_GIRO_PREPARADO_CT', 'true');
+  vi.stubEnv('VITE_ESTOQUE_PREPARADO_CCH', 'true');
+  vi.stubEnv('VITE_GIRO_ANALISE_PREPARADA', String(empresa));
+  const analise = { stockVersusSales: [], noSaleBuckets: [], idleCapitalRanking: [], abcValueDistribution: [],
+    topGiro: [], topParados: [], vendasMensais: [{ mes: '2001-01', vendas: 12 }], comprasMensais: [], alertas: [] };
+  const fetcher = vi.fn(async (url: string) => {
+    const params = new URL(url, 'https://portal.test').searchParams;
+    const recorte = JSON.parse(params.get('recorte') || '{}');
+    return new Response(JSON.stringify({ cod_empresa_bi: empresa, cod_empresas: codigos, total: 0, itens: [],
+      resumo: { counts: {} }, opcoes: { grupos: [], marcas: [] }, ...(recorte.analise ? { analise } : {}),
+    }), { headers: { 'X-Data-As-Of': new Date().toISOString() } });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useEstoqueData(0, 'giro', undefined, undefined, undefined, false, {}, true), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.analiseGiroAtual?.analise).toEqual(analise));
+  expect(fetcher.mock.calls).toHaveLength(2);
+  expect(fetcher.mock.calls.every(([url]) => url.startsWith('/api/operacional/preparado/estoque?')
+    && url.includes('periodo_meses=0'))).toBe(true);
+});

@@ -15,7 +15,7 @@ export function countVisibleGiroFilters(filters: GiroFiltersState): number {
 }
 
 export function summarizeVisibleGiroFilters(filters: GiroFiltersState): string {
-  const parts: string[] = [`${filters.periodoMeses} meses`];
+  const parts: string[] = [filters.periodoMeses ? `${filters.periodoMeses} meses` : 'Todo o histórico'];
   if (filters.statusFilter.length > 0) parts.push(filters.statusFilter.map(status => GIRO_STATUS_LABELS[status]).join(', '));
   if (filters.marcas.length > 0) parts.push(`${filters.marcas.length} marca(s)`);
   if (filters.grupos.length > 0) parts.push(`${filters.grupos.length} grupo(s)`);
