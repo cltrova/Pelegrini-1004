@@ -241,6 +241,8 @@ export default function MetasVendedoresPage() {
   const aguardarPainel = detalhesPreparados ? !painelAtual : !!podePularItensReceita && !painelProdutos &&
     consultaPainel.fetchStatus === 'fetching' && !consultaPainel.error;
   const vendedoresPreparados = detalhesPreparados || podePularItensReceita ? painelAtual?.vendedores_receita : undefined;
+  const usarReplicaProdutosChevrolet = isEmpresa10041Page && filialAtiva === 'chevrolet' &&
+    import.meta.env.VITE_PRODUTOS_PREPARADOS === 'true' && import.meta.env.VITE_PRODUTOS_PREPARADOS_CCH !== 'false';
   const filtrosDetalhes = useFiltrosProdutosPreparados(detalhesPreparados ? escopoPedidos?.empresa : undefined,
     usuarioId, filtersOpen);
 
@@ -255,6 +257,7 @@ export default function MetasVendedoresPage() {
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
     enabled: abaComDadosProprios ? false : undefined,
+    produtosPreparados: usarReplicaProdutosChevrolet,
     keepPreviousData: true,
     somenteTotalizadores: detalhesPreparados,
     ajustesReceita: painelAtual?.ajustes_receita,
@@ -270,6 +273,7 @@ export default function MetasVendedoresPage() {
     error: errorProdutosTotalizadores1004,
   } = useComercialProdutos(filtrosTotalizadores1004, {
     enabled: abaComDadosProprios ? false : undefined,
+    produtosPreparados: usarReplicaProdutosChevrolet,
     keepPreviousData: true,
     somenteTotalizadores: detalhesPreparados,
     ajustesReceita: painelAtual?.ajustes_receita,
@@ -298,6 +302,7 @@ export default function MetasVendedoresPage() {
     error: errorVendedoresFiltro1004,
   } = useComercialProdutos(filtrosVendedoresPendentes1004, {
     enabled: filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados,
+    produtosPreparados: usarReplicaProdutosChevrolet,
     keepPreviousData: false,
   });
   const isFiltroProdutosRequired = filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados;
@@ -664,7 +669,12 @@ export default function MetasVendedoresPage() {
   }
 
   if (!abaComDadosProprios && blockingCompanyDataError) {
-    return <ErrorState message="Erro ao carregar dados comerciais" />;
+    return <ErrorState message="Erro ao carregar dados comerciais" onRetry={() => {
+      for (const chave of ['dashboard-produtos-preparados', 'dashboard-pedidos-preparados',
+        'comercial-produtos', 'comissoes-preparadas', 'comercial-receita-comissao-1004', 'comercial']) {
+        void queryClient.invalidateQueries({ queryKey: [chave] });
+      }
+    }} />;
   }
 
   // Observação: NÃO substituímos a página inteira quando não há vendedores.

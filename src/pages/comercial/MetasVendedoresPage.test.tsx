@@ -668,7 +668,27 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     render(<MetasVendedoresPage />);
 
     expect(screen.getByText('Erro ao carregar dados comerciais')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tentar novamente' })).toBeInTheDocument();
     expect(screen.queryByText('Conteudo preservado')).not.toBeInTheDocument();
+  });
+
+  it('usa a réplica de Produtos no Dashboard, nos totalizadores e nos filtros da Chevrolet', async () => {
+    vi.stubEnv('VITE_PRODUTOS_PREPARADOS', 'true');
+    vi.stubEnv('VITE_PRODUTOS_PREPARADOS_CCH', 'true');
+    empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true },
+      codEmpresaAtiva: '10041', isLoading: false };
+    filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+    try {
+      render(<MetasVendedoresPage />);
+      await screen.findByText('Conteudo preservado');
+      fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
+      expect(chamadasProdutos.mock.calls[0]?.[1]).toMatchObject({ produtosPreparados: true });
+      expect(chamadasProdutos.mock.calls[1]?.[1]).toMatchObject({ produtosPreparados: true });
+      expect(chamadasProdutos).toHaveBeenCalledWith(expect.anything(),
+        expect.objectContaining({ enabled: true, produtosPreparados: true }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('bloqueia uma aba persistida quando uma dependencia ainda nao foi resolvida', () => {

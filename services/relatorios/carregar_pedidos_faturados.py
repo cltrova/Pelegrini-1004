@@ -371,5 +371,11 @@ if __name__ == '__main__':
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)
         elif destino.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
             preparar(destino)
+        if (args.empresa, args.filial) == ('10041', 2):
+            with destino:
+                destino.execute('''CREATE INDEX IF NOT EXISTS faturados_dashboard_primeira_compra_cch
+                    ON fatos_dashboard(cliente,data) WHERE tipo=2 AND codigo_cch IS NOT NULL
+                    AND coalesce(nullif(trim(nome),''),codigo)<>'' AND nullif(trim(pedido),'') NOT IN ('0')
+                    AND (ABS(valor)>0 OR ABS(venda)>0)''')
         print(args.empresa, args.filial,
               sincronizar_com_reabertura(destino, args.empresa, args.filial, abrir_origem), flush=True)

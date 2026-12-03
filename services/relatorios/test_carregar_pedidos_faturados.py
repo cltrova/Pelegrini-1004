@@ -286,6 +286,16 @@ class CarregarFaturadosTest(TestCase):
                     db.execute('UPDATE estado SET origem=?', (limite.isoformat(),))
                 with self.assertRaisesRegex(RelatorioVencido, 'histórica em preparação'):
                     consultar(diretorio, '10041', 2, agora=limite, **recorte)
+                arquivo_cache = diretorio / 'carteira-historica-10041-2.json'
+                cache = json.loads(arquivo_cache.read_text())
+                cache['origem'] = (agora - timedelta(seconds=75)).isoformat()
+                arquivo_cache.write_text(json.dumps(cache, ensure_ascii=False))
+                with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                    db.execute('UPDATE estado SET origem=?', (agora.isoformat(),))
+                historico = f'2&visao=clientes&inicio={INICIO}&fim={fim_carteira}'
+                with urlopen(Request(url+historico, headers=auth), timeout=2) as resposta_http:
+                    self.assertTrue(json.load(resposta_http)['atualizando'])
+                    self.assertEqual(resposta_http.headers['X-Data-As-Of'], cache['origem'])
 
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)
