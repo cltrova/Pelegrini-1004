@@ -978,16 +978,17 @@ function vendedorValidoTotalizador1004(item: any): boolean {
 class ProdutosMudaram extends Error {}
 
 async function fetchProdutosPreparados(empresa: string, usuario: string | undefined,
-  periodo: { inicio: string; fim: string } | undefined, signal: AbortSignal): Promise<ProdutoItem[]> {
+  filtrosConsulta: ComercialFilters | undefined, signal: AbortSignal): Promise<ProdutoItem[]> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!usuario || session?.user.id !== usuario) throw new Error('Sessão indisponível para consultar produtos.');
   const agora = new Date();
-  const ini = periodo?.inicio || new Date(agora.getFullYear(), agora.getMonth() - 1, 1).toLocaleDateString('sv-SE');
-  const fim = periodo?.fim || new Date(agora.getFullYear(), agora.getMonth(), 0).toLocaleDateString('sv-SE');
+  const ini = filtrosConsulta?.periodo?.inicio || new Date(agora.getFullYear(), agora.getMonth() - 1, 1).toLocaleDateString('sv-SE');
+  const fim = filtrosConsulta?.periodo?.fim || new Date(agora.getFullYear(), agora.getMonth(), 0).toLocaleDateString('sv-SE');
   const tamanho = 5_000;
   const consultar = async (offset: number, versao?: string) => {
     const filtros = new URLSearchParams({ cod_empresa_bi: empresa, visao: 'linhas', inicio: ini,
       fim, limit: String(tamanho), offset: String(offset) });
+    if (filtrosConsulta?.cliente != null) filtros.set('cliente', String(filtrosConsulta.cliente));
     if (versao) filtros.set('versao', versao);
     const resp = await fetch(`/api/comercial/preparado/produtos?${filtros}`, {
       cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
@@ -1299,10 +1300,10 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       resolveComissao1004Path(isContextoChevrolet10041Ativo),
       usarTodasFiliais1004 ? 'todas-filiais-1004-endpoint-v2' : 'filial-ativa',
       isPelegriniComercial ? RECEITA_1004_RULE_VERSION : 'receita-padrao',
-      ...(usarReplicaProdutos ? ['replica-produtos', usuarioId] : []),
+      ...(usarReplicaProdutos ? ['replica-produtos', usuarioId, filters?.cliente] : []),
     ],
     queryFn: async ({ signal }) => {
-      if (usarReplicaProdutos) return fetchProdutosPreparados(codEmpresaParaFiltro10041, usuarioId, filters?.periodo, signal);
+      if (usarReplicaProdutos) return fetchProdutosPreparados(codEmpresaParaFiltro10041, usuarioId, filters, signal);
       if (usarTodasFiliais1004) {
         return fetchProdutosTodasFiliais1004(empresa, filters?.periodo);
       }

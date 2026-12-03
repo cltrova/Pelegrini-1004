@@ -242,10 +242,13 @@ class Produtos:
                     raise
         return inseridos
 
-    def consultar(self, inicio, fim, offset, limit, *, versao=None, vendedor=None, somente_linhas=False):
+    def consultar(self, inicio, fim, offset, limit, *, versao=None, vendedor=None, somente_linhas=False,
+                  cliente=None):
         limite = 5000 if somente_linhas else 100
         if not 1 <= limit <= limite or not 0 <= offset <= 2_147_483_647 or (inicio and fim and inicio > fim):
             raise ValueError('Página ou período inválido')
+        if cliente is not None and (not somente_linhas or not isinstance(cliente, str) or not 1 <= len(cliente) <= 64):
+            raise ValueError('Cliente inválido')
         with closing(self._db.cursor()) as db:
             db.begin()
             try:
@@ -265,6 +268,9 @@ class Produtos:
                     if value is not None:
                         filtro += ' AND ' + clause
                         params.append(value)
+                if cliente is not None:
+                    filtro += " AND json_extract_string(registro,'$.cod_cliente') = ?"
+                    params.append(cliente)
 
                 detalhes = db.execute('SELECT registro FROM produtos' + filtro +
                                       ' ORDER BY dia DESC, tipo, documento, movimento, registro LIMIT ? OFFSET ?',

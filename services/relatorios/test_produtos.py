@@ -63,13 +63,17 @@ class ProdutosTest(unittest.TestCase):
     def test_raw_pages_keep_filtered_count_and_verify_version(self):
         dia = date(2026, 11, 24)
         self.base.publicar(self.snapshot(1), [
-            registro(7, 1), registro(8, 2, vendedor=16), registro(9, 3, dia=date(2026, 11, 25)),
+            registro(7, 1) | {'cod_cliente': '42'}, registro(8, 2, vendedor=16) | {'cod_cliente': '43'},
+            registro(9, 3, dia=date(2026, 11, 25)) | {'cod_cliente': '42'},
         ])
         primeira = self.base.consultar(dia, dia, 0, 5000, vendedor=15, somente_linhas=True)
         self.assertEqual(set(primeira), {'versao', 'origem', 'total', 'linhas'})
         self.assertEqual(primeira['total'], 1)
         self.assertEqual(primeira['linhas'][0]['cod_documento'], 7)
         self.assertEqual(self.base.consultar(dia, dia, 1, 1, vendedor=15, somente_linhas=True)['linhas'], [])
+        cliente = self.base.consultar(dia, dia, 0, 5000, cliente='42', somente_linhas=True)
+        self.assertEqual(cliente['total'], 1)
+        self.assertEqual(cliente['linhas'][0]['cod_documento'], 7)
         with self.assertRaises(VersaoTrocada):
             self.base.consultar(dia, dia, 0, 5000, versao='old', somente_linhas=True)
         with self.assertRaises(ValueError):

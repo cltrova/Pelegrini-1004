@@ -399,12 +399,14 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 extra = {}
                 painel = url.path == ROTA_PRODUTOS and 'painel' in params
                 if url.path == ROTA_PRODUTOS and 'visao' in params:
-                    if params['visao'] != 'linhas' or params.keys() & FILTROS_PAINEL:
+                    if params['visao'] != 'linhas' or params.keys() & (FILTROS_PAINEL - {'cliente'}):
                         raise ValueError('Visão de Produtos inválida')
                     extra['somente_linhas'] = True
+                    if 'cliente' in params:
+                        extra['cliente'] = params['cliente']
                 if painel:
                     extra = filtros_painel(params)
-                elif url.path == ROTA_PRODUTOS and params.keys() & FILTROS_PAINEL:
+                elif url.path == ROTA_PRODUTOS and params.keys() & (FILTROS_PAINEL - extra.keys()):
                     raise ValueError('Informe o painel de Produtos')
                 elif 'vendedor' in params:
                     vendedor = int(params['vendedor'])
