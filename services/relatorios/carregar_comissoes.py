@@ -7,6 +7,8 @@ from pathlib import Path
 import sqlite3
 from time import sleep
 
+from pymssql import OperationalError
+
 from carregar_estoque import iniciar_leitura
 from change_tracking_produtos import configurar
 from comissoes_apuracao import contribuir
@@ -19,6 +21,19 @@ from estoque_rsys import ESCOPOS
 
 
 PROJECAO = 'comissoes-vps-v1'
+
+
+def _conectar_com_retentativa(conectar):
+    for pausa in (2, 4, 8, 0):
+        try:
+            return conectar()
+        except OperationalError as erro:
+            codigo = erro.args[0] if erro.args else None
+            if isinstance(codigo, tuple):
+                codigo = codigo[0] if codigo else None
+            if not pausa or codigo not in (20002, 20003, 20017, 20047):
+                raise
+            sleep(pausa)
 
 
 @contextmanager
@@ -129,7 +144,7 @@ def main():
     umask(0o077)
 
     def conectar_fonte():
-        return conectar(args.sql, args.empresa, timeout=12, porta_tunel=args.tunel)
+        return _conectar_com_retentativa(lambda: conectar(args.sql, args.empresa, timeout=12, porta_tunel=args.tunel))
 
     if args.ativar_metas or args.conferir_metas:
         with closing(conectar_fonte()) as conexao, closing(conexao.cursor()) as cursor:

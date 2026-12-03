@@ -230,7 +230,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 origem = pedidos / f'pedidos-{empresa}-{f}.sqlite'
                 db.execute(f'ATTACH DATABASE ? AS p{f}', (origem.resolve().as_uri() + '?mode=ro',))
             db.execute('BEGIN')
-            financeiro = db.execute('SELECT empresa,NULL,watermark,origem,reconciliada FROM replica WHERE id=1').fetchone()
+            financeiro = db.execute('SELECT empresa,NULL,watermark,origem,reconciliada,identidade FROM replica WHERE id=1').fetchone()
             if db.execute('PRAGMA main.user_version').fetchone()[0] < 2:
                 raise RelatorioVencido('Notas e clientes ainda aguardam conciliação')
             origens = [_fechamento(tuple(financeiro) if financeiro else None, empresa, None, agora)]
@@ -238,7 +238,10 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 estado = db.execute(f'SELECT empresa,filial,watermark,origem,reconciliada FROM p{f}.estado WHERE id=1').fetchone()
                 origens.append(_fechamento(tuple(estado) if estado else None, empresa, f, agora))
             dados_em = min(d for d, _ in origens)
-            versao_atual = '|'.join(v for _, v in origens)
+            if visao == 'titulos':
+                versao_atual = f'{financeiro[5]}:{financeiro[2]}:{params["hoje"]}'
+            else:
+                versao_atual = '|'.join(v for _, v in origens)
             if desde_versao == versao_atual:
                 return None
             if versao is not None and versao != versao_atual:

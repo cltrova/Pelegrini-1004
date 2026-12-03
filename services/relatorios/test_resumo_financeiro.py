@@ -94,6 +94,19 @@ class ResumoFinanceiroTest(TestCase):
         with self.assertRaises(ValueError):
             self.ler(1)
 
+    def test_renovacao_da_origem_sem_alteracoes_preserva_versao_dos_titulos(self):
+        primeira = self.ler(2, visao='titulos', limite=1)
+        self.agora += timedelta(seconds=12)
+        with closing(sqlite3.connect(self.arquivo)) as db, db:
+            db.execute('UPDATE replica SET origem=?', (self.agora.isoformat(),))
+        segunda = self.ler(2, visao='titulos', limite=1, inicio_pagina=1, versao=primeira['versao'])
+        self.assertEqual(segunda['origem'], self.agora)
+        self.assertNotEqual(segunda['dados']['itens'], primeira['dados']['itens'])
+        with closing(sqlite3.connect(self.arquivo)) as db, db:
+            db.execute('UPDATE replica SET watermark=watermark+1')
+        with self.assertRaises(VersaoTrocada):
+            self.ler(2, visao='titulos', versao=primeira['versao'])
+
     def test_lista_os_titulos_sem_anexar_pedidos_quando_a_visao_e_exclusiva(self):
         inteira = self.ler(2, visao='duplicatas')['dados']
         (self.pasta / 'pedidos-10041-2.sqlite').unlink()

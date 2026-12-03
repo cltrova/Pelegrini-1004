@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_comissoes import carregar, sincronizar
+from pymssql import OperationalError
+
+from carregar_comissoes import _conectar_com_retentativa, carregar, sincronizar
 from comissoes_apuracao import apurar, contribuir, totalizar_por_dia
 from comissoes_replica import aplicar_fatos, consultar, gravar_cadastros, preparar
 import comissoes_rsys
@@ -29,6 +31,18 @@ def venda(codigo, dia, *, filial=2, valor='205.02', operacao=61):
 
 
 class ComissoesReplicaTest(unittest.TestCase):
+    def test_reabre_conexao_transitoria_sem_repetir_erro_de_credencial(self):
+        conexao = object()
+        abrir = Mock(side_effect=[OperationalError(20017, b'EOF'), OperationalError((20002, b'TDS')), conexao])
+        with patch('carregar_comissoes.sleep') as pausa:
+            self.assertIs(_conectar_com_retentativa(abrir), conexao)
+            self.assertEqual([chamada.args for chamada in pausa.call_args_list], [(2,), (4,)])
+
+        negado = Mock(side_effect=OperationalError(18456, b'login'))
+        with self.assertRaises(OperationalError):
+            _conectar_com_retentativa(negado)
+        negado.assert_called_once()
+
     def test_faixas_do_dia_e_do_mes_somam_sem_repetir_os_documentos(self):
         brutas = [
             venda(1, date(2026, 1, 14), valor='500.00'),
