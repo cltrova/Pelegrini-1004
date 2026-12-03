@@ -12,9 +12,11 @@ from distribuidores_estoque import FUSO, MARCAS, _abrir
 from historico import RelatorioVencido, VALIDADE
 
 
-def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias):
+def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias, pedidos_abertos,
+            imputar_transferencia_venda):
     db.row_factory = sqlite3.Row
-    return db.execute('''WITH
+    campo_custo = 'custo_x10000' if pedidos_abertos else 'custo_sem_pedidos_x10000'
+    return db.execute(f'''WITH
         movimentos AS (
             SELECT substr(dia,1,7) mes,marca,cod_grupo,grupo,
                 SUM(venda_x10000) vendas,SUM(devolucao_x10000) devolucoes,
@@ -24,7 +26,8 @@ def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias):
             FROM movimento_diario
             WHERE dia BETWEEN :inicio AND :fim AND marca IN (SELECT value FROM json_each(:marcas))
                 AND (operacao BETWEEN :operacao_de AND :operacao_ate OR (:todas_operacoes AND operacao=-1))
-                AND (:transferencias OR transferencia=0)
+                AND (transferencia=0 OR (:transferencias AND transferencia=1)
+                    OR (:imputar_transferencia_venda AND transferencia=2))
             GROUP BY 1,2,3,4
         ), estoque AS (
             SELECT * FROM posicoes.estoque_mensal
@@ -40,7 +43,7 @@ def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias):
             WHERE mes BETWEEN substr(:inicio,1,7) AND substr(:fim,1,7)
         )
         SELECT K.*,
-            CASE WHEN E.mes IS NOT NULL THEN E.custo_x10000
+            CASE WHEN E.mes IS NOT NULL THEN E.{campo_custo}
                  WHEN G.marca IS NOT NULL AND S.mes IS NOT NULL THEN 0
                  ELSE NULL END AS estoque,
             coalesce(M.vendas,0) vendas,coalesce(M.devolucoes,0) devolucoes,
@@ -54,6 +57,7 @@ def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias):
         'inicio': inicio.isoformat(), 'fim': fim.isoformat(), 'marcas': json.dumps(marcas),
         'operacao_de': operacao_de, 'operacao_ate': operacao_ate,
         'todas_operacoes': (operacao_de, operacao_ate) == (0, 99999), 'transferencias': transferencias,
+        'imputar_transferencia_venda': imputar_transferencia_venda,
     }).fetchall()
 
 
@@ -107,18 +111,21 @@ def _indicadores(linhas, inicio, fim):
 
 
 def consultar(estoque, movimentos, inicio, fim, *, marcas=MARCAS, operacao_de=0, operacao_ate=99999,
-              transferencias=False, instante=None):
+              transferencias=False, pedidos_abertos=True, imputar_transferencia_venda=False, instante=None):
     """Consulta o candidato para fechamentos mensais e o mês corrente preparado."""
     if (type(inicio) is not date or type(fim) is not date or inicio.year < 1753 or fim < inicio
             or len(set(marcas)) != len(marcas) or not marcas or set(marcas) - set(MARCAS)
             or type(operacao_de) is not int or type(operacao_ate) is not int
-            or not 0 <= operacao_de <= operacao_ate <= 99999 or type(transferencias) is not bool):
+            or not 0 <= operacao_de <= operacao_ate <= 99999
+            or any(type(opcao) is not bool for opcao in (transferencias, pedidos_abertos, imputar_transferencia_venda))):
         raise ValueError('Período ou filtros inválidos para Distribuidores')
     try:
         with closing(_abrir(movimentos)) as db:
             db.execute('ATTACH ? AS posicoes', (estoque.resolve().as_uri() + '?mode=ro',))
             db.execute('BEGIN')
-            posicao = db.execute('SELECT origem,versao FROM posicoes.origem_estoque').fetchone()
+            colunas = {coluna[1] for coluna in db.execute('PRAGMA posicoes.table_info(origem_estoque)')}
+            campo_corte = 'corte' if 'corte' in colunas else 'NULL'
+            posicao = db.execute(f'SELECT origem,versao,{campo_corte} FROM posicoes.origem_estoque').fetchone()
             movimento = db.execute('SELECT origem,versao FROM origem_movimentos').fetchone()
             if not posicao or not movimento:
                 raise RelatorioVencido('Estoque ou movimentos de Distribuidores indisponíveis')
@@ -126,10 +133,11 @@ def consultar(estoque, movimentos, inicio, fim, *, marcas=MARCAS, operacao_de=0,
             origem = min(origem_posicao, datetime.fromisoformat(movimento[0]))
             if instante is not None and not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
                 raise RelatorioVencido('O relatório de Distribuidores venceu')
-            ultima_posicao = origem_posicao.astimezone(FUSO).date()
+            ultima_posicao = datetime.fromisoformat(posicao[2]).date() if posicao[2] else origem_posicao.astimezone(FUSO).date()
             if fim > ultima_posicao or (fim.day != monthrange(fim.year, fim.month)[1] and fim != ultima_posicao):
                 raise ValueError('A posição de estoque do último mês exige um fechamento preparado')
-            linhas = _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias)
+            linhas = _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias,
+                            pedidos_abertos, imputar_transferencia_venda)
     except sqlite3.Error as erro:
         raise RelatorioVencido('O relatório de Distribuidores não está disponível') from erro
     return {'dados': _indicadores(linhas, inicio, fim), 'origem': origem,

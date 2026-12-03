@@ -40,7 +40,7 @@ FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo',
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DISTRIBUIDORES = {'cod_empresa_bi', 'inicio', 'fim', 'marcas', 'operacao_de', 'operacao_ate',
-                        'transferencias', 'versao'}
+                        'transferencias', 'pedidos_abertos', 'imputar_transferencia_venda', 'versao'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
                              'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte',
@@ -57,11 +57,12 @@ FILTROS_COMISSOES = FILTROS_PEDIDOS_ABERTOS | {'cod_meta', 'vendedor_inicial', '
 
 class CacheEstoque:
     """Compartilha consultas iguais e limita o trabalho simultâneo na VPS."""
-    def __init__(self, simultaneas=2):
+    def __init__(self, simultaneas=2, capacidade=64):
         self._lock = Lock()
         self._ativos = {}
         self._resultados = OrderedDict()
         self._limite = BoundedSemaphore(simultaneas)
+        self._capacidade = capacidade
 
     def obter(self, chave, calcular, *, renovar=False, ttl=None):
         while True:
@@ -93,7 +94,7 @@ class CacheEstoque:
                     duracao = ttl if ttl is not None else (10 if any(chave[2:]) else 60)
                     self._resultados[chave] = (monotonic() + duracao, resultado)
                     self._resultados.move_to_end(chave)
-                    while len(self._resultados) > 64:
+                    while len(self._resultados) > self._capacidade:
                         self._resultados.popitem(last=False)
                 return resultado
             finally:
@@ -206,7 +207,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     if fontes_giro and cache_analise_giro is None:
         cache_analise_giro = CacheEstoque(simultaneas=1)
     cache_assistente = CacheEstoque(simultaneas=1) if estoque is not None and fontes_giro else None
-    cache_distribuidores = CacheEstoque() if distribuidores is not None else None
+    cache_distribuidores = CacheEstoque(simultaneas=1, capacidade=3) if distribuidores is not None else None
     rotas = {ROTA: bases}
     if distribuidores is not None:
         rotas[ROTA_DISTRIBUIDORES] = {'1004': distribuidores}
@@ -450,15 +451,17 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 elif url.path == ROTA_DISTRIBUIDORES:
                     from distribuidores_estoque import MARCAS
                     from distribuidores_relatorio import consultar as consultar_distribuidores
-                    transferencias = params.get('transferencias', 'false')
-                    if transferencias not in ('true', 'false'):
-                        raise ValueError('Filtro de transferências inválido')
+                    opcoes = {nome: params.get(nome, padrao) for nome, padrao in (
+                        ('transferencias', 'false'), ('pedidos_abertos', 'true'), ('imputar_transferencia_venda', 'false')
+                    )}
+                    if any(valor not in ('true', 'false') for valor in opcoes.values()):
+                        raise ValueError('Opção de Distribuidores inválida')
                     marcas = tuple(params['marcas'].split(',')) if 'marcas' in params else MARCAS
                     chave = (base, 'distribuidores', tuple(sorted((k,v) for k,v in params.items() if k != 'versao')))
                     resultado = cache_distribuidores.obter(chave, lambda: consultar_distribuidores(
                         *base, inicio, fim, marcas=marcas, operacao_de=int(params.get('operacao_de', '0')),
-                        operacao_ate=int(params.get('operacao_ate', '99999')), transferencias=transferencias == 'true',
-                        instante=datetime.now(timezone.utc)))
+                        operacao_ate=int(params.get('operacao_ate', '99999')), instante=datetime.now(timezone.utc),
+                        **{nome: valor == 'true' for nome, valor in opcoes.items()}))
                     if versao and versao != resultado['versao']:
                         raise VersaoTrocada('Abra o relatório com as fontes atuais')
                 elif url.path in (ROTA_DRE, ROTA_RESULTADO_DFC):
@@ -586,6 +589,8 @@ def main():
     parser.add_argument('--somente-estoque-retroativo', action='store_true')
     parser.add_argument('--distribuidores-estoque', type=Path)
     parser.add_argument('--distribuidores-movimentos', type=Path)
+    parser.add_argument('--preparar-distribuidores', nargs=4, type=Path,
+                        metavar=('DESTINO', 'CENTRAL', 'ESTOQUE', 'TITULOS'))
     parser.add_argument('--somente-dre', action='store_true')
     parser.add_argument('--comissoes-pedidos-diretorio', type=Path)
     parser.add_argument('--resumo-pedidos-diretorio', type=Path)
@@ -593,6 +598,8 @@ def main():
     parser.add_argument('--somente-pedidos-faturados', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.preparar_distribuidores and not (options.somente_produtos and options.produtos_sql_credencial):
+        parser.error('O preparo de Distribuidores usa o serviço de Produtos')
     if options.distribuidores_estoque or options.distribuidores_movimentos:
         if not (options.distribuidores_estoque and options.distribuidores_movimentos):
             parser.error('Informe as duas fontes preparadas de Distribuidores')
@@ -668,6 +675,10 @@ def main():
             cleanup.enter_context(executar_atualizacoes(produtos, options.produtos_sql_credencial,
                                                         porta_tunel=options.produtos_porta_tunel,
                                                         abrir_base=abrir_base))
+            if options.preparar_distribuidores:
+                from distribuidores_atualizacao import atualizar_distribuidores
+
+                cleanup.enter_context(atualizar_distribuidores(produtos, *options.preparar_distribuidores))
         estoque = None
         cache_estoque = CacheEstoque()
         cache_analise_giro = CacheEstoque(simultaneas=1)

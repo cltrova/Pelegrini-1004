@@ -14,7 +14,7 @@ from central_estoque import estado_catalogo
 from estoque_retroativo import ZERO, valores_retroativos
 from estoque_retroativo_consulta import estado_retroativo
 from estoque_retroativo_custos import custos_fornecedor_por_mes, custos_historicos
-from estoque_retroativo_saldos import saldo_posterior
+from estoque_retroativo_saldos import _milesimos, _movimenta, saldo_posterior
 from historico import RelatorioVencido
 
 
@@ -69,6 +69,31 @@ def _saldos_mensais(db, atuais):
     return saldos, saldos_mensais
 
 
+def _devolucao_dos_pedidos(db, produtos, corte):
+    por_mes = defaultdict(list)
+    for produto, mes, quantidade in db.execute(f'''SELECT produto_movimento,substr(data,1,7),-SUM({_milesimos()})
+        FROM movimentos WHERE {_movimenta()} AND empresa_estoque=?
+            AND pedido>0 AND controle=0 AND data>='1900-01-01' AND data<=?
+        GROUP BY 1,2''', (FILIAL, corte.isoformat(timespec='microseconds'))):
+        if produto in produtos and quantidade:
+            por_mes[mes].append((produto, Decimal(quantidade).scaleb(-3)))
+    return por_mes
+
+
+def _acumular_pedidos(ajustes, linhas):
+    for produto, quantidade in linhas:
+        total = ajustes.get(produto, ZERO) + quantidade
+        if total:
+            ajustes[produto] = total
+        else:
+            ajustes.pop(produto, None)
+
+
+def _custo(saldo, fornecedor):
+    valor = valores_retroativos(saldo, fornecedor=fornecedor)['valor_custo_for_total']
+    return int(valor.scaleb(4)) if valor is not None else 0
+
+
 def custos_por_grupo(db, catalogo, instante):
     origem, versao = estado_retroativo(db, EMPRESA, instante)
     dados_filiais = db.execute("SELECT registros FROM dimensoes WHERE tabela='empresas_custo_medio'").fetchone()
@@ -88,6 +113,11 @@ def custos_por_grupo(db, catalogo, instante):
 
     def linhas():
         saldos, saldos_mensais = _saldos_mensais(db, atuais)
+        pedidos_mensais = _devolucao_dos_pedidos(db, atuais, agora_local)
+        ajustes = {}
+        for mes, abertos in pedidos_mensais.items():
+            if mes < primeiro:
+                _acumular_pedidos(ajustes, abertos)
         custos_mensais = defaultdict(list)
         for produto, mes, custo in custos_fornecedor_por_mes(db, FILIAL, atuais):
             custos_mensais[mes].append((produto, custo))
@@ -95,10 +125,11 @@ def custos_por_grupo(db, catalogo, instante):
         for mes in sorted(m for m in custos_mensais if m < primeiro):
             fornecedores.update(custos_mensais[mes])
         for mes, corte in _cortes(primeiro, agora_local):
+            _acumular_pedidos(ajustes, pedidos_mensais[mes])
             if corte == agora_local:
                 posteriores = saldo_posterior(db, FILIAL, corte)
                 saldos = {p: s for p, atual in atuais.items() if (s := atual - posteriores.get(p, ZERO))}
-                custos = custos_historicos(db, FILIAL, filial_custo, corte, list(saldos))
+                custos = custos_historicos(db, FILIAL, filial_custo, corte, list(saldos.keys() | ajustes.keys()))
                 fornecedores = {p: campos[0] for p, campos in custos.items()}
             else:
                 for produto, saldo in saldos_mensais[mes]:
@@ -109,9 +140,15 @@ def custos_por_grupo(db, catalogo, instante):
                 fornecedores.update(custos_mensais[mes])
             grupos = defaultdict(int)
             for produto, saldo in saldos.items():
-                valor = valores_retroativos(saldo, fornecedor=fornecedores.get(produto))['valor_custo_for_total']
-                grupos[catalogo[produto]] += int(valor.scaleb(4))
-            yield from ((mes, *grupo, valor) for grupo, valor in sorted(grupos.items()))
+                grupos[catalogo[produto]] += _custo(saldo, fornecedores.get(produto))
+            diferencas = defaultdict(int)
+            for produto, quantidade in ajustes.items():
+                saldo = saldos.get(produto, ZERO)
+                fornecedor = fornecedores.get(produto)
+                diferencas[catalogo[produto]] += _custo(saldo + quantidade, fornecedor) - _custo(saldo, fornecedor)
+            for grupo in sorted(grupos.keys() | diferencas.keys()):
+                com_pedidos = grupos[grupo]
+                yield mes, *grupo, com_pedidos, com_pedidos + diferencas[grupo]
 
     return origem, versao, linhas()
 
@@ -124,22 +161,41 @@ def preparar(central, retroativo, saida, *, instante=None):
     instante = instante or datetime.now(timezone.utc)
     if saida.resolve() in (central.resolve(), retroativo.resolve()):
         raise ValueError('A saída precisa ser um arquivo diferente das fontes')
+    corte = instante.astimezone(FUSO).replace(tzinfo=None).isoformat(timespec='microseconds')
     with closing(_abrir(central)) as catalogo, closing(_abrir(retroativo)) as estoque:
         catalogo.execute('BEGIN')
         estoque.execute('BEGIN')
         versao_catalogo, origem_catalogo = estado_catalogo(catalogo, EMPRESA, instante)
-        origem, versao, linhas = custos_por_grupo(estoque, _catalogo(catalogo), instante)
-        with closing(sqlite3.connect(saida)) as destino, destino:
+        origem_estoque, versao_estoque = estado_retroativo(estoque, EMPRESA, instante)
+        identidade, = catalogo.execute('SELECT identidade FROM estado WHERE empresa=?', (EMPRESA,)).fetchone()
+        origem = min(origem_estoque, origem_catalogo).isoformat()
+        versao = f'v2:{identidade}:{versao_catalogo}:{versao_estoque}'
+        with closing(sqlite3.connect(saida, timeout=4)) as destino, destino:
+            destino.execute('PRAGMA journal_mode=WAL')
             destino.execute('BEGIN IMMEDIATE')
-            destino.execute('''CREATE TABLE IF NOT EXISTS estoque_mensal (
-                mes TEXT, marca TEXT, cod_grupo TEXT, grupo TEXT, custo_x10000 INTEGER NOT NULL,
+            destino.execute('''CREATE TABLE IF NOT EXISTS origem_estoque (
+                origem TEXT NOT NULL, versao TEXT NOT NULL, corte TEXT)''')
+            if 'corte' not in {coluna[1] for coluna in destino.execute('PRAGMA table_info(origem_estoque)')}:
+                destino.execute('ALTER TABLE origem_estoque ADD COLUMN corte TEXT')
+            anterior = destino.execute('SELECT origem,versao,corte FROM origem_estoque').fetchone()
+            if anterior and (anterior[0] > origem or (anterior[2] and anterior[2] > corte)):
+                raise RelatorioVencido('As fontes são anteriores à posição já preparada')
+            if anterior and anterior[1] == versao and anterior[2] and anterior[2][:7] == corte[:7]:
+                novos_movimentos = estoque.execute('''SELECT 1 FROM movimentos
+                    WHERE empresa_estoque=? AND data>? AND data<=? LIMIT 1''', (FILIAL, anterior[2], corte)).fetchone()
+                if novos_movimentos is None:
+                    destino.execute('UPDATE origem_estoque SET origem=?,corte=?', (origem, corte))
+                    return destino.execute('SELECT COUNT(*) FROM estoque_mensal').fetchone()[0]
+
+            _, _, linhas = custos_por_grupo(estoque, _catalogo(catalogo), instante)
+            destino.execute('DROP TABLE IF EXISTS estoque_mensal')
+            destino.execute('''CREATE TABLE estoque_mensal (
+                mes TEXT, marca TEXT, cod_grupo TEXT, grupo TEXT,
+                custo_x10000 INTEGER NOT NULL, custo_sem_pedidos_x10000 INTEGER NOT NULL,
                 PRIMARY KEY(mes,marca,cod_grupo,grupo)) WITHOUT ROWID''')
-            destino.execute('CREATE TABLE IF NOT EXISTS origem_estoque (origem TEXT NOT NULL, versao TEXT NOT NULL)')
-            destino.execute('DELETE FROM estoque_mensal')
             destino.execute('DELETE FROM origem_estoque')
-            destino.executemany('INSERT INTO estoque_mensal VALUES (?,?,?,?,?)', linhas)
-            destino.execute('INSERT INTO origem_estoque VALUES (?,?)',
-                            (min(origem, origem_catalogo).isoformat(), f'{versao_catalogo}:{versao}'))
+            destino.executemany('INSERT INTO estoque_mensal VALUES (?,?,?,?,?,?)', linhas)
+            destino.execute('INSERT INTO origem_estoque VALUES (?,?,?)', (origem, versao, corte))
             return destino.execute('SELECT COUNT(*) FROM estoque_mensal').fetchone()[0]
 
 

@@ -16,6 +16,7 @@ import duckdb
 from central_estoque import estado_catalogo
 from distribuidores_estoque import EMPRESA, FILIAL, _abrir, _catalogo
 from estoque_retroativo_consulta import estado_retroativo
+from estoque_retroativo_saldos import _movimenta
 from giro_compras import _entrada
 from historico import RelatorioVencido, VALIDADE
 
@@ -71,11 +72,14 @@ def _receitas(db):
     FROM fatos GROUP BY ALL ORDER BY 1,2,3,4,5''')
 
 
-def _compras(db, itens, parcelas):
+def _tipos_estoque(db):
     tipos = db.execute("SELECT registros FROM dimensoes WHERE tabela='tipos_operacoes'").fetchone()
     if tipos is None:
         raise RelatorioVencido('Tipos de operação do estoque ainda indisponíveis')
-    tipos = dict(json.loads(tipos[0]))
+    return dict(json.loads(tipos[0]))
+
+
+def _compras(db, itens, parcelas, tipos):
     consulta = db.execute(f'''SELECT substr(data,1,10),produto_custo,operacao,valor_total,controle
         FROM movimentos WHERE {_entrada()} AND empresa=? AND empresa_estoque=?''', (FILIAL, FILIAL))
     for dia, produto, operacao, bruto, controle in consulta:
@@ -89,6 +93,19 @@ def _compras(db, itens, parcelas):
                     peso = valor
                     dias_valor = (valor * dias).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
             yield dia, *itens[produto], operacao, int(tipo == 3), 0, 0, 0, valor, 0, 0, peso, dias_valor
+
+
+def _transferencias_saida(db, itens, tipos):
+    codigos = [codigo for codigo, tipo in tipos.items() if tipo == 3]
+    if not codigos:
+        return
+    consulta = db.execute(f'''SELECT substr(data,1,10),produto_movimento,operacao,valor_total,quantidade,custo_fornecedor
+        FROM movimentos WHERE {_movimenta()} AND tipo=2 AND empresa=? AND empresa_estoque=?
+            AND operacao IN (SELECT value FROM json_each(?))''', (FILIAL, FILIAL, json.dumps(codigos)))
+    for dia, produto, operacao, valor, quantidade, custo in consulta:
+        if produto in itens and valor is not None:
+            cmv = (abs(Decimal(quantidade)) * Decimal(custo or 0)).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+            yield dia, *itens[produto], operacao, 2, abs(Decimal(valor)), 0, cmv, 0, 0, 0, 0, 0
 
 
 def _preparar(destino, linhas):
@@ -113,12 +130,20 @@ def _preparar(destino, linhas):
 
 
 def preparar(central, retroativo, produtos, titulos, saida, *, instante=None):
+    if saida.resolve() == produtos.resolve():
+        raise ValueError('A saída precisa ser um arquivo diferente das fontes')
+    with closing(duckdb.connect(str(produtos), read_only=True, config={'threads': 1, 'memory_limit': '384MB'})) as vendas:
+        return preparar_com_conexao(central, retroativo, vendas, titulos, saida, instante=instante)
+
+
+def preparar_com_conexao(central, retroativo, produtos, titulos, saida, *, instante=None):
+    """Usa um cursor privado, inclusive quando Produtos já roda na mesma VPS."""
     instante = instante or datetime.now(timezone.utc)
-    if saida.resolve() in (central.resolve(), retroativo.resolve(), produtos.resolve(), titulos.resolve()):
+    if saida.resolve() in (central.resolve(), retroativo.resolve(), titulos.resolve()):
         raise ValueError('A saída precisa ser um arquivo diferente das fontes')
     with (closing(_abrir(central)) as catalogo, closing(_abrir(retroativo)) as estoque,
           closing(_abrir(titulos)) as financeiro,
-          closing(duckdb.connect(str(produtos), read_only=True, config={'threads': 1, 'memory_limit': '384MB'})) as vendas,
+          closing(produtos.cursor()) as vendas,
           TemporaryDirectory() as temporario):
         catalogo.execute('BEGIN')
         estoque.execute('BEGIN')
@@ -141,33 +166,44 @@ def preparar(central, retroativo, produtos, titulos, saida, *, instante=None):
         o_financeiro = datetime.fromisoformat(origem_financeira)
         if not timedelta(0) <= instante - o_financeiro < VALIDADE:
             raise RelatorioVencido('O histórico de Duplicatas venceu')
+        origem = min(o_catalogo, o_estoque, o_vendas, o_financeiro).isoformat()
+        identidade_catalogo, = catalogo.execute('SELECT identidade FROM estado WHERE empresa=?', (EMPRESA,)).fetchone()
+        versao = f'v2:{identidade_catalogo}:{v_catalogo}:{v_estoque}:{v_vendas}:{identidade}:{v_financeiro}'
 
-        itens = _catalogo(catalogo)
-        pasta = Path(temporario)
-        _csv(vendas, pasta / 'itens.csv', "{'produto':'BIGINT','marca':'VARCHAR','cod_grupo':'VARCHAR','grupo':'VARCHAR'}",
-             ((p, *i) for p, i in itens.items()))
-        _csv(vendas, pasta / 'operacoes.csv', "{'lancamento':'BIGINT','produto':'BIGINT','operacao':'INT'}",
-             estoque.execute('SELECT lancamento,produto_movimento,operacao FROM movimentos WHERE empresa=?', (FILIAL,)))
-        parcelas = _parcelas(financeiro).fetchall()
-        _csv(vendas, pasta / 'parcelas.csv', "{'tipo':'INT','controle':'BIGINT','valor':'BIGINT','dias_valor':'BIGINT'}",
-             parcelas)
-        parcelas_compra = {controle: Decimal(dias) / peso for tipo, controle, peso, dias in parcelas if tipo == 1}
-        cursor = _receitas(vendas)
-
-        def receitas():
-            while lote := cursor.fetchmany(4096):
-                yield from lote
-
-        linhas = chain(receitas(), _compras(estoque, itens, parcelas_compra))
-        with closing(sqlite3.connect(saida)) as destino, destino:
+        with closing(sqlite3.connect(saida, timeout=4)) as destino, destino:
+            destino.execute('PRAGMA journal_mode=WAL')
             destino.execute('BEGIN IMMEDIATE')
-            _preparar(destino, ((*linha[:6], *(int(Decimal(n).scaleb(4)) for n in linha[6:])) for linha in linhas))
             destino.execute('CREATE TABLE IF NOT EXISTS origem_movimentos (origem TEXT NOT NULL, versao TEXT NOT NULL)')
+            anterior = destino.execute('SELECT origem,versao FROM origem_movimentos').fetchone()
+            if anterior and anterior[1] == versao:
+                if anterior[0] < origem:
+                    destino.execute('UPDATE origem_movimentos SET origem=?', (origem,))
+                return destino.execute('SELECT COUNT(*) FROM movimento_diario').fetchone()[0]
+            if anterior and anterior[0] > origem:
+                raise RelatorioVencido('As fontes são anteriores à versão já preparada')
+
+            itens = _catalogo(catalogo)
+            tipos = _tipos_estoque(estoque)
+            pasta = Path(temporario)
+            _csv(vendas, pasta / 'itens.csv', "{'produto':'BIGINT','marca':'VARCHAR','cod_grupo':'VARCHAR','grupo':'VARCHAR'}",
+                 ((p, *i) for p, i in itens.items()))
+            _csv(vendas, pasta / 'operacoes.csv', "{'lancamento':'BIGINT','produto':'BIGINT','operacao':'INT'}",
+                 estoque.execute('SELECT lancamento,produto_movimento,operacao FROM movimentos WHERE empresa=?', (FILIAL,)))
+            parcelas = _parcelas(financeiro).fetchall()
+            _csv(vendas, pasta / 'parcelas.csv', "{'tipo':'INT','controle':'BIGINT','valor':'BIGINT','dias_valor':'BIGINT'}",
+                 parcelas)
+            parcelas_compra = {controle: Decimal(dias) / peso for tipo, controle, peso, dias in parcelas if tipo == 1}
+            cursor = _receitas(vendas)
+
+            def receitas():
+                while lote := cursor.fetchmany(4096):
+                    yield from lote
+
+            linhas = chain(receitas(), _compras(estoque, itens, parcelas_compra, tipos),
+                           _transferencias_saida(estoque, itens, tipos))
+            _preparar(destino, ((*linha[:6], *(int(Decimal(n).scaleb(4)) for n in linha[6:])) for linha in linhas))
             destino.execute('DELETE FROM origem_movimentos')
-            destino.execute('INSERT INTO origem_movimentos VALUES (?,?)', (
-                min(o_catalogo, o_estoque, o_vendas, o_financeiro).isoformat(),
-                f'{v_catalogo}:{v_estoque}:{v_vendas}:{identidade}:{v_financeiro}',
-            ))
+            destino.execute('INSERT INTO origem_movimentos VALUES (?,?)', (origem, versao))
             return destino.execute('SELECT COUNT(*) FROM movimento_diario').fetchone()[0]
 
 

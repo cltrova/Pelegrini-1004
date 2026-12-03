@@ -24,12 +24,12 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
                 db.executescript("""
                     CREATE TABLE origem_estoque(origem,versao);
                     INSERT INTO origem_estoque VALUES ('2026-12-03T04:50:00+00:00','estoque-1');
-                    CREATE TABLE estoque_mensal(mes,marca,cod_grupo,grupo,custo_x10000);
+                    CREATE TABLE estoque_mensal(mes,marca,cod_grupo,grupo,custo_x10000,custo_sem_pedidos_x10000);
                     INSERT INTO estoque_mensal VALUES
-                        ('2026-11','ZF','1','Pesado',2000000),
-                        ('2026-10','ZF','2','Leve',1000000),
-                        ('2026-11','MWM','4','Motor',500000),
-                        ('2026-09','MWM','4','Motor',500000);
+                        ('2026-11','ZF','1','Pesado',2000000,2250000),
+                        ('2026-10','ZF','2','Leve',1000000,1000000),
+                        ('2026-11','MWM','4','Motor',500000,500000),
+                        ('2026-09','MWM','4','Motor',500000,500000);
                 """)
             with closing(sqlite3.connect(movimento)) as db, db:
                 db.executescript("""
@@ -39,6 +39,7 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
                 _preparar(db, [
                     ('2026-11-01','ZF','1','Pesado',7,0,1000000,100000,500000,200000,1000000,30000000,0,0),
                     ('2026-11-01','ZF','1','Pesado',8,1,0,0,0,150000,0,0,0,0),
+                    ('2026-11-01','ZF','1','Pesado',8,2,200000,0,100000,0,0,0,0,0),
                     ('2026-11-01','ZF','2','Leve',-1,0,500000,0,100000,0,0,0,0,0),
                     ('2026-11-01','ZF','3','Antigo',7,0,0,0,0,200000,0,0,200000,3000000),
                     ('2026-09-01','ZF','2','Leve',7,0,500000,0,100000,0,0,0,0,0),
@@ -57,6 +58,10 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
             filtro = consultar(estoque, movimento, inicio, fim, marcas=('ZF',), operacao_de=7, operacao_ate=8,
                                transferencias=True)['dados']
             self.assertEqual([(i['grupo'], i['valor_compras']) for i in filtro], [('Pesado', 35), ('Antigo', 20)])
+            sem_pedidos = consultar(estoque, movimento, inicio, fim, marcas=('ZF',), pedidos_abertos=False,
+                                    imputar_transferencia_venda=True)['dados'][0]
+            self.assertEqual((sem_pedidos['valor_estoque'], sem_pedidos['valor_vendas'], sem_pedidos['valor_compras']),
+                             (225, 120, 20))
             setembro = consultar(estoque, movimento, date(2026, 9, 1), date(2026, 9, 30), marcas=('ZF',))
             self.assertEqual(setembro['dados'][0]['valor_estoque'], 0)
 
@@ -97,6 +102,8 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
                     consultar_http(f'cod_empresa_bi=1004&{query}&versao=antiga', 409)
                     dados = consultar_http(f'cod_empresa_bi=1004&{query}', 200)
                     self.assertEqual([l['grupo'] for l in dados], ['Pesado', 'Leve', 'Antigo'])
+                    filtrados = consultar_http(f'cod_empresa_bi=1004&{query}&pedidos_abertos=false', 200)
+                    self.assertEqual(filtrados[0]['valor_estoque'], 225)
                     relogio.now.return_value = agora.replace(minute=52)
                     consultar_http(f'cod_empresa_bi=1004&{query}', 503)
             finally:
