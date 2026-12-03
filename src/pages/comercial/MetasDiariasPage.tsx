@@ -5,6 +5,7 @@ import { useMetasDiariasPreparadas } from '@/hooks/useMetasDiariasPreparadas';
 import type { FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
 import { getFiltroVendedoresChevrolet10041 } from '@/utils/vendedores1004';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
+import { dadosProdutosAtuais, useDashboardProdutosPreparados } from '@/hooks/useProdutosPreparados';
 
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -99,12 +100,22 @@ export default function MetasDiariasPage({
 
   // 1004 (Pelegrini): M.REAL precisa vir da MESMA fonte do card "Receita".
   const isEmpresa1004 = String(codEmpresaAtiva ?? '') === '1004';
+  const empresaReceita = usarMetasPreparadas && isEmpresa1004 ? escopo.empresa : undefined;
+  const indicadoresReceita = useDashboardProdutosPreparados(empresaReceita, filtrosConsulta);
+  const painelReceita = indicadoresReceita.data && dadosProdutosAtuais(indicadoresReceita.data.origem)
+    ? indicadoresReceita.data : undefined;
   const {
     receitaPorVendedor1004: receita1004PorVendedor,
     isLoading: isLoadingProdutos,
     isFetching: isFetchingProdutos,
     error: produtosError,
-  } = useComercialProdutos(filtrosConsulta, { enabled: !isPelegrini || isEmpresa1004 });
+  } = useComercialProdutos(filtrosConsulta, {
+    enabled: !isPelegrini || isEmpresa1004,
+    produtosPreparados: !!empresaReceita,
+    ajustesReceita: painelReceita?.ajustes_receita,
+    vendedoresReceitaPreparados: painelReceita?.vendedores_receita,
+    aguardarDadosPreparados: !!empresaReceita && !painelReceita && !indicadoresReceita.error,
+  });
   const companyDataError = error || (isEmpresa1004 ? produtosError : null);
   const isCompanyDataPending = isLoading
     || isFetching

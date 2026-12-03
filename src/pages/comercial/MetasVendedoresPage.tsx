@@ -131,7 +131,7 @@ export default function MetasVendedoresPage() {
     } catch { return 'visao-geral'; }
   });
   
-  const abaMetasDiarias = isPelegriniPage && activeTab === 'metas-diarias';
+  const abaComDadosProprios = isPelegriniPage && (activeTab === 'metas-diarias' || activeTab === 'campanhas');
   const usaTotalizadores = activeTab === 'visao-geral' || activeTab === 'comparativos';
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType | undefined>(
     () => getDefaultFiltersForEmpresa(codEmpresaAtiva),
@@ -208,7 +208,7 @@ export default function MetasVendedoresPage() {
   const detalheVendedor = useDetalheVendedorPreparado(detalheEmpresa, filtrosAplicadosParaDados, detalheCodigo);
   const carregarDetalheLegado = !!vendedorDetalhe && !detalheEmpresa;
   const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
-    enabled: !abaMetasDiarias && (!usarPedidosPreparados || carregarDetalheLegado),
+    enabled: !abaComDadosProprios && (!usarPedidosPreparados || carregarDetalheLegado),
     keepPreviousData: !usarPedidosPreparados,
   });
 
@@ -248,7 +248,7 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutos1004,
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
-    enabled: abaMetasDiarias ? false : undefined,
+    enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: carregarDetalheLegado ? undefined : vendedoresPreparados,
@@ -262,7 +262,7 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutosTotalizadores1004,
     error: errorProdutosTotalizadores1004,
   } = useComercialProdutos(filtrosTotalizadores1004, {
-    enabled: abaMetasDiarias ? false : undefined,
+    enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: vendedoresPreparados,
@@ -278,7 +278,7 @@ export default function MetasVendedoresPage() {
     filtrosTotalizadores1004?.periodo,
     null,
     {
-      enabled: !abaMetasDiarias && isEmpresa10041Page && !usarPedidosPreparados,
+      enabled: !abaComDadosProprios && isEmpresa10041Page && !usarPedidosPreparados,
       keepPreviousData: true,
     },
   );
@@ -289,10 +289,10 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingVendedoresFiltro1004,
     error: errorVendedoresFiltro1004,
   } = useComercialProdutos(filtrosVendedoresPendentes1004, {
-    enabled: filtersOpen && isPelegriniPage,
+    enabled: filtersOpen && isPelegriniPage && !abaComDadosProprios,
     keepPreviousData: false,
   });
-  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage;
+  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage && !abaComDadosProprios;
   const companyDataError = (usarPedidosPreparados ? erroPedidos : error)
     || (isPelegriniPage ? errorProdutos1004 || errorProdutosTotalizadores1004 : null)
     || (isEmpresa10041Page && !usarPedidosPreparados ? errorTotalizadorOficial : null)
@@ -310,7 +310,7 @@ export default function MetasVendedoresPage() {
     || (isFiltroProdutosRequired && (isLoadingVendedoresFiltro1004 || isFetchingVendedoresFiltro1004));
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = codEmpresaNorm ? `${codEmpresaNorm}:${branchKey}` : '';
-  if (!abaMetasDiarias && !isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
+  if (!abaComDadosProprios && !isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
     resolvedScopeRef.current = dataScopeKey;
   }
   const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
@@ -633,14 +633,14 @@ export default function MetasVendedoresPage() {
   }
 
   const showInitialLoading = isLoadingEmpresa ||
-    (!abaMetasDiarias && !blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
+    (!abaComDadosProprios && !blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
   const isRefreshing = isAppliedDataPending && hasResolvedData;
 
   if (showInitialLoading) {
     return <LoadingState message="Carregando visão comercial" variant="content" className="min-h-0 flex-1" />;
   }
 
-  if (!abaMetasDiarias && blockingCompanyDataError) {
+  if (!abaComDadosProprios && blockingCompanyDataError) {
     return <ErrorState message="Erro ao carregar dados comerciais" />;
   }
 
