@@ -141,7 +141,7 @@ export default function ClientesPage() {
     isLoading,
     isFetching,
     error,
-  } = useComercialData(appliedFilters, { enabled: consultarCarteira });
+  } = useComercialData(appliedFilters, { enabled: consultarCarteira, consultarDevolucoes: false });
 
   const hasChanges = JSON.stringify(pendingFilters) !== JSON.stringify(appliedFilters);
 

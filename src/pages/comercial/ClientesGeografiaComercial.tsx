@@ -87,7 +87,11 @@ export default function ClientesGeografiaComercial({
   const defaults = defaultGeoFilters();
   const period = useMemo(() => periodo ?? { inicio: defaults.start!, fim: defaults.end }, [periodo, defaults.start, defaults.end]);
   const historyPeriod = geoHistoryPeriod(period);
-  const history = useComercialData({ ...filters, anos: [], meses: [], periodo: historyPeriod }, { enabled: !carregando && !erro, keepPreviousData: false });
+  const history = useComercialData({ ...filters, anos: [], meses: [], periodo: historyPeriod }, {
+    enabled: !carregando && !erro,
+    keepPreviousData: false,
+    consultarDevolucoes: false,
+  });
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [nivel, setNivel] = useState<GeoLevel>('regiao');
   const [metrica, setMetrica] = useState<MetricaGeoComercial>('venda');
