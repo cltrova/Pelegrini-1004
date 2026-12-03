@@ -20,6 +20,8 @@ const {
   insightsQueryState,
   dailyInsightsState,
   dashboardState,
+  pedidosDashboardState,
+  perfilMaster,
   visaoGeralProps,
   chamadasProdutos,
   produtosState,
@@ -52,6 +54,8 @@ const {
     insights: { tipo: string; titulo: string; descricao: string }[];
   } | null },
   dashboardState: { value: undefined as unknown },
+  pedidosDashboardState: { value: undefined as unknown, error: null as Error | null },
+  perfilMaster: { value: true },
   visaoGeralProps: vi.fn(),
   chamadasProdutos: vi.fn(),
   produtosState: {
@@ -81,6 +85,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     useQuery: vi.fn(({ queryKey }) => {
       if (queryKey[0] === 'analises-comerciais-diarias') return dailyInsightsState;
       if (queryKey[0] === 'dashboard-produtos-preparados') return { data: dashboardState.value };
+      if (queryKey[0] === 'dashboard-pedidos-preparados') {
+        return { data: pedidosDashboardState.value, error: pedidosDashboardState.error };
+      }
       return insightsQueryState.value;
     }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -102,7 +109,7 @@ vi.mock('@/hooks/useComercialTotais', () => ({
   useComercialTotaisIdeal: () => totaisState.value,
 }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => empresaState.value,
+  useEmpresaAtiva: () => ({ ...empresaState.value, isMaster: perfilMaster.value }),
 }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
   useFilialSelecionada: () => filialState.value,
@@ -157,6 +164,9 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     };
     fetchingState.value = 0;
     dashboardState.value = undefined;
+    pedidosDashboardState.value = undefined;
+    pedidosDashboardState.error = null;
+    perfilMaster.value = true;
     produtosState.value = {
       produtos: [],
       receitaTotalizada: 0,
@@ -247,6 +257,61 @@ describe('MetasVendedoresPage commercial dashboard', () => {
         ajustesReceita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
         vendedoresReceitaPreparados: [{ codigo: '63', pedidos: 15, devolucoes: 12 }],
       }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('usa a meta e os totais da réplica da Transmissão e desliga a consulta de pedidos brutos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    try {
+      const periodo = getDefaultFiltersForEmpresa('1004').periodo!;
+      pedidosDashboardState.value = {
+        origem: new Date().toISOString(),
+        dados: { empresa: '1004', filial: 1, registros: 132, clientes: 30, movimentos_venda: 120, pedidos_distintos: 75,
+          vendedores: [{ codigo: '63', nome: 'Fabio', meta: '24000.00', movimentos: 120,
+            faturado: '18000.00', devolucoes: '750.00' }] },
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', periodo.inicio, periodo.fim, expect.arrayContaining(['63']),
+      ] }));
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        vendedoresComMeta: [expect.objectContaining({
+          codigo: '63', metaMensal: 24000, faturamentoMesAtual: 17250, totalDevolucoes: 750,
+        })],
+        kpisGerais: expect.objectContaining({ totalMeta: 24000, clientesAtendidos: 30, qtdPedidos: 75 }),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('mantém a consulta dos perfis sem acesso aos pedidos preparados', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    perfilMaster.value = false;
+    try {
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: true }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', undefined, undefined, expect.any(Array),
+      ] }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('não mostra pedidos preparados vencidos nem reativa o histórico bruto', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    try {
+      pedidosDashboardState.value = { origem: new Date(Date.now() - 61_000).toISOString() };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Erro ao carregar dados comerciais')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(visaoGeralProps).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
     }

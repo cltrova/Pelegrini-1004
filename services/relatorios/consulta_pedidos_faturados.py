@@ -5,11 +5,13 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import json
 import sqlite3
+import unicodedata
 
 from carregar_pedidos_faturados import ESCALA_FATOS, estado_atual, ler_metas_locais
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
+from produtos_rsys import BLOCKED_NAMES, BLOCKED_SELLERS
 
 
 FATOS_DO_RECORTE = '''WITH F AS (
@@ -41,6 +43,9 @@ def _decimal(v):
 
 
 def _dashboard(db, empresa, filial, params):
+    escopo_transmissao = '''HAVING COALESCE(nullif(trim(nome),''),codigo)<>''
+        AND ((tipo=1 AND ABS(valor)>0) OR (tipo=2 AND nullif(trim(pedido),'') IS NOT NULL
+            AND (ABS(valor)>0 OR ABS(SUM(repeticoes*json_extract(totais,'$[6]')))>0)))''' if empresa == '1004' else ''
     db.execute('CREATE TEMP TABLE recorte_dashboard AS ' + FATOS_DO_RECORTE + '''
         SELECT tipo,meta,substr(MAX(json_extract(totais,'$[1]')),1,7) mes,
             nullif(CAST(json_extract(grupo,'$[2]') AS TEXT),'0') pedido,
@@ -49,7 +54,16 @@ def _dashboard(db, empresa, filial, params):
             json_extract(grupo,'$[9]') nome,
             MAX(json_extract(totais,'$[2]')) nota,
             SUM(repeticoes*json_extract(totais,'$[7]')) valor
-        FROM F GROUP BY grupo,tipo,meta''', params)
+        FROM F GROUP BY grupo,tipo,meta ''' + escopo_transmissao, params)
+    if empresa == '1004':
+        vendedores_bloqueados = []
+        codigos_bloqueados = set(map(str, BLOCKED_SELLERS))
+        for codigo, nome in db.execute('SELECT DISTINCT codigo,nome FROM recorte_dashboard'):
+            nome_normalizado = ''.join(c for c in unicodedata.normalize('NFD', nome or '').upper()
+                                       if not unicodedata.combining(c))
+            if codigo in codigos_bloqueados or any(termo in nome_normalizado for termo in BLOCKED_NAMES):
+                vendedores_bloqueados.append((codigo, nome))
+        db.executemany('DELETE FROM recorte_dashboard WHERE codigo=? AND nome IS ?', vendedores_bloqueados)
     total, pedidos, clientes, distintos = db.execute('''SELECT COUNT(*),COUNT(*) FILTER (WHERE tipo=2),
         COUNT(DISTINCT cliente),
         COUNT(DISTINCT COALESCE('P:'||pedido, 'NF:'||nullif(nota,0), 'ID:'||rowid)) FILTER (WHERE tipo=2)

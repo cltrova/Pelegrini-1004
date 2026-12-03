@@ -148,6 +148,31 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(totais['vendedores'][0]['meta'],sum(esperado.values()))
             self.assertEqual(totais['vendedores'][0]['meta'],Decimal('3200.00'))
 
+    def test_dashboard_transmissao_ignora_forca_p_venda_sem_pedido_e_nota_zerada(self):
+        with TemporaryDirectory() as pasta:
+            diretorio = Path(pasta)
+            casos = [
+                (31, 40, 'Fabio', Decimal('10.05')),
+                (32, None, 'Fabio', Decimal('10.05')),
+                (33, 42, 'Thiago Thomás', Decimal('10.05')),
+                (34, 43, 'Fabio', Decimal('0')),
+            ]
+            linhas = []
+            for documento, pedido, nome, valor in casos:
+                linha = list(movimento(documento))
+                linha[0], linha[3], linha[5], linha[11], linha[12], linha[16] = 1, documento, pedido, 63, nome, valor
+                linhas.append(linha)
+            with closing(sqlite3.connect(diretorio/'faturados-1004-1.sqlite')) as db:
+                preparar(db)
+                with db:
+                    db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,1)',
+                               ('1004',1,'origem',2,ORIGEM.isoformat()))
+                    _gravar_pagina(db, linhas)
+                    _atualizar_fatos(db, [(2,documento) for documento, *_ in casos])
+            totais = consultar(diretorio,'1004',1,visao='dashboard',vendedores=['63'],agora=ORIGEM)['dados']
+            self.assertEqual((totais['registros'],totais['pedidos_distintos']), (1,1))
+            self.assertEqual(totais['vendedores'][0]['faturado'],Decimal('10.05'))
+
     def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
         velha = movimento(7)
         nova = (*velha[:3], Decimal(32), velha[4]+timedelta(days=1), *velha[5:])

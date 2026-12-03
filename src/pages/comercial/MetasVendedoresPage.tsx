@@ -23,6 +23,7 @@ import { ReceitaDetalheDialog } from '@/components/comercial/ReceitaDetalheDialo
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { useComercialTotaisIdeal } from '@/hooks/useComercialTotais';
 import { dadosProdutosAtuais, paramsReceitaPreparada, useDashboardProdutosPreparados } from '@/hooks/useProdutosPreparados';
+import { useDashboardPedidosPreparados } from '@/hooks/useDashboardPedidosPreparados';
 import {
   aplicarEquipeContextualPelegrini1004AoFiltro,
   criarFiltroTotalizadores1004,
@@ -86,12 +87,30 @@ const METAS_VENDEDORES: Record<string | number, number> = {
 // Metas padrão quando não há meta específica definida para o vendedor
 const META_PADRAO = 0; // Vendedores sem meta definida = 0 (não incluir no cálculo)
 
+function montarMetaVendedor(
+  vendedor: Pick<VendedorDetalheRow, 'codigo' | 'nome'>,
+  meta: number, faturamento: number, pendente: number, diasUteis: number, diasDecorridos: number,
+): VendedorDetalheRow {
+  const metaMensal = meta > 0 ? meta : (METAS_VENDEDORES[vendedor.codigo] ?? META_PADRAO);
+  const metaDiaria = metaMensal / diasUteis;
+  const metaEsperada = metaDiaria * diasDecorridos;
+  const valorTotal = faturamento + pendente;
+  const percentualMetaFaturado = metaMensal > 0 ? (faturamento / metaMensal) * 100 : 0;
+  return {
+    ...vendedor,
+    metaMensal, metaDiaria, metaEsperada, valorTotal, percentualMetaFaturado,
+    faturamentoMesAtual: faturamento, valorPendente: pendente, diferenca: faturamento - metaEsperada,
+    percentualMetaTotal: metaMensal > 0 ? (valorTotal / metaMensal) * 100 : 0,
+    status: percentualMetaFaturado >= 100 ? 'acima' : percentualMetaFaturado >= 90 ? 'proximo' : 'abaixo',
+  };
+}
+
 // Anos disponíveis para seleção
 const ANOS_DISPONIVEIS = ['2023', '2024', '2025', '2026'];
 
 export default function MetasVendedoresPage() {
   const queryClient = useQueryClient();
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, isGerencial } = useEmpresaAtiva();
   const { filialAtiva, filialNome } = useFilialSelecionada();
   const codEmpresaNorm = String(codEmpresaAtiva ?? '').trim();
   const empresaComFilial = useMemo(() => {
@@ -153,11 +172,25 @@ export default function MetasVendedoresPage() {
     });
   }, [codEmpresaAtiva, isPelegriniPage, pendingFilters]);
 
-  const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
-    keepPreviousData: true,
-  });
   const [vendedorDetalhe, setVendedorDetalhe] = useState<{ row: VendedorDetalheRow; ranking: number } | null>(null);
   const [receitaDetalheOpen, setReceitaDetalheOpen] = useState(false);
+  const vendedoresPedidos = (filtrosAplicadosParaDados?.vendedores || []).map(String);
+  const configPedidosPreparados = import.meta.env.VITE_DASHBOARD_PEDIDOS_PREPARADOS;
+  const usarPedidosPreparados = (configPedidosPreparados === 'true' || configPedidosPreparados === '1004') &&
+    (isMaster || isGerencial) && activeTab === 'visao-geral' && isEmpresa1004Page &&
+    !isEmpresa10041Page && filialAtiva === 'transmissao' &&
+    !!filtrosAplicadosParaDados?.periodo?.inicio && !!filtrosAplicadosParaDados.periodo.fim &&
+    !filtrosAplicadosParaDados.cliente && !filtrosAplicadosParaDados.uf && !filtrosAplicadosParaDados.incluirTodasFiliais1004 &&
+    vendedoresPedidos.length > 0 && vendedoresPedidos.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(codigo));
+  const consultaPedidos = useDashboardPedidosPreparados(
+    usarPedidosPreparados ? filtrosAplicadosParaDados?.periodo : undefined, vendedoresPedidos,
+  );
+  const pedidosPreparados = usarPedidosPreparados ? consultaPedidos.dados : undefined;
+  const erroPedidos = usarPedidosPreparados ? consultaPedidos.error : null;
+  const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
+    enabled: !usarPedidosPreparados || Boolean(vendedorDetalhe),
+    keepPreviousData: !usarPedidosPreparados,
+  });
 
   const hoje = useMemo(() => new Date(), []);
   const diaAtual = hoje.getDate();
@@ -238,12 +271,12 @@ export default function MetasVendedoresPage() {
     keepPreviousData: false,
   });
   const isFiltroProdutosRequired = filtersOpen && isPelegriniPage;
-  const companyDataError = error
+  const companyDataError = (usarPedidosPreparados ? erroPedidos : error)
     || (isPelegriniPage ? errorProdutos1004 || errorProdutosTotalizadores1004 : null)
     || (isEmpresa10041Page ? errorTotalizadorOficial : null)
     || (isFiltroProdutosRequired ? errorVendedoresFiltro1004 : null);
-  const isAppliedDataPending = isLoading
-    || isCommercialDataFetching
+  const isAppliedDataPending = (usarPedidosPreparados ? consultaPedidos.isPending || consultaPedidos.isFetching
+    : isLoading || isCommercialDataFetching)
     || (isPelegriniPage && (
       isLoadingProdutos1004
       || isFetchingProdutos1004
@@ -259,7 +292,7 @@ export default function MetasVendedoresPage() {
     resolvedScopeRef.current = dataScopeKey;
   }
   const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
-  const blockingCompanyDataError = hasResolvedData ? null : companyDataError;
+  const blockingCompanyDataError = erroPedidos || (hasResolvedData ? null : companyDataError);
 
   const vendedoresParaFiltro1004 = useMemo(() => {
     if (!isPelegriniPage || !filtersOpen) return vendedoresDisponiveis;
@@ -354,6 +387,14 @@ export default function MetasVendedoresPage() {
   }, [appliedFilters]);
 
   const vendedoresComMeta = useMemo(() => {
+    if (usarPedidosPreparados) {
+      return (pedidosPreparados?.vendedores ?? []).map(v => ({
+        ...montarMetaVendedor({ codigo: v.codigo, nome: v.nome || `Vendedor ${v.codigo}` },
+          Number(v.meta), Number(v.faturado) - Number(v.devolucoes), 0, diasUteisNoMes, diasUteisDecorridos),
+        totalDevolucoes: Number(v.devolucoes),
+        pedidosFaturados: v.movimentos,
+      })).sort((a, b) => b.percentualMetaFaturado - a.percentualMetaFaturado);
+    }
     const usaRegraReceitaPelegrini = isPelegriniPage;
     return vendedoresPerformance.map(v => {
       // Filtrar pedidos deste vendedor
@@ -379,10 +420,6 @@ export default function MetasVendedoresPage() {
       }
       const metaDoJson = Array.from(metasPorMes.values()).reduce((acc, v) => acc + v, 0);
       
-      // Usar meta do JSON, ou fallback para mapeamento fixo
-      const codigoVendedor = v.codigo;
-      const metaMensal = metaDoJson > 0 ? metaDoJson : (METAS_VENDEDORES[codigoVendedor] ?? META_PADRAO);
-      
       // Pelegrini: base de receita é `ValorLiquidoFinal` (bruto com desconto) - valor_devolucao.
       const faturamentoMesAtual = usaRegraReceitaPelegrini
         ? pedidosVendedor.reduce((acc, p) => {
@@ -401,47 +438,14 @@ export default function MetasVendedoresPage() {
         return temData ? acc : acc + Math.abs(p.valor_bruto || 0);
       }, 0);
 
-      // Valor Total = Faturado + Em Aberto (coerente com as colunas exibidas)
-      const valorTotalPedidos = faturamentoMesAtual + valorPendente;
-      
-      // Meta diária
-      const metaDiaria = metaMensal / diasUteisNoMes;
-      
-      // Meta esperada até hoje
-      const metaEsperada = metaDiaria * diasUteisDecorridos;
-      
-      // Performance em % (faturado / meta mensal total)
-      const percentualMetaFaturado = metaMensal > 0 
-        ? (faturamentoMesAtual / metaMensal) * 100 
-        : 0;
-
-      // Performance total (faturado + em aberto / meta mensal)
-      const percentualMetaTotal = metaMensal > 0 
-        ? (valorTotalPedidos / metaMensal) * 100 
-        : 0;
-
-      // Diferença em relação à meta esperada (baseado no faturado)
-      const diferenca = faturamentoMesAtual - metaEsperada;
-
-      // Status
-      const status: VendedorDetalheRow['status'] = percentualMetaFaturado >= 100 ? 'acima' : percentualMetaFaturado >= 90 ? 'proximo' : 'abaixo';
-      
       return {
         ...v,
-        metaMensal,
-        faturamentoMesAtual,
-        valorPendente,
-        valorTotal: valorTotalPedidos,
-        percentualMetaFaturado,
-        percentualMetaTotal,
-        diferenca,
-        status,
-        metaDiaria,
-        metaEsperada,
+        ...montarMetaVendedor(v, metaDoJson, faturamentoMesAtual, valorPendente, diasUteisNoMes, diasUteisDecorridos),
       };
     })
     .sort((a, b) => b.percentualMetaFaturado - a.percentualMetaFaturado);
-  }, [vendedoresPerformance, pedidos, diasUteisNoMes, diasUteisDecorridos, mesesSelecionadosSet, isPelegriniPage]);
+  }, [vendedoresPerformance, pedidos, diasUteisNoMes, diasUteisDecorridos, mesesSelecionadosSet, isPelegriniPage,
+    usarPedidosPreparados, pedidosPreparados]);
 
   const vendedoresComMetaFonteFinal = useMemo(() => {
     if (!isPelegriniPage) return vendedoresComMeta;
@@ -554,9 +558,9 @@ export default function MetasVendedoresPage() {
       produtosQuantidade: contagensPreparadas?.itens ?? produtos1004Totalizadores.length,
       produtosClientes: contagensPreparadas?.clientes ?? new Set(produtos1004Totalizadores.map(p => p.cliente_codigo)).size,
       produtosPedidosDistintos: contagensPreparadas?.pedidos ?? pedidos1004DistintosGeral,
-      fallbackClientes: kpis.qtdClientes,
-      fallbackPedidos: kpis.qtdPedidos,
-      fallbackLinhas: pedidos.length,
+      fallbackClientes: pedidosPreparados?.clientes ?? kpis.qtdClientes,
+      fallbackPedidos: pedidosPreparados?.pedidos_distintos ?? kpis.qtdPedidos,
+      fallbackLinhas: pedidosPreparados?.registros ?? pedidos.length,
       vendasOficiais: isEmpresa10041Page ? quantidadeVendidaOficial10041 : undefined,
       preferirBasePedidos: isEmpresa10041Page,
     });
@@ -598,7 +602,7 @@ export default function MetasVendedoresPage() {
       participacoes,
       fatVsPed: totalPedidos > 0 ? (totalFaturado / totalPedidos) * 100 : 0,
     };
-  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage, contagensPreparadas]);
+  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage, contagensPreparadas, pedidosPreparados]);
 
 
   // Se empresa não possui metas de vendedor, renderiza layout alternativo
@@ -606,7 +610,8 @@ export default function MetasVendedoresPage() {
     return <LayoutAlternativoComercial />;
   }
 
-  const showInitialLoading = isLoadingEmpresa || (!blockingCompanyDataError && !hasResolvedData);
+  const showInitialLoading = isLoadingEmpresa ||
+    (!blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
   const isRefreshing = isAppliedDataPending && hasResolvedData;
 
   if (showInitialLoading) {
