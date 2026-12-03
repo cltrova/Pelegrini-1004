@@ -87,3 +87,16 @@ def custos_historicos(destino, filial, filial_custo, data, produtos):
         FROM json_each(:produtos) P''', dict(filial=filial, filial_custo=filial_custo,
             data=data.isoformat(timespec='microseconds'), produtos=json.dumps(produtos)))
     return {produto: _custos(entrada, fornecedor) for produto, fornecedor, entrada in consulta}
+
+
+def custos_fornecedor_por_mes(destino, filial, produtos):
+    consulta = destino.execute(f'''SELECT produto,mes,custo FROM (
+        SELECT produto_custo AS produto,substr(data,1,7) AS mes,custo_fornecedor AS custo,
+            row_number() OVER (
+                PARTITION BY produto_custo,substr(data,1,7) ORDER BY data DESC,lancamento DESC
+            ) AS linha
+        FROM movimentos INDEXED BY movimento_custo_data
+        WHERE {_ESCOPO_CUSTO} AND empresa_estoque=?
+            AND produto_custo IN (SELECT value FROM json_each(?))
+    ) WHERE linha=1''', (filial, json.dumps(list(produtos))))
+    return ((produto, mes, _decimal(custo)) for produto, mes, custo in consulta)

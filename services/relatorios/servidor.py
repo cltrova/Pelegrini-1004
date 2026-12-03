@@ -24,6 +24,7 @@ ROTA_EXPORTACOES_RECEITA = '/interno/relatorios/exportacoes-receita'
 ROTA_ESTOQUE_ASSISTENTE = '/interno/relatorios/estoque-assistente'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
 ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
+ROTA_DISTRIBUIDORES = '/interno/relatorios/distribuidores'
 ROTA_DRE = '/interno/relatorios/dre'
 ROTA_RESULTADO_DFC = '/interno/relatorios/resultado-dfc'
 ROTA_PATRIMONIO_DFC = '/interno/relatorios/patrimonio-dfc'
@@ -38,6 +39,8 @@ FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo',
                  'ordem', 'direcao', 'cliente', 'tipo_base', 'mes_grafico'}
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
+FILTROS_DISTRIBUIDORES = {'cod_empresa_bi', 'inicio', 'fim', 'marcas', 'operacao_de', 'operacao_ate',
+                        'transferencias', 'versao'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
 FILTROS_RESUMO = PARAMETROS | {'cod_empresa', 'visao', 'busca', 'status', 'anos', 'meses', 'cliente',
                              'venc_inicio', 'venc_fim', 'ordem', 'direcao', 'classificacao', 'atraso', 'filial_recorte',
@@ -188,7 +191,8 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
-             pedidos_faturados=None, exportacoes_receita=None, giro_compras=None, cache_analise_giro=None):
+             pedidos_faturados=None, exportacoes_receita=None, giro_compras=None, cache_analise_giro=None,
+             distribuidores=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -202,7 +206,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     if fontes_giro and cache_analise_giro is None:
         cache_analise_giro = CacheEstoque(simultaneas=1)
     cache_assistente = CacheEstoque(simultaneas=1) if estoque is not None and fontes_giro else None
+    cache_distribuidores = CacheEstoque() if distribuidores is not None else None
     rotas = {ROTA: bases}
+    if distribuidores is not None:
+        rotas[ROTA_DISTRIBUIDORES] = {'1004': distribuidores}
     if produtividade is not None:
         rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
     if produtos is not None:
@@ -353,7 +360,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(401, {'code': 'UNAUTHORIZED'})
                 return
             try:
-                filtros = (FILTROS_COMISSOES if url.path == ROTA_COMISSOES else
+                filtros = (FILTROS_DISTRIBUIDORES if url.path == ROTA_DISTRIBUIDORES else
+                           FILTROS_COMISSOES if url.path == ROTA_COMISSOES else
                            FILTROS_RESUMO if url.path == ROTA_RESUMO else
                            FILTROS_PEDIDOS_ABERTOS if url.path == ROTA_PEDIDOS_ABERTOS else
                            FILTROS_PEDIDOS_FATURADOS if url.path == ROTA_PEDIDOS_FATURADOS else
@@ -439,6 +447,20 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     from estoque_retroativo_consulta import consultar as consultar_retroativo
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
                     resultado = consultar_retroativo(base, empresa, data(params.get('data_estoque')), filial)
+                elif url.path == ROTA_DISTRIBUIDORES:
+                    from distribuidores_estoque import MARCAS
+                    from distribuidores_relatorio import consultar as consultar_distribuidores
+                    transferencias = params.get('transferencias', 'false')
+                    if transferencias not in ('true', 'false'):
+                        raise ValueError('Filtro de transferências inválido')
+                    marcas = tuple(params['marcas'].split(',')) if 'marcas' in params else MARCAS
+                    chave = (base, 'distribuidores', tuple(sorted((k,v) for k,v in params.items() if k != 'versao')))
+                    resultado = cache_distribuidores.obter(chave, lambda: consultar_distribuidores(
+                        *base, inicio, fim, marcas=marcas, operacao_de=int(params.get('operacao_de', '0')),
+                        operacao_ate=int(params.get('operacao_ate', '99999')), transferencias=transferencias == 'true',
+                        instante=datetime.now(timezone.utc)))
+                    if versao and versao != resultado['versao']:
+                        raise VersaoTrocada('Abra o relatório com as fontes atuais')
                 elif url.path in (ROTA_DRE, ROTA_RESULTADO_DFC):
                     from dre_contabil import consultar as consultar_dre
                     filial = int(params['cod_empresa']) if 'cod_empresa' in params else None
@@ -530,7 +552,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
                 self.enviar(200, resultado['dados'] if url.path in (
-                            ROTA_ESTOQUE, ROTA_ESTOQUE_ASSISTENTE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
+                            ROTA_ESTOQUE, ROTA_ESTOQUE_ASSISTENTE, ROTA_ESTOQUE_RETROATIVO, ROTA_DISTRIBUIDORES, ROTA_PRODUTIVIDADE, ROTA_DRE,
                             ROTA_PEDIDOS_ABERTOS, ROTA_PEDIDOS_FATURADOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC,
                             ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
@@ -562,6 +584,8 @@ def main():
     parser.add_argument('--giro-compras-diretorio', type=Path)
     parser.add_argument('--somente-estoque', action='store_true')
     parser.add_argument('--somente-estoque-retroativo', action='store_true')
+    parser.add_argument('--distribuidores-estoque', type=Path)
+    parser.add_argument('--distribuidores-movimentos', type=Path)
     parser.add_argument('--somente-dre', action='store_true')
     parser.add_argument('--comissoes-pedidos-diretorio', type=Path)
     parser.add_argument('--resumo-pedidos-diretorio', type=Path)
@@ -569,6 +593,13 @@ def main():
     parser.add_argument('--somente-pedidos-faturados', action='store_true')
     parser.add_argument('--somente-produtividade', action='store_true')
     options = parser.parse_args()
+    if options.distribuidores_estoque or options.distribuidores_movimentos:
+        if not (options.distribuidores_estoque and options.distribuidores_movimentos):
+            parser.error('Informe as duas fontes preparadas de Distribuidores')
+        with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
+                      distribuidores=(options.distribuidores_estoque, options.distribuidores_movimentos)) as api:
+            api.serve_forever()
+        return
     if options.resumo_pedidos_diretorio:
         from resumo_vigente import DiagnosticosVigentes
 

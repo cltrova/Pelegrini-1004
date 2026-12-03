@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from central_estoque import estado_catalogo
 from estoque_retroativo import ZERO, valores_retroativos
 from estoque_retroativo_consulta import estado_retroativo
-from estoque_retroativo_custos import custos_historicos
+from estoque_retroativo_custos import custos_fornecedor_por_mes, custos_historicos
 from estoque_retroativo_saldos import saldo_posterior
 from historico import RelatorioVencido
 
@@ -56,6 +56,19 @@ def _cortes(primeiro, atual):
         mes = seguinte
 
 
+def _saldos_mensais(db, atuais):
+    base = atuais.copy()
+    for produto, quantidade in db.execute('SELECT produto,quantidade FROM saldo_total WHERE filial=?', (FILIAL,)):
+        if produto in base:
+            base[produto] -= Decimal(quantidade).scaleb(-3)
+    saldos = {p: s for p, s in base.items() if s}
+    saldos_mensais = defaultdict(list)
+    for produto, mes, acumulado in db.execute('SELECT produto,mes,acumulado FROM saldo_mensal WHERE filial=?', (FILIAL,)):
+        if produto in base:
+            saldos_mensais[mes].append((produto, base[produto] + Decimal(acumulado).scaleb(-3)))
+    return saldos, saldos_mensais
+
+
 def custos_por_grupo(db, catalogo, instante):
     origem, versao = estado_retroativo(db, EMPRESA, instante)
     dados_filiais = db.execute("SELECT registros FROM dimensoes WHERE tabela='empresas_custo_medio'").fetchone()
@@ -74,15 +87,30 @@ def custos_por_grupo(db, catalogo, instante):
     agora_local = instante.astimezone(FUSO).replace(tzinfo=None)
 
     def linhas():
+        saldos, saldos_mensais = _saldos_mensais(db, atuais)
+        custos_mensais = defaultdict(list)
+        for produto, mes, custo in custos_fornecedor_por_mes(db, FILIAL, atuais):
+            custos_mensais[mes].append((produto, custo))
+        fornecedores = {}
+        for mes in sorted(m for m in custos_mensais if m < primeiro):
+            fornecedores.update(custos_mensais[mes])
         for mes, corte in _cortes(primeiro, agora_local):
-            posteriores = saldo_posterior(db, FILIAL, corte)
-            saldos = {p: s - posteriores.get(p, ZERO) for p, s in atuais.items()}
-            custos = custos_historicos(db, FILIAL, filial_custo, corte, [p for p, saldo in saldos.items() if saldo])
+            if corte == agora_local:
+                posteriores = saldo_posterior(db, FILIAL, corte)
+                saldos = {p: s for p, atual in atuais.items() if (s := atual - posteriores.get(p, ZERO))}
+                custos = custos_historicos(db, FILIAL, filial_custo, corte, list(saldos))
+                fornecedores = {p: campos[0] for p, campos in custos.items()}
+            else:
+                for produto, saldo in saldos_mensais[mes]:
+                    if saldo:
+                        saldos[produto] = saldo
+                    else:
+                        saldos.pop(produto, None)
+                fornecedores.update(custos_mensais[mes])
             grupos = defaultdict(int)
             for produto, saldo in saldos.items():
-                if saldo:
-                    valor = valores_retroativos(saldo, *custos.get(produto, ()))['valor_custo_for_total']
-                    grupos[catalogo[produto]] += int(valor.scaleb(4))
+                valor = valores_retroativos(saldo, fornecedor=fornecedores.get(produto))['valor_custo_for_total']
+                grupos[catalogo[produto]] += int(valor.scaleb(4))
             yield from ((mes, *grupo, valor) for grupo, valor in sorted(grupos.items()))
 
     return origem, versao, linhas()
