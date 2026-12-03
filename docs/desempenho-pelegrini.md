@@ -795,3 +795,22 @@ Na versão 2.14.7, o navegador Master confirmou cinco abas das duas casas. Cada 
 Em 12 amostras do Windows às 07h40–07h42 de 03/12/2026, o processo `api_sql_server.exe` ficou ausente e o uso total de RAM foi de aproximadamente 97%. A consulta no servidor confirmou `ApiSqlServer` parado. O portal manteve os relatórios já migrados na VPS e a captura de Pedidos Faturados da Chevrolet continuou pelo túnel SQL. O log dos encaminhamentos monitorados ao executável permaneceu sem novas chamadas de relatório após 01h25.
 
 O próprio SQL Server reportou 25.003 MiB de memória física em uso, dos quais 24.534 MiB estavam em páginas bloqueadas. Na mesma medição, o Windows tinha 1.026 MiB livres de 32.767 MiB. Esses números são do servidor da loja. A configuração de memória do SQL Server permaneceu como estava.
+
+Com `ApiSqlServer` parado, o navegador Master abriu todo o histórico de Cotações em 1,244 s na Transmissão, com 77.243 registros, e em 3,609 s na Chevrolet, com 452.193 registros. As chamadas das duas casas e das duas páginas seguintes devolveram HTTP 200 pela VPS.
+
+#### Pedidos Faturados da Chevrolet em produção
+
+A captura terminou e conciliou as filiais físicas 2 e 3 em 03/12/2026. O Dashboard da filial 2 contou 771.669 registros e a filial 3 ficou vazia. Carteira e Geografia da filial 2 devolveram os mesmos 62.284 clientes e o total de R$ 122.005.716,97. As respostas internas de todo o histórico ficaram entre 0,005 e 1,327 s para as quatro visões. A idade da origem no teste foi de até 14,9 s.
+
+O preparo da VPS passou a registrar a versão do conteúdo na mesma leitura usada para o cálculo. Quando a cópia avança sem alterar os fatos, a consulta pode aproveitar o cálculo e devolver a data da leitura atual. O primeiro preparo esbarrou no limite de tempo com o disco frio. O serviço ganhou 90 segundos e até 1.200 MiB na VPS. O serviço de consulta recebeu até 896 MiB. Passaram 15 testes e o preparo voltou a concluir normalmente.
+
+A versão pública 2.14.8 (`56179b47c0f9c14c63bd66a66fb569c1179b26d6`) ativou a réplica na Chevrolet. No navegador Master, cada medição começou no clique em Buscar com Todo o histórico selecionado e exigiu uma nova resposta HTTP 200 e conteúdo visível.
+
+| Tela | Chevrolet |
+| --- | ---: |
+| Carteira | 3,765 s |
+| Dashboard | 1,236 s |
+| Metas | 0,807 s |
+| Geografia comercial | 1,932 s |
+| Comparativos | 1,185 s |
+| Detalhes | 2,952 s |

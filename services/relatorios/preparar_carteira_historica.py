@@ -14,7 +14,7 @@ from historico import RelatorioVencido, VALIDADE, linhas_json
 
 INICIO = date(1753, 1, 1)
 FUSO = ZoneInfo('America/Sao_Paulo')
-ARQUIVOS = {'dashboard': 'dashboard', 'clientes': 'carteira', 'geografia': 'geografia', 'metas': 'metas'}
+ARQUIVOS = {'metas': 'metas', 'dashboard': 'dashboard', 'clientes': 'carteira', 'geografia': 'geografia'}
 
 
 def _arquivo(diretorio, empresa, filial, visao):
@@ -32,8 +32,11 @@ def _ler(arquivo, fim, identidade):
     return None
 
 
-def obter(diretorio, empresa, filial, fim, identidade, agora, visao):
+def obter(diretorio, empresa, filial, fim, identidade, agora, visao, *, origem_atual=None,
+          versao_atual=None, revisao_atual=None):
     cache = _ler(_arquivo(diretorio, empresa, filial, visao), fim, identidade)
+    if cache and revisao_atual and cache.get('revisao_conteudo') == revisao_atual:
+        cache.update(origem=origem_atual, versao=versao_atual)
     if cache and 0 <= (agora - cache['origem']).total_seconds() < VALIDADE.total_seconds():
         return cache
     return None
@@ -77,8 +80,7 @@ def _preparar_visao(diretorio, empresa, filial, fim, estado, revisao, visao):
             return
         if not cache['versao'].startswith(f'{identidade}:'):
             return
-        cache.update(fim=fim.isoformat(), identidade=identidade, origem=cache['origem'].isoformat(),
-                     revisao_conteudo=revisao if cache['versao'] == versao else None)
+        cache.update(fim=fim.isoformat(), identidade=identidade, origem=cache['origem'].isoformat())
     with NamedTemporaryFile('w', encoding='utf-8', dir=diretorio, delete=False) as tmp:
         caminho = Path(tmp.name)
         try:

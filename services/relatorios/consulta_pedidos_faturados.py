@@ -355,12 +355,14 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             if not 0 <= (agora-origem).total_seconds() < VALIDADE.total_seconds():
                 raise RelatorioVencido('Pedidos faturados aguardam atualização')
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
+            revisao_fatos = revisao_conteudo(db) if visao in ARQUIVOS else None
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
             opcoes_vendedores = None
             if (usar_preparada and visao in ARQUIVOS
                     and movimento is None and versao is None and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
-                salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao)
+                salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao,
+                                       origem_atual=origem, versao_atual=revisao, revisao_atual=revisao_fatos)
                 if salvo is not None:
                     if not vendedores:
                         return salvo
@@ -372,23 +374,24 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
                         return salvo
                     if visao in ('clientes', 'geografia'):
                         revisao_salva = salvo.get('revisao_conteudo')
-                        if salvo['versao'] == revisao or (revisao_salva and revisao_salva == revisao_conteudo(db)):
+                        if salvo['versao'] == revisao or (revisao_salva and revisao_salva == revisao_fatos):
                             opcoes_vendedores = salvo['dados']['vendedoresDisponiveis']
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])
+            metadados = dict(origem=origem, versao=revisao, revisao_conteudo=revisao_fatos)
             if visao == 'geografia':
                 return dict(dados=_historico_geografico(db, empresa, filial, params, inicio, fim,
                                                         versao_schema == VERSAO_FATOS_DASHBOARD, opcoes_vendedores),
-                            origem=origem, versao=revisao)
+                            **metadados)
             if visao == 'dashboard':
                 return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
-                            origem=origem, versao=revisao)
+                            **metadados)
             if visao == 'clientes':
                 return dict(dados=_clientes(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD,
                                             opcoes_vendedores),
-                            origem=origem, versao=revisao)
+                            **metadados)
             if visao == 'metas':
-                return dict(dados=_metas_diarias(db, empresa, filial, params), origem=origem, versao=revisao)
+                return dict(dados=_metas_diarias(db, empresa, filial, params), **metadados)
             db.execute('CREATE TEMP TABLE recorte AS ' + FATOS_DO_RECORTE + ''')
                 SELECT grupo,tipo,meta,MIN(json_extract(totais,'$[0]')) inicio,MAX(json_extract(totais,'$[1]')) fim,
                     MAX(json_extract(totais,'$[2]')) documento,

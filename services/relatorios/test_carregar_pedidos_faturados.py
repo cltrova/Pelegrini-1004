@@ -265,6 +265,15 @@ class CarregarFaturadosTest(TestCase):
                 preparar_carteira(diretorio, '10041', 2, fim_carteira)
             atualizado = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, 'clientes')
             self.assertTrue(atualizado['versao'].startswith('origem:3@'))
+            leitura_recente = agora + timedelta(seconds=61)
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                db.execute('UPDATE estado SET origem=?, watermark=4', (leitura_recente.isoformat(),))
+            with patch('consulta_pedidos_faturados._clientes', side_effect=AssertionError):
+                resposta = consultar(diretorio, '10041', 2, visao='clientes', inicio=INICIO,
+                                     fim=fim_carteira, agora=leitura_recente)
+            self.assertEqual(resposta['dados'], atualizado['dados'])
+            self.assertEqual(resposta['origem'], leitura_recente)
+            self.assertTrue(resposta['versao'].startswith('origem:4@'))
 
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)
