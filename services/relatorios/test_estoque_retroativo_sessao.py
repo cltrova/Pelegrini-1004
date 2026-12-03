@@ -10,9 +10,23 @@ from pymssql import OperationalError
 from carregar_estoque_retroativo import (ESQUEMA, ESQUEMA_CATALOGO, PROJECAO, PROJECAO_CATALOGO,
                                          SessaoLeitura, _ler_origem, carregar, carregar_catalogo)
 from conferir_carga_retroativa import pronta
+from sincronizar_estoque_retroativo import abrir_com_retentativa
 
 
 class EstoqueRetroativoSessaoTest(TestCase):
+    def test_atualizacao_repete_abertura_transitoria_uma_vez(self):
+        conexao = Mock()
+        abrir = Mock(side_effect=[OperationalError((20002, 'túnel')), conexao])
+        with patch('sincronizar_estoque_retroativo.sleep') as esperar:
+            self.assertIs(abrir_com_retentativa(abrir), conexao)
+        esperar.assert_called_once_with(2)
+        self.assertEqual(abrir.call_count, 2)
+
+        abrir = Mock(side_effect=OperationalError(18456, 'credencial'))
+        with self.assertRaises(OperationalError):
+            abrir_com_retentativa(abrir)
+        abrir.assert_called_once()
+
     def test_tempo_limite_do_lote_maior_reduz_a_faixa_sem_perder_chaves(self):
         fonte = Mock(side_effect=[Mock(), Mock()])
         ler = Mock(side_effect=[OperationalError((20003, b'timeout')), [], []])

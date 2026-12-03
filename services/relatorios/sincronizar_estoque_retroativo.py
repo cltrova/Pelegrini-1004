@@ -6,10 +6,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 import sqlite3
+from time import sleep
+
+from pymssql import OperationalError
 
 from carregar_estoque import iniciar_leitura, validar_ancora
 from carregar_estoque_retroativo import (FONTES_CATALOGO, INSERIR, PROJECAO, PROJECAO_CATALOGO,
-                                         _captura, _serializar, gravar_catalogo, gravar_dimensoes)
+                                         _captura, _codigo_sql, _serializar, gravar_catalogo, gravar_dimensoes)
 from estoque_retroativo_rsys import (MAX_PRODUTOS, alteracoes, cadastro_dos_produtos,
                                      dimensoes, produtos_alterados)
 from estoque_rsys import ESCOPOS
@@ -76,6 +79,16 @@ def _paginas_catalogo(cursor, empresa, codigos):
         yield chaves, cadastro_dos_produtos(cursor, empresa, chaves)
 
 
+def abrir_com_retentativa(abrir_origem):
+    try:
+        return abrir_origem()
+    except OperationalError as erro:
+        if _codigo_sql(erro) not in (20002, 20003, 20017, 20047):
+            raise
+        sleep(2)
+        return abrir_origem()
+
+
 def sincronizar(arquivo, empresa, abrir_origem, *, se_carregado=False):
     if empresa not in ESCOPOS:
         raise ValueError('Empresa fora do escopo de Estoque Retroativo')
@@ -95,7 +108,7 @@ def sincronizar(arquivo, empresa, abrir_origem, *, se_carregado=False):
             preparar_compras(destino)
         catalogo = None
         total_produtos = None
-        with closing(abrir_origem()) as fonte, closing(fonte.cursor()) as cursor:
+        with closing(abrir_com_retentativa(abrir_origem)) as fonte, closing(fonte.cursor()) as cursor:
             identidade, versao, origem = iniciar_leitura(cursor, empresa, anterior,
                                                         dependencias=('MovEstoque',), projecao=PROJECAO)
             if estado_catalogo and estado_catalogo[6]:
