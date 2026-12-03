@@ -196,13 +196,64 @@ def _clientes(db, empresa, filial, params, projetados):
                 evolucaoTop5=[{'mes': mes, 'total': sum(valores.values()), **valores} for mes, valores in meses.items()])
 
 
+def _metas_diarias(db, empresa, filial, params):
+    db.execute('CREATE TEMP TABLE recorte_metas AS ' + FATOS_DO_RECORTE + ''')
+        SELECT tipo,meta, MIN(json_extract(totais,'$[0]')) inicio, MAX(json_extract(totais,'$[1]')) fim,
+            nullif(json_extract(grupo,'$[2]'),0) pedido,
+            coalesce(CAST(json_extract(grupo,'$[8]') AS TEXT),'') codigo,
+            json_extract(grupo,'$[9]') nome,
+            SUM(repeticoes*json_extract(totais,'$[5]')) liquido,
+            SUM(repeticoes*json_extract(totais,'$[6]')) venda,
+            SUM(repeticoes*json_extract(totais,'$[7]')) valor
+        FROM F GROUP BY grupo,tipo,meta''', {**params, 'vendedores': '[]'})
+    inicio, fim = db.execute('''SELECT MIN(fim),MAX(fim) FROM recorte_metas
+        WHERE fim>='1900-01-01' AND fim<'2100-01-01' ''').fetchone()
+    meses = db.execute('''SELECT substr(fim,1,7),COUNT(*) FROM recorte_metas
+        WHERE tipo=2 AND fim>='1900-01-01' AND fim<'2100-01-01'
+        GROUP BY 1 ORDER BY 1 DESC LIMIT 4''').fetchall()
+    mes = meses[0][0] if meses else fim[:7] if fim else params['fim'][:7]
+    if len(meses) > 1 and meses[0][1] * 10 * (len(meses)-1) < 3 * sum(n for _, n in meses[1:]):
+        mes = meses[1][0]
+    periodo = dict(inicio=inicio[:10], fim=fim[:10], ultimoAno=mes[:4], ultimoMes=mes[5:]) if fim else None
+    chevrolet = empresa == '10041'
+
+    @lru_cache(maxsize=1024)
+    def codigo_elegivel(codigo, nome):
+        if chevrolet:
+            return vendedor_chevrolet(codigo, nome)
+        return None if vendedor_forca_p(codigo, normalizar_nome(nome)) else codigo
+
+    db.create_function('codigo_metas', 2, codigo_elegivel, deterministic=True)
+    selecionados = set(json.loads(params['vendedores']))
+    vendedores = []
+    disponiveis = []
+    for codigo, nome, meta, valor in db.execute('''WITH elegiveis AS (
+            SELECT *, codigo_metas(codigo,nome) vendedor FROM recorte_metas
+            WHERE fim<:fim AND coalesce(nullif(trim(nome),''),codigo)<>'' AND (
+                (tipo=1 AND abs(valor)>0) OR (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0')
+                    AND (abs(valor)>0 OR abs(liquido)>0 OR abs(venda)>0)))
+        )
+        SELECT vendedor, MIN(nullif(trim(nome),'')),
+            MAX(CAST(meta AS NUMERIC)) FILTER (WHERE inicio LIKE :mes || '-%' AND tipo=2 AND codigo=vendedor),
+            SUM(CASE WHEN tipo=1 THEN -abs(valor) ELSE abs(coalesce(liquido,0)) END)
+                FILTER (WHERE inicio LIKE :mes || '-%' AND codigo=vendedor)
+        FROM elegiveis WHERE vendedor IS NOT NULL GROUP BY vendedor ORDER BY vendedor''', {'mes': mes, 'fim': params['fim']}):
+        nome = (NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}'
+        disponiveis.append(dict(codigo=codigo, nome=nome))
+        if not selecionados or codigo in selecionados:
+            vendedores.append(dict(codigo=codigo, nome=nome, meta=Decimal(str(meta or 0)),
+                                    faturado=_decimal(valor or 0)))
+    return dict(empresa=empresa, filial=filial, periodoDisponivel=periodo,
+                vendedores=vendedores, vendedoresDisponiveis=disponiveis)
+
+
 def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, offset=0, versao=None, agora=None,
               visao='lista', vendedores=(), movimento=None):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
             or type(limite) is not int or not 1 <= limite <= 100 or type(offset) is not int or not 0 <= offset <= 2_147_483_647
-            or visao not in ('lista', 'dashboard', 'clientes') or movimento not in (None, 1, 2)
+            or visao not in ('lista', 'dashboard', 'clientes', 'metas') or movimento not in (None, 1, 2)
             or not isinstance(vendedores, (tuple, list)) or len(vendedores)>64
             or any(not isinstance(v, str) or not v.isascii() or not v.isdecimal() or len(v)>12 for v in vendedores)
             or (visao == 'lista' and vendedores) or (visao != 'dashboard' and movimento is not None)):
@@ -235,6 +286,8 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             if visao == 'clientes':
                 return dict(dados=_clientes(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
                             origem=origem, versao=revisao)
+            if visao == 'metas':
+                return dict(dados=_metas_diarias(db, empresa, filial, params), origem=origem, versao=revisao)
             db.execute('CREATE TEMP TABLE recorte AS ' + FATOS_DO_RECORTE + ''')
                 SELECT grupo,tipo,meta,MIN(json_extract(totais,'$[0]')) inicio,MAX(json_extract(totais,'$[1]')) fim,
                     MAX(json_extract(totais,'$[2]')) documento,

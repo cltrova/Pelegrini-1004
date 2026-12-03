@@ -146,6 +146,15 @@ class CarregarFaturadosTest(TestCase):
                     dict(codigo='11', nome='MARCIO', meta=Decimal('1200.00'), movimentos=2,
                          faturado=Decimal('40.20'), devolucoes=Decimal('10.05')),
                 ]))
+            metas = consultar(diretorio, '10041', 2, visao='metas', agora=agora)['dados']
+            self.assertEqual(metas['periodoDisponivel'], dict(inicio=DIA.isoformat(), fim=FIM.isoformat(),
+                                                            ultimoAno='2026', ultimoMes='12'))
+            self.assertEqual(metas['vendedores'], [dict(codigo='11', nome='MARCIO', meta=Decimal('1200'),
+                faturado=sum((item['Valor_Real'] for item in esperado), Decimal(0)))])
+            minhas_metas = consultar(diretorio, '10041', 2, visao='metas', vendedores=['99'], agora=agora)['dados']
+            self.assertEqual(minhas_metas['vendedores'], [])
+            self.assertEqual(minhas_metas['vendedoresDisponiveis'], [{'codigo': '11', 'nome': 'MARCIO'}])
+            self.assertEqual(minhas_metas['periodoDisponivel'], metas['periodoDisponivel'])
             carteira = consultar(diretorio, '10041', 2, visao='clientes', agora=agora)['dados']
             cliente, = carteira['clientes']
             devolvido = sum(abs(item['ValorDevolucao']) for item in esperado if item['tipo'] == 'DEVOLUCAO')

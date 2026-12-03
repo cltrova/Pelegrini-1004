@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useMetasDiariasPreparadas } from '@/hooks/useMetasDiariasPreparadas';
 import { useComercialData } from '@/hooks/useComercialData';
 import MetasDiariasPage from './MetasDiariasPage';
 import VendedoresPage from './VendedoresPage';
@@ -13,6 +14,7 @@ const { commercialState, empresaState, filialState, produtosState } = vi.hoisted
       empresa: undefined as { nome: string; possui_meta_vendedor: boolean } | undefined,
       codEmpresaAtiva: '2000' as string | undefined,
       isLoading: true,
+      ...({} as { isGerencial?: boolean; usuarioId?: string }),
     },
   },
   filialState: {
@@ -30,6 +32,10 @@ const { commercialState, empresaState, filialState, produtosState } = vi.hoisted
 
 vi.mock('@/hooks/useComercialData', () => ({
   useComercialData: vi.fn(() => commercialState.value),
+}));
+
+vi.mock('@/hooks/useMetasDiariasPreparadas', () => ({
+  useMetasDiariasPreparadas: vi.fn(() => ({ data: undefined, error: null, isLoading: false, isFetching: false })),
 }));
 
 vi.mock('@/hooks/useComercialProdutos', () => ({
@@ -110,6 +116,31 @@ describe('commercial company hydration ownership', () => {
       isFetching: false,
       error: null,
     };
+  });
+
+  it('mostra metas da filial pela VPS sem buscar pedidos brutos', () => {
+    vi.stubEnv('VITE_METAS_DIARIAS_PREPARADAS', '10041');
+    empresaState.value = {
+      empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true },
+      codEmpresaAtiva: '10041', isLoading: false, isGerencial: true, usuarioId: 'gestor',
+    };
+    filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+    const consulta = { data: {
+      empresa: '10041', filial: 2, periodoDisponivel: null,
+      vendedores: [{ codigo: '47', nome: 'Vendedor da réplica', meta: 1200, faturado: 450 }],
+      vendedoresDisponiveis: [{ codigo: '47', nome: 'Vendedor da réplica' }],
+    }, error: null, isLoading: false, isFetching: false } as ReturnType<typeof useMetasDiariasPreparadas>;
+    vi.mocked(useMetasDiariasPreparadas).mockReturnValue(consulta);
+    try {
+      render(<MetasDiariasPage compactDashboard />);
+      expect(screen.getByRole('heading', { name: 'Vendedor da réplica' })).toBeVisible();
+      expect(useMetasDiariasPreparadas).toHaveBeenCalledWith({ empresa: '10041', filial: 2 }, 'gestor',
+        expect.objectContaining({ inicio: expect.any(String) }), []);
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ enabled: false }));
+    } finally {
+      vi.mocked(useMetasDiariasPreparadas).mockReturnValue({ data: undefined, error: null, isLoading: false, isFetching: false } as ReturnType<typeof useMetasDiariasPreparadas>);
+      vi.unstubAllEnvs();
+    }
   });
 
   it('consulta o mês atual da Chevrolet diretamente ao abrir Metas Diárias', () => {

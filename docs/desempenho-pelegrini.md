@@ -716,3 +716,9 @@ Uma atualização de `ParamControle` na filial 1 reteve o marcador de Cotações
 Na versão pública 2.14.1, o navegador Master da Transmissão abriu o histórico completo em 1,018, 0,791 e 0,668 s. A segunda página abriu em 0,841, 0,714 e 0,759 s. Na Chevrolet, o navegador abriu o histórico de 452.193 cotações em 1,045 s e a segunda página em 0,850 s. A primeira consulta interna da Transmissão levou 53 ms e a da Chevrolet 259 ms. A carga de Pedidos Faturados retomou automaticamente na Transmissão em julho de 2011, a partir do último marcador confirmado.
 
 O host do SQL Server reportou 1.080 MiB disponíveis de 32.767 MiB na consulta pontual durante a migração. A consulta não mediu o consumo de `api_sql_server.exe`.
+
+#### Metas Diárias a partir da réplica de Faturados
+
+A consulta privada de Faturados passou a preparar por vendedor o faturamento líquido e a maior meta do mês de referência. Ela preserva o critério do mês parcial e calcula a lista de vendedores antes de aplicar a seleção. Na interface candidata, gerentes e Master consultam esse resultado e deixam de solicitar pedidos brutos na aba Metas. A opção de publicação é `VITE_METAS_DIARIAS_PREPARADAS`, ainda desativada no portal público.
+
+Na cópia parcial da Transmissão, a apuração de novembro de 2013 devolveu 24 vendedores em 9 a 10 ms. O intervalo de 2001 a janeiro de 2014 devolveu 135 vendedores em 0,581 a 0,660 s. Os 14 testes da réplica e os 48 testes de Metas e Dashboard passaram. A API interna já está instalada e devolve HTTP 503 para uma filial ainda em carga, sem interromper o coletor. A produção aguarda a réplica conciliada, a conferência dos totais reais e a medição no navegador.
