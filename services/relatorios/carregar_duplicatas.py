@@ -191,6 +191,9 @@ def _fontes_da_replica(destino, somente_titulos):
 def preparar_paginacao(destino):
     destino.execute('''CREATE INDEX IF NOT EXISTS duplicatas_por_vencimento_preparado
         ON Duplicatas(Empresa,TipoDuplicata,IIF(DataVencimento>='1901-01-01',DataVencimento,NULL),CodDuplicata)''')
+    destino.execute('''CREATE INDEX IF NOT EXISTS duplicatas_cobranca_por_vencimento
+        ON Duplicatas(Empresa,DataVencimento) WHERE TipoDuplicata=2
+            AND (DataPagamento IS NULL OR DataPagamento<'1901-01-01')''')
 
 
 def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lotes=None, somente_titulos=False):

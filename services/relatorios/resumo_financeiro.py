@@ -42,23 +42,19 @@ def _fila_cobranca(db, filiais, params, gatilhos):
         'atrasado': ('1901-01-01', datas[0]), 'd0': (datas[0], datas[1]),
         'd1': (datas[1], datas[2]), 'd3': (datas[3], datas[4]),
     }
-    filtros = []
+    partes = []
     params = dict(params)
+    lista = ','.join(map(str, filiais))
     for g in GATILHOS:
         if g not in gatilhos:
             continue
-        filtros.append(f'(DataVencimento>=:{g}_inicio AND DataVencimento<:{g}_fim)')
         params[f'{g}_inicio'], params[f'{g}_fim'] = faixas[g]
-    lista = ','.join(map(str, filiais))
-    cte = f'''WITH C AS (
-        SELECT Empresa filial,CodDuplicata codigo,trim(CodEntidade) cliente,DataVencimento vencimento,
-            DataDocumento documento,ValorDuplicata+ValorJuros-ValorDesconto-ValorRecebido saldo,
-            CASE WHEN DataVencimento<:hoje THEN 'atrasado'
-                 WHEN DataVencimento<:amanha THEN 'd0'
-                 WHEN DataVencimento<:depois THEN 'd1' ELSE 'd3' END gatilho
-        FROM Duplicatas WHERE Empresa IN ({lista}) AND TipoDuplicata={RECEBER}
-            AND (DataPagamento IS NULL OR DataPagamento<'1901-01-01') AND ({' OR '.join(filtros)}))'''
-    params.update(amanha=datas[1], depois=datas[2])
+        partes.append(f'''SELECT Empresa filial,CodDuplicata codigo,trim(CodEntidade) cliente,DataVencimento vencimento,
+                DataDocumento documento,ValorDuplicata+ValorJuros-ValorDesconto-ValorRecebido saldo,'{g}' gatilho
+            FROM Duplicatas WHERE Empresa IN ({lista}) AND TipoDuplicata={RECEBER}
+                AND (DataPagamento IS NULL OR DataPagamento<'1901-01-01')
+                AND DataVencimento>=:{g}_inicio AND DataVencimento<:{g}_fim''')
+    cte = f"WITH C AS ({' UNION ALL '.join(partes)})"
     totais.update(db.execute(f'{cte} SELECT gatilho, COUNT(*) FROM C GROUP BY gatilho', params))
     itens = [dict(linha) for linha in db.execute(f'''{cte}, P AS (SELECT * FROM C
         ORDER BY CASE gatilho WHEN 'atrasado' THEN 0 WHEN 'd0' THEN 1 WHEN 'd1' THEN 2 ELSE 3 END,
