@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import ResumoPage from './ResumoPage';
 
-const state = vi.hoisted(() => ({ isLoading: false, isFetching: false, ativo: false, consulta: vi.fn() }));
+const state = vi.hoisted(() => ({
+  isLoading: false, isFetching: false, ativo: false, hasSearched: true, filial: 'chevrolet', consulta: vi.fn(),
+}));
 
 vi.mock('@/hooks/useResumoData', () => ({
   useResumoComputed: (...args: unknown[]) => {
@@ -18,14 +20,16 @@ vi.mock('@/hooks/useResumoData', () => ({
   },
 }));
 
-vi.mock('@/contexts/FinanceiroSearchContext', () => ({
-  useFinanceiroSearch: () => ({ hasSearched: true, markSearched: vi.fn(), resetSearch: vi.fn() }),
+vi.mock('@/contexts/FinanceiroSearchContext', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/FinanceiroSearchContext')>(),
+  useFinanceiroSearch: () => ({ hasSearched: state.hasSearched,
+    markSearched: () => { state.hasSearched = true; }, resetSearch: vi.fn() }),
 }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({ useEmpresaAtiva: () => ({
   empresa: state.ativo ? { cod_empresa_bi: '1004', modulo_resumo: true } : null,
   usuarioId: state.ativo ? 'gestor' : undefined,
 }) }));
-vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: 'chevrolet' }) }));
+vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: () => ({ filialAtiva: state.filial }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   auth: { getSession: async () => ({ data: { session: { user: { id: 'gestor' }, access_token: 'sessao' } } }) },
 } }));
@@ -38,7 +42,8 @@ vi.mock('@/components/resumo/TopRiscoTable', () => ({ TopRiscoTable: () => <div 
 vi.mock('@/components/resumo/PDDBreakdown', () => ({ PDDBreakdown: () => <div /> }));
 vi.mock('@/components/resumo/ResumoFiltersBar', () => ({ ResumoFiltersBar: () => <div /> }));
 vi.mock('@/components/resumo/AcompanhamentoTab', () => ({ AcompanhamentoTab: () => <div /> }));
-vi.mock('@/components/enterprise', () => ({
+vi.mock('@/components/enterprise', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/components/enterprise')>(),
   EnterpriseBadge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   EnterprisePageHeader: ({ actions }: { actions: React.ReactNode }) => <header>{actions}</header>,
 }));
@@ -50,6 +55,8 @@ describe('ResumoPage loading action footprint', () => {
     state.isLoading = false;
     state.isFetching = false;
     state.ativo = false;
+    state.hasSearched = true;
+    state.filial = 'chevrolet';
     vi.stubGlobal('matchMedia', () => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   });
   afterEach(() => { client.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -109,5 +116,24 @@ describe('ResumoPage loading action footprint', () => {
     expect(state.consulta).toHaveBeenLastCalledWith(expect.any(Object), false);
     expect(fetcher).toHaveBeenCalledWith('/api/financeiro/preparado/resumo?cod_empresa_bi=10041&visao=diagnostico&limit=1',
       expect.objectContaining({ headers: { Authorization: 'Bearer sessao' } }));
+  });
+
+  it('abre Faturado a Receber da Transmissão com a réplica de títulos e sem Buscar', async () => {
+    state.ativo = true;
+    state.hasSearched = false;
+    state.filial = 'transmissao';
+    vi.stubEnv('VITE_RESUMO_TITULOS_PREPARADOS', '1004');
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ cod_empresa_bi: '1004', filiais: [1],
+      hoje: '2026-12-02', itens: [], totais: { titulos: 10, saldo_aberto_centavos: 100, recebido_centavos: 50 },
+    }, { headers: { 'X-Data-As-Of': new Date().toISOString(), 'X-Data-Version': 'CT' } }));
+    vi.stubGlobal('fetch', fetcher);
+    render(page());
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Faturado a Receber' }), { key: 'Enter' });
+    expect(await screen.findByRole('tabpanel', { name: 'Faturado a Receber' })).toBeInTheDocument();
+    expect(state.consulta).toHaveBeenLastCalledWith(expect.any(Object), false);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('visao=titulos'),
+      expect.objectContaining({ headers: { Authorization: 'Bearer sessao' } })));
+    expect(await screen.findByText(/10 duplicatas/)).toBeVisible();
   });
 });

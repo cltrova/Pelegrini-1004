@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
@@ -55,13 +55,20 @@ export default function ResumoPage() {
   const codigo = filialAtiva === 'transmissao' && ['1004', '10041'].includes(String(empresa?.cod_empresa_bi))
     ? '1004' : String(resolveCodEmpresaBiParam(empresa, filialAtiva) || '');
   const configuracao = import.meta.env.VITE_RESUMO_DETALHES_PREPARADOS;
-  const detalhesPreparados = Boolean(usuarioId && (isMaster || empresa?.modulo_resumo) &&
-    ['1004', '10041'].includes(codigo) && (configuracao === 'true' || configuracao === codigo));
-  const visaoPreparada = detalhesPreparados && (activeTab === 'duplicatas' || activeTab === 'pedidos') ? activeTab : null;
+  const acessoPreparado = Boolean(usuarioId && (isMaster || empresa?.modulo_resumo) && ['1004', '10041'].includes(codigo));
+  const detalhesPreparados = acessoPreparado && (configuracao === 'true' || configuracao === codigo);
+  const titulosPreparados = detalhesPreparados || (acessoPreparado && import.meta.env.VITE_RESUMO_TITULOS_PREPARADOS === codigo);
+  const [anosDosTitulos, setAnosDosTitulos] = useState<{ escopo: string; anos: string[] }>();
+  const escopoDosTitulos = `${usuarioId}:${codigo}:${aplicados.empresa}`;
+  const atualizarAnosDosTitulos = useCallback((anos: string[]) => {
+    setAnosDosTitulos({ escopo: escopoDosTitulos, anos });
+  }, [escopoDosTitulos]);
+  const visaoPreparada = activeTab === 'duplicatas' && titulosPreparados ? 'duplicatas'
+    : activeTab === 'pedidos' && detalhesPreparados ? 'pedidos' : null;
   const diagnosticoPreparado = detalhesPreparados && activeTab === 'diagnostico';
   const carteiraPreparada = detalhesPreparados && activeTab === 'clientes';
-  const agentePreparado = detalhesPreparados && activeTab === 'agente';
-  const acompanhamentoDireto = detalhesPreparados && activeTab === 'acompanhamento';
+  const agentePreparado = titulosPreparados && activeTab === 'agente';
+  const acompanhamentoDireto = titulosPreparados && activeTab === 'acompanhamento';
   const visaoLegada = !visaoPreparada && !diagnosticoPreparado && !carteiraPreparada && !agentePreparado && !acompanhamentoDireto;
   const diagnostico = useResumoDiagnosticoPreparado(codigo, usuarioId ?? '', aplicados.empresa, diagnosticoPreparado && hasSearched);
   const { pendentes, refetch: atualizarIntervencoes } = useCobrancaIntervencoes();
@@ -91,11 +98,12 @@ export default function ResumoPage() {
   };
 
   const anosDisponiveis = useMemo(() => (
-    diagnostico.data?.anos ?? Array.from(new Set(duplicatas.map((d) => d.dataVencimento?.slice(0, 4)).filter(Boolean) as string[])).sort().reverse()
-  ), [duplicatas, diagnostico.data?.anos]);
+    diagnostico.data?.anos ?? (anosDosTitulos?.escopo === escopoDosTitulos ? anosDosTitulos.anos : undefined) ??
+    Array.from(new Set(duplicatas.map((d) => d.dataVencimento?.slice(0, 4)).filter(Boolean) as string[])).sort().reverse()
+  ), [duplicatas, diagnostico.data?.anos, anosDosTitulos, escopoDosTitulos]);
 
   const showResults = hasSearched && visaoLegada && !isLoading && hasSource && !error;
-  const showTabs = showResults || (hasSearched && detalhesPreparados);
+  const showTabs = showResults || (hasSearched && detalhesPreparados) || (titulosPreparados && !detalhesPreparados);
   const painel = diagnosticoPreparado ? diagnostico.data : {
     kpis, clientes: clientesAnalytics, aging, projecao, pdd, alertas, funil,
   };
@@ -115,7 +123,12 @@ export default function ResumoPage() {
   return (
     <Tabs
       value={activeTab}
-      onValueChange={setActiveTab}
+      onValueChange={aba => {
+        setActiveTab(aba);
+        if (!hasSearched && titulosPreparados && ['duplicatas', 'agente', 'acompanhamento'].includes(aba)) {
+          markSearched();
+        }
+      }}
       className="financial-workspace enterprise-page-shell financial-resumo-workspace financial-resumo-tabs w-full"
     >
       <EnterprisePageHeader title="Resumo Financeiro" />
@@ -134,7 +147,7 @@ export default function ResumoPage() {
             </WorkspaceIconButton>
             <FinanceiroFilterPanel active={hasActiveFilters} open={filtersOpen} onOpenChange={setFiltersOpen} className="w-[min(30rem,calc(100vw-1rem))]">
               <ResumoFinanceiroFilters filters={filters} onChange={setFilters}
-                empresas={detalhesPreparados ? filiaisDoResumo(codigo) : empresasDisponiveis} anos={anosDisponiveis} />
+                empresas={titulosPreparados ? filiaisDoResumo(codigo) : empresasDisponiveis} anos={anosDisponiveis} />
               <div className="mt-3 flex flex-wrap justify-end gap-2">
                 {hasActiveFilters && (
                   <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(initialFilters)}>Limpar filtros</Button>
@@ -152,8 +165,8 @@ export default function ResumoPage() {
           <FinanceiroTabsList label="Visões do resumo financeiro">
             <TabsTrigger value="diagnostico">Diagnóstico</TabsTrigger>
             <TabsTrigger value="clientes">Análise de Cliente</TabsTrigger>
-            <TabsTrigger value="duplicatas">Faturado a Receber{detalhesPreparados ? '' : ` (${duplicatas.length})`}</TabsTrigger>
-            <TabsTrigger value="pedidos">Em Aberto{detalhesPreparados ? '' : ` (${pedidos.length})`}</TabsTrigger>
+            <TabsTrigger value="duplicatas">Faturado a Receber{titulosPreparados ? '' : ` (${duplicatas.length})`}</TabsTrigger>
+            <TabsTrigger value="pedidos">Em Aberto{titulosPreparados ? '' : ` (${pedidos.length})`}</TabsTrigger>
             <TabsTrigger value="agente">🤖 Agente</TabsTrigger>
             <TabsTrigger value="acompanhamento">
               📥 Acompanhamento
@@ -207,7 +220,8 @@ export default function ResumoPage() {
       {hasSearched && visaoPreparada && usuarioId && (
         <TabsContent value={visaoPreparada} className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
           <ResumoDetalhesPreparados key={JSON.stringify([codigo, usuarioId, visaoPreparada, aplicados])}
-            visao={visaoPreparada} empresa={codigo} usuario={usuarioId} filtros={aplicados} atualizacao={atualizacao} />
+            visao={visaoPreparada === 'duplicatas' && !detalhesPreparados ? 'titulos' : visaoPreparada}
+            empresa={codigo} usuario={usuarioId} filtros={aplicados} atualizacao={atualizacao} onAnos={atualizarAnosDosTitulos} />
         </TabsContent>
       )}
 

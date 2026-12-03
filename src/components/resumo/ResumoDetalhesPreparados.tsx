@@ -11,7 +11,7 @@ import type { AgingFaixa, AlertaCritico, ClassificacaoCliente, ClienteAnalytics,
 
 const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
 const ORDEM = { cliente: 'cliente', dataVencimento: 'vencimento', valor: 'valor', situacao: 'situacao' } as const;
-type Visao = 'duplicatas' | 'pedidos';
+type Visao = 'duplicatas' | 'titulos' | 'pedidos';
 type Ordem = keyof typeof ORDEM;
 export type FontePerfilFinanceiro = { empresa: string; usuario: string };
 export const TITULOS_POR_PERFIL = 25;
@@ -41,8 +41,9 @@ interface Linha {
   situacao?: DuplicataAgregada['situacao'];
 }
 
-type Totais = Record<'titulos' | 'saldo_aberto_centavos' | 'recebido_centavos' | 'pedidos_abertos' | 'pedidos_centavos', number>;
-const TOTALIZADORES = ['titulos', 'saldo_aberto_centavos', 'recebido_centavos', 'pedidos_abertos', 'pedidos_centavos'] as const;
+const TOTAIS_TITULOS = ['titulos', 'saldo_aberto_centavos', 'recebido_centavos'] as const;
+const TOTAIS_PEDIDOS = ['pedidos_abertos', 'pedidos_centavos'] as const;
+type Totais = Record<typeof TOTAIS_TITULOS[number], number> & Partial<Record<typeof TOTAIS_PEDIDOS[number], number>>;
 
 interface Diagnostico {
   kpis: ResumoKPIs;
@@ -58,6 +59,7 @@ interface Diagnostico {
 interface Resposta {
   itens: Linha[];
   totais: Totais;
+  anos?: string[];
   origem: string;
   versao: string;
   pagina: number;
@@ -95,8 +97,9 @@ async function solicitar(consulta: URLSearchParams, usuario: string, versao: str
 async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
     signal: AbortSignal): Promise<Resposta> {
   const { body, permitidas, origem, versaoAtual } = await solicitar(consulta, usuario, versao, signal);
+  const campos = consulta.get('visao') === 'titulos' ? TOTAIS_TITULOS : [...TOTAIS_TITULOS, ...TOTAIS_PEDIDOS];
   if (!titulosValidos(body.itens, permitidas) ||
-      !TOTALIZADORES.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
+      !campos.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
     throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
   }
   let diagnostico: Diagnostico | undefined;
@@ -121,7 +124,9 @@ async function carregar(consulta: URLSearchParams, usuario: string, pagina: numb
     }
     perfil = body.perfil;
   }
-  return { itens: body.itens, totais: body.totais, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico, perfil };
+  const anos = Array.isArray(body.anos) ? body.anos.filter((ano: unknown): ano is string =>
+    typeof ano === 'string' && /^\d{4}$/.test(ano)) : undefined;
+  return { itens: body.itens, totais: body.totais, anos, origem, versao: versaoAtual, pagina, hoje: body.hoje, diagnostico, perfil };
 }
 
 function titulosValidos(itens: Linha[], permitidas: number[]) {
@@ -265,8 +270,9 @@ export function useResumoPerfilPreparado(fonte: FontePerfilFinanceiro | undefine
     error: query.error ?? (!vigente ? new Error('O perfil financeiro aguarda atualização.') : null) };
 }
 
-export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atualizacao = 0 }: {
+export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atualizacao = 0, onAnos }: {
   visao: Visao; empresa: string; usuario: string; filtros: ResumoFilters; atualizacao?: number;
+  onAnos?: (anos: string[]) => void;
 }) {
   const [pagina, setPagina] = useState(0);
   const [ordem, setOrdem] = useState<Ordem>('dataVencimento');
@@ -274,7 +280,7 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
   const [busca, setBusca] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [versao, setVersao] = useState<string>();
-  const duplicatas = visao === 'duplicatas';
+  const duplicatas = visao !== 'pedidos';
   const limite = duplicatas ? 25 : 15;
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -308,6 +314,10 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
   });
   const vigente = useOrigemVigente(consulta.data?.origem);
   const total = duplicatas ? consulta.data?.totais.titulos : consulta.data?.totais.pedidos_abertos;
+  const anos = consulta.data?.anos;
+  useEffect(() => {
+    if (vigente && anos && !consulta.isPlaceholderData) onAnos?.(anos);
+  }, [vigente, anos, consulta.isPlaceholderData, onAnos]);
   useEffect(() => {
     if (total === undefined || consulta.isPlaceholderData) return;
     const ultima = Math.max(0, Math.ceil(total / limite) - 1);
@@ -339,6 +349,6 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
     diasEmAberto: diasCorridos(hoje, item.documento), codVendInterno: item.vendedor, valor: centavos(item.valor),
   }));
   return <div aria-busy={consulta.isFetching}><PedidosAbertosTable pedidos={linhas} paginaRemota={{
-    pagina: dados.pagina, total: dados.totais.pedidos_abertos, valor: centavos(dados.totais.pedidos_centavos), busca, selecionar, buscar: setBusca,
+    pagina: dados.pagina, total: dados.totais.pedidos_abertos ?? 0, valor: centavos(dados.totais.pedidos_centavos), busca, selecionar, buscar: setBusca,
   }} /></div>;
 }

@@ -18,6 +18,7 @@ from duplicatas_rsys import (
 from estoque_rsys import ESCOPOS
 from pedidos_abertos_rsys import referencias, referencias_alteradas
 from sessao_sql import SessaoLeitura
+from titulos_preparados import atualizar as atualizar_totais_titulos
 
 
 FONTES = (
@@ -187,6 +188,11 @@ def _fontes_da_replica(destino, somente_titulos):
     return FONTES
 
 
+def preparar_paginacao(destino):
+    destino.execute('''CREATE INDEX IF NOT EXISTS duplicatas_por_vencimento_preparado
+        ON Duplicatas(Empresa,TipoDuplicata,IIF(DataVencimento>='1901-01-01',DataVencimento,NULL),CodDuplicata)''')
+
+
 def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lotes=None, somente_titulos=False):
     if ((tamanho is not None and not 1 <= tamanho <= min(MAX_LINHAS_LOTE.values()))
             or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1)):
@@ -272,6 +278,7 @@ def sincronizar(destino, empresa, conectar_fonte, *, somente_titulos=False):
     concluidas = {tabela for tabela, in destino.execute('SELECT tabela FROM carga WHERE concluida=1')}
     if any(tabela not in concluidas for tabela, _, _ in fontes):
         raise ValueError('Carga de duplicatas incompleta')
+    preparar_paginacao(destino)
     escopo = {'somente_titulos': True} if somente_titulos else {}
     _completar_documentos(destino, empresa, conectar_fonte, estado, **escopo)
     _completar_clientes(destino, empresa, conectar_fonte, estado, **escopo)
@@ -308,6 +315,7 @@ def sincronizar(destino, empresa, conectar_fonte, *, somente_titulos=False):
                            ((int(c), int(dias) if dias is not None else None) for c, dias in bancos.items()))
         destino.execute('DELETE FROM feriados')
         destino.executemany('INSERT INTO feriados VALUES (?)', ((dia.isoformat(),) for dia in feriados))
+        atualizar_totais_titulos(destino, ESCOPOS[empresa].filiais, mudou=any(mudancas['Duplicatas']))
         destino.execute('UPDATE replica SET watermark=?,origem=?,reconciliada=1 WHERE id=1',
                        (versao, origem.isoformat()))
     return {tabela: tuple(map(len, valores)) for tabela, valores in mudancas.items()}

@@ -12,6 +12,7 @@ from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_abertos_rsys import CAMPOS
 from resumo_clientes import ATRASOS, SITUACOES, preparar as preparar_carteira
 from resumo_diagnostico import diagnosticar, perfil_cliente
+from titulos_preparados import obter as obter_totais_titulos
 
 
 VALOR_PEDIDO = CAMPOS.index('ValorTotalPedido')
@@ -166,7 +167,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
     if (empresa not in ESCOPOS or (filial is not None and (type(filial) is not int or filial not in ESCOPOS[empresa].filiais))
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
-            or visao not in ('resumo','diagnostico','duplicatas','pedidos','perfil-cliente',*VISOES_COBRANCA)
+            or visao not in ('resumo','diagnostico','duplicatas','titulos','pedidos','perfil-cliente',*VISOES_COBRANCA)
             or type(limite) is not int or not 1 <= limite <= 500
             or type(inicio_pagina) is not int or not 0 <= inicio_pagina <= 2_147_483_647):
         raise ValueError('Escopo, intervalo ou página financeira inválidos')
@@ -181,6 +182,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
             or (visao == 'perfil-cliente' and not cliente)
             or (visao in VISOES_COBRANCA and limite > 100)
             or (visao == 'simulador' and inicio_pagina != 0)
+            or (visao == 'titulos' and (incluir_carteira or recorte_carteira is not None or derivar_filial))
             or (visao == 'cobranca' and (len(gatilhos) != len(set(gatilhos)) or any(g not in GATILHOS for g in gatilhos)))):
         raise ValueError('Filtro ou ordenação financeira inválidos')
     filiais = (filial,) if filial is not None else ESCOPOS[empresa].filiais
@@ -218,7 +220,7 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
         pendentes = f'''SELECT * FROM ({pendentes}) WHERE
             instr(casefold(COALESCE(nome_cliente,'')||' '||COALESCE(cliente,'')||' '||codigo),:busca)>0'''
     arquivo = duplicatas / f'duplicatas-{empresa}.sqlite'
-    filiais_pedidos = () if visao in VISOES_COBRANCA else filiais
+    filiais_pedidos = () if visao in (*VISOES_COBRANCA, 'titulos') else filiais
     try:
         with closing(sqlite3.connect(arquivo.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
             db.row_factory = sqlite3.Row
@@ -248,15 +250,20 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                          else _amostra_cobranca(db, filiais, params))
                 dados.update(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'])
                 return dict(dados=dados, origem=dados_em, versao=versao_atual)
-            totais_titulos = dict(db.execute(f'''WITH T AS ({titulos}) SELECT COUNT(*) titulos,
+            preparados = obter_totais_titulos(db, filiais) if visao == 'titulos' else None
+            sem_filtros = (not (inicio or fim or venc_inicio or venc_fim or cliente or busca or anos or meses)
+                           and status == 'todos')
+            indicadores_adicionais = '' if visao == 'titulos' else '''
                 COUNT(*) FILTER (WHERE pagamento IS NULL) titulos_abertos,
                 COUNT(*) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje) titulos_vencidos,
                 COUNT(DISTINCT cliente) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje) clientes_inadimplentes,
+                COALESCE(SUM(MAX(saldo,0)) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje),0) saldo_vencido_centavos,'''
+            totais_titulos = preparados[0] if preparados and sem_filtros else dict(db.execute(f'''WITH T AS ({titulos}) SELECT COUNT(*) titulos,
+                {indicadores_adicionais}
                 COALESCE(SUM(MAX(saldo,0)) FILTER (WHERE pagamento IS NULL),0) saldo_aberto_centavos,
-                COALESCE(SUM(MAX(saldo,0)) FILTER (WHERE pagamento IS NULL AND vencimento<:hoje),0) saldo_vencido_centavos,
                 COALESCE(SUM(MAX(recebido,0)),0) recebido_centavos FROM T''', params).fetchone())
             totais_pedidos = dict(db.execute(f'''WITH P AS ({pendentes}) SELECT COUNT(*) pedidos_abertos,
-                COALESCE(SUM(MAX(valor,0)),0) pedidos_centavos FROM P''', params).fetchone())
+                COALESCE(SUM(MAX(valor,0)),0) pedidos_centavos FROM P''', params).fetchone()) if filiais_pedidos else {}
             itens = []
             totais = {**totais_titulos, **totais_pedidos}
             carteira = preparar_carteira(db, titulos, pendentes, params) if incluir_carteira else None
@@ -271,13 +278,19 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                     f = filiais_com_dados[0]
                     estado_local = origens[0], origens[1 + filiais.index(f)]
                     escopo_equivalente = f, min(d for d, _ in estado_local), '|'.join(v for _, v in estado_local)
-            if visao in ('duplicatas','pedidos','perfil-cliente'):
+            if visao in ('duplicatas','titulos','pedidos','perfil-cliente'):
                 consulta = pendentes if visao == 'pedidos' else titulos
                 itens = [dict(r) for r in db.execute(f'''SELECT * FROM ({consulta})
                     ORDER BY {ORDENS[ordem]} {direcao},filial,codigo LIMIT :limite OFFSET :inicio_pagina''', params)]
+            if visao == 'titulos':
+                anos_disponiveis = preparados[1] if preparados else [linha[0] for linha in db.execute(f'''SELECT DISTINCT substr(DataVencimento,1,4) ano
+                    FROM Duplicatas WHERE Empresa IN ({','.join(map(str, filiais))}) AND TipoDuplicata={RECEBER}
+                    AND DataVencimento>='1901-01-01' ORDER BY ano DESC''')]
     except sqlite3.DatabaseError as erro:
         raise RelatorioVencido('Réplica financeira indisponível') from erro
     dados = dict(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'], itens=itens, totais=totais)
+    if visao == 'titulos':
+        dados['anos'] = anos_disponiveis
     if diagnostico is not None:
         dados['diagnostico'] = diagnostico
     if perfil is not None:

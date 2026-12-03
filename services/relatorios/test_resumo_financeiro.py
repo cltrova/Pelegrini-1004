@@ -19,6 +19,7 @@ from pedidos_abertos_rsys import CAMPOS
 from resumo_financeiro import BRASIL, _pedidos, _titulos, consultar
 from resumo_vigente import DiagnosticosVigentes
 from servidor import servidor
+from titulos_preparados import atualizar as atualizar_totais_titulos
 
 
 class ResumoFinanceiroTest(TestCase):
@@ -92,6 +93,26 @@ class ResumoFinanceiroTest(TestCase):
             self.ler()
         with self.assertRaises(ValueError):
             self.ler(1)
+
+    def test_lista_os_titulos_sem_anexar_pedidos_quando_a_visao_e_exclusiva(self):
+        inteira = self.ler(2, visao='duplicatas')['dados']
+        (self.pasta / 'pedidos-10041-2.sqlite').unlink()
+        provisoria = self.ler(2, visao='titulos')['dados']
+        with closing(sqlite3.connect(self.arquivo)) as db, db:
+            atualizar_totais_titulos(db, (2, 3), mudou=True)
+        so_titulos = self.ler(2, visao='titulos')['dados']
+        self.assertEqual(provisoria, so_titulos)
+        self.assertEqual(so_titulos['itens'], inteira['itens'])
+        self.assertEqual([r['codigo'] for r in so_titulos['itens']], ['A', 'B', 'ANTIGO'])
+        self.assertEqual(so_titulos['anos'], ['2026', '2008'])
+        self.assertEqual(so_titulos['totais'], {
+            k: inteira['totais'][k] for k in ('titulos', 'saldo_aberto_centavos', 'recebido_centavos')
+        })
+        filtrada = self.ler(2, visao='titulos', status='pago')['dados']
+        self.assertEqual(filtrada['totais']['titulos'], 1)
+        self.assertEqual([r['codigo'] for r in filtrada['itens']], ['B'])
+        with self.assertRaises(RelatorioVencido):
+            self.ler(2, visao='resumo')
 
     def test_cruzamento_busca_o_pedido_e_a_nota_pelas_chaves_inteiras(self):
         with closing(sqlite3.connect(self.arquivo)) as db:
