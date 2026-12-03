@@ -382,7 +382,7 @@ export function useEstoqueData(
   giroCompleto = false,
   recorteGiro: GiroRecorte = {},
 ) {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId, isMaster, isGerencial } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const estoqueCompanyCode = resolveCodEmpresaBiParam(empresa, filialAtiva) || codEmpresaAtiva;
 
@@ -393,7 +393,7 @@ export function useEstoqueData(
   const periodMonths = requestedMonths ?? (activeTab === 'overview' && overviewPreparado ? 0 : 3);
   const overviewBranch = overviewPreparado
     ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
-  const usaGiroPreparado = overviewPreparado && !isCT && !!(isMaster || isGerencial) && activeTab === 'giro';
+  const usaGiroPreparado = overviewPreparado && !isCT && activeTab === 'giro';
   const carregarBase = !usaGiroPreparado || giroCompleto;
   const paginaGiro = useQuery({
     queryKey: ['giro-chevrolet-pagina', estoqueCompanyCode, usuarioId, recorteGiro],
