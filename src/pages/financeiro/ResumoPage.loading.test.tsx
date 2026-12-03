@@ -129,12 +129,15 @@ describe('ResumoPage loading action footprint', () => {
       expect.objectContaining({ headers: { Authorization: 'Bearer sessao' } }));
   });
 
-  it('abre Faturado a Receber da Transmissão com a réplica de títulos e sem Buscar', async () => {
+  it.each([
+    ['transmissao', '1004', [1], '1004'],
+    ['chevrolet', '10041', [2, 3], 'true'],
+  ])('abre Faturado a Receber em %s na réplica de títulos e sem Buscar', async (filial, empresa, filiais, configuracao) => {
     state.ativo = true;
     state.hasSearched = false;
-    state.filial = 'transmissao';
-    vi.stubEnv('VITE_RESUMO_TITULOS_PREPARADOS', '1004');
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ cod_empresa_bi: '1004', filiais: [1],
+    state.filial = filial;
+    vi.stubEnv('VITE_RESUMO_TITULOS_PREPARADOS', configuracao);
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ cod_empresa_bi: empresa, filiais,
       hoje: '2026-12-02', itens: [], totais: { titulos: 10, saldo_aberto_centavos: 100, recebido_centavos: 50 },
     }, { headers: { 'X-Data-As-Of': new Date().toISOString(), 'X-Data-Version': 'CT' } }));
     vi.stubGlobal('fetch', fetcher);
@@ -143,7 +146,7 @@ describe('ResumoPage loading action footprint', () => {
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Faturado a Receber' }), { key: 'Enter' });
     expect(await screen.findByRole('tabpanel', { name: 'Faturado a Receber' })).toBeInTheDocument();
     expect(state.consulta).toHaveBeenLastCalledWith(expect.any(Object), false);
-    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('visao=titulos'),
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringContaining(`cod_empresa_bi=${empresa}&visao=titulos`),
       expect.objectContaining({ headers: { Authorization: 'Bearer sessao' } })));
     expect(await screen.findByText(/10 duplicatas/)).toBeVisible();
   });
