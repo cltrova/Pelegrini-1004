@@ -198,6 +198,16 @@ class CarregarFaturadosTest(TestCase):
                 dict(codigo='47', nome='RAFAEL', meta=Decimal('1600.00'), movimentos=2,
                      faturado=Decimal('10.05'), devolucoes=Decimal('0')),
             ])
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db:
+                with db:
+                    db.execute('DROP TABLE fatos_dashboard')
+                    db.execute('PRAGMA user_version=2')
+                self.assertEqual(consultar(diretorio,'10041',2,visao='dashboard',agora=ORIGEM)['dados'],resumo)
+                preparar(db)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
+                self.assertEqual(db.execute('SELECT count(*) FROM fatos_dashboard').fetchone()[0],4)
+            depois = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['47'],agora=ORIGEM)['dados']
+            self.assertEqual(depois,resumo)
 
     def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
         velha = movimento(7)
@@ -216,10 +226,13 @@ class CarregarFaturadosTest(TestCase):
                            ('10041',2,'origem:pedidos-faturados-v1',1,ORIGEM.isoformat()))
                 db.execute('INSERT INTO metas VALUES (?,?)', ('2026-12','[[2,1,11,"1200.00"]]'))
                 _gravar_pagina(db, [velha])
+            with db:
+                _atualizar_fatos(db, [(2,31)])
             with self.assertRaises(RuntimeError):
                 sincronizar(db, '10041', 2, None)
             self.assertEqual(estado_atual(db)['watermark'], 1)
             self.assertEqual(list(ler_linhas(db,DIA,FIM))[0][3], 31)
+            self.assertEqual(db.execute('SELECT documento FROM fatos_dashboard').fetchall(),[(31,)])
             ler_meta.side_effect = None
             ler_meta.return_value = []
             self.assertEqual(sincronizar(db,'10041',2,None)[:3], (2,1,1))
@@ -229,6 +242,7 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(list(ler_fatos(db,DIA,FIM)), [])
             self.assertEqual(list(ler_linhas(db,FIM,FIM+timedelta(days=1)))[0][3], 32)
             self.assertEqual(len(list(ler_fatos(db,FIM,FIM+timedelta(days=1)))), 1)
+            self.assertEqual(db.execute('SELECT documento FROM fatos_dashboard').fetchall(),[(32,)])
             self.assertEqual(ler_metas_locais(db,'2026-12','2026-12'), {(2026,12): []})
 
     def test_fila_aguarda_as_tres_filiais_de_comissoes_conciliadas(self):

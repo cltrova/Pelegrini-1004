@@ -15,12 +15,15 @@ from pedidos_faturados import Somatorio, agrupar_documento
 from pedidos_faturados_rsys import (CHAVES, documentos_atuais, ler_metas, ler_paginas, meses_das_metas,
                                     mudancas, proximo_dia, reler_documentos, tem_notas)
 from produtos_rsys import MAX_DOCUMENTS, RecargaNecessaria
+from vendedores_pelegrini import vendedor_chevrolet
 
 
 PROJECAO = 'pedidos-faturados-v1'
 DEPENDENCIAS = tuple(CHAVES)
 JANELA_DIAS = 14
 ESCALA_FATOS = 1_000_000
+VERSAO_FATOS_DASHBOARD = 3
+INSERIR_DASHBOARD = 'INSERT INTO fatos_dashboard VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
 
 
 def preparar(db):
@@ -41,13 +44,26 @@ def preparar(db):
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS faturados_fatos_por_data ON fatos(data,tipo,documento);
     CREATE TABLE IF NOT EXISTS metas (mes TEXT PRIMARY KEY, brutos TEXT NOT NULL) WITHOUT ROWID;''')
-    if db.execute('PRAGMA user_version').fetchone()[0] < 2:
+    if db.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
         db.execute('BEGIN IMMEDIATE')
         with db:
-            if db.execute('PRAGMA user_version').fetchone()[0] < 2:
+            versao = db.execute('PRAGMA user_version').fetchone()[0]
+            if versao >= VERSAO_FATOS_DASHBOARD:
+                return
+            db.execute('''CREATE TABLE IF NOT EXISTS fatos_dashboard (
+                tipo INTEGER NOT NULL, documento INTEGER NOT NULL, data TEXT NOT NULL, grupo TEXT NOT NULL,
+                mes TEXT NOT NULL, pedido, cliente, codigo TEXT NOT NULL, codigo_cch TEXT, nome TEXT,
+                valor INTEGER, venda INTEGER, PRIMARY KEY(tipo,documento,grupo)
+            ) WITHOUT ROWID''')
+            db.execute('CREATE INDEX IF NOT EXISTS faturados_dashboard_por_data ON fatos_dashboard(data)')
+            db.execute('DELETE FROM fatos_dashboard')
+            if versao < 2:
                 notas = db.execute('SELECT DISTINCT tipo,documento FROM linhas ORDER BY tipo,documento')
                 _atualizar_fatos(db, notas)
-                db.execute('PRAGMA user_version=2')
+            else:
+                fatos = db.execute('SELECT tipo,documento,data,grupo,totais FROM fatos')
+                db.executemany(INSERIR_DASHBOARD, (_projetar_dashboard(*fato) for fato in fatos))
+            db.execute(f'PRAGMA user_version={VERSAO_FATOS_DASHBOARD}')
 
 
 def estado_atual(db):
@@ -101,13 +117,24 @@ def _totais_inteiros(parcial):
     return (primeiro, ultimo, documento, *(int(v) if v is not None else None for v in escalados))
 
 
+def _projetar_dashboard(tipo, documento, data, grupo, totais):
+    campos, valores = json.loads(grupo), json.loads(totais)
+    codigo = str(campos[8]) if campos[8] is not None else ''
+    nome = campos[9]
+    return (tipo, documento, data, grupo, valores[1][:7], campos[2], campos[3], codigo,
+            vendedor_chevrolet(codigo, nome), nome, valores[7], valores[6])
+
+
 def _atualizar_fatos(db, notas):
     for tipo, documento in notas:
         db.execute('DELETE FROM fatos WHERE tipo=? AND documento=?', (tipo, documento))
+        db.execute('DELETE FROM fatos_dashboard WHERE tipo=? AND documento=?', (tipo, documento))
         dados = db.execute('SELECT brutos FROM linhas WHERE tipo=? AND documento=?', (tipo, documento))
         grupos = agrupar_documento(_decodificar_linha(linha[0]) for linha in dados)
-        db.executemany('INSERT INTO fatos VALUES (?,?,?,?,?)', ((tipo, documento, parcial.inicio.isoformat(),
-                       _codificar(chave), _codificar(_totais_inteiros(parcial))) for chave, parcial in grupos.items()))
+        fatos = [(tipo, documento, parcial.inicio.isoformat(), _codificar(chave), _codificar(_totais_inteiros(parcial)))
+                 for chave, parcial in grupos.items()]
+        db.executemany('INSERT INTO fatos VALUES (?,?,?,?,?)', fatos)
+        db.executemany(INSERIR_DASHBOARD, (_projetar_dashboard(*fato) for fato in fatos))
 
 
 def ler_metas_locais(db, primeiro_mes, ultimo_mes):
@@ -253,7 +280,7 @@ if __name__ == '__main__':
             estado = estado_atual(destino)
             if estado is None or not estado['reconciliada']:
                 raise SystemExit(0)
-            if destino.execute('PRAGMA user_version').fetchone()[0] < 2:
+            if destino.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
                 preparar(destino)
         else:
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)

@@ -6,14 +6,12 @@ from decimal import Decimal
 from functools import lru_cache
 import json
 import sqlite3
-import unicodedata
 
-from carregar_pedidos_faturados import ESCALA_FATOS, estado_atual, ler_metas_locais
+from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, estado_atual, ler_metas_locais
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
-from vendedores_pelegrini import CCH, VENDEDORES_RECEITA_CCH
-from produtos_rsys import BLOCKED_NAMES, BLOCKED_SELLERS
+from vendedores_pelegrini import NOMES_CHEVROLET, normalizar_nome, vendedor_chevrolet, vendedor_forca_p
 
 
 FATOS_DO_RECORTE = '''WITH F AS (
@@ -25,10 +23,6 @@ FATOS_DO_RECORTE = '''WITH F AS (
       AND (:vendedores='[]' OR CAST(json_extract(F.grupo,'$[8]') AS TEXT) IN
             (SELECT value FROM json_each(:vendedores)))
       AND (:movimento IS NULL OR F.tipo=:movimento)'''
-
-CODIGOS_FORCA_P = frozenset(map(str, BLOCKED_SELLERS))
-NOMES_CHEVROLET = {codigo: nome for codigo, nome, _ in CCH}
-
 
 def _multiplicadores(db, inicio, fim):
     metas = _metas_por_vendedor(ler_metas_locais(db, inicio[:7], fim[:7]))
@@ -47,32 +41,18 @@ def _decimal(v):
     return Decimal(v) / ESCALA_FATOS if v is not None else None
 
 
-def _normalizar_nome(nome):
-    return ''.join(c for c in unicodedata.normalize('NFD', nome or '').upper()
-                   if not unicodedata.combining(c)).strip()
-
-
-def _forca_p(codigo, nome):
-    return codigo in CODIGOS_FORCA_P or any(termo in nome for termo in BLOCKED_NAMES)
-
-
-def _vendedor_chevrolet(codigo, nome):
-    nome_normalizado = _normalizar_nome(nome)
-    if _forca_p(codigo, nome_normalizado):
-        return None
-    for canonico, nome_canonico, aliases in CCH:
-        if any(codigo == alias or alias in nome_normalizado for alias in aliases):
-            codigo, nome_normalizado = canonico, _normalizar_nome(nome_canonico)
-            break
-    if codigo in VENDEDORES_RECEITA_CCH or ('ERLAN' in nome_normalizado and 'C.CH' in nome_normalizado) or (
-        'WANDERSON' in nome_normalizado and 'LIGEI' in nome_normalizado
-    ):
-        return codigo if codigo and codigo != '0' else (nome or '').strip() or None
-    return None
-
-
-def _dashboard(db, empresa, filial, params):
-    chevrolet = empresa == '10041'
+def _fatos_dashboard(db, chevrolet, params, projetados):
+    if projetados:
+        codigo = 'F.codigo_cch' if chevrolet else 'F.codigo'
+        return f'''WITH projetados AS (
+            SELECT F.tipo,F.grupo,V.meta,F.mes,nullif(F.pedido,0) pedido,coalesce(F.cliente,'') cliente,
+                F.codigo codigo_origem,{codigo} codigo,F.nome,F.valor,F.venda,
+                CASE WHEN F.tipo=1 THEN 1 ELSE COALESCE(V.quantidade,M.quantidade,1) END repeticoes
+            FROM fatos_dashboard F LEFT JOIN metas_mes M ON F.tipo=2 AND M.mes=substr(F.data,1,7)
+            LEFT JOIN metas_vendedor V ON V.mes=M.mes AND V.vendedor=F.codigo
+            WHERE F.data>=:inicio AND F.data<:fim AND {codigo} IS NOT NULL
+                AND (:vendedores='[]' OR {codigo} IN (SELECT value FROM json_each(:vendedores)))
+                AND (:movimento IS NULL OR F.tipo=:movimento))''', params
     codigo_origem = "COALESCE(CAST(json_extract(grupo,'$[8]') AS TEXT),'')"
     nome_origem = "json_extract(grupo,'$[9]')"
     chave = codigo_origem
@@ -82,27 +62,37 @@ def _dashboard(db, empresa, filial, params):
 
         @lru_cache(maxsize=1024)
         def vendedor_permitido(codigo, nome):
-            vendedor = _vendedor_chevrolet(codigo, nome)
+            vendedor = vendedor_chevrolet(codigo, nome)
             return vendedor if not selecionados or vendedor in selecionados else None
 
         db.create_function('vendedor_dashboard', 2, vendedor_permitido, deterministic=True)
         chave = f'vendedor_dashboard({codigo_origem},{nome_origem})'
         filtro_equipe = f' AND {chave} IS NOT NULL'
         params = {**params, 'vendedores': '[]'}
-    db.execute('PRAGMA temp.cache_size=-32768')
-    db.execute('CREATE TEMP TABLE recorte_dashboard AS ' + FATOS_DO_RECORTE + filtro_equipe + f''')
-        SELECT tipo,meta,substr(MAX(json_extract(totais,'$[1]')),1,7) mes,
+    sql = FATOS_DO_RECORTE + filtro_equipe + f'''), projetados AS (
+        SELECT tipo,grupo,meta,substr(json_extract(totais,'$[1]'),1,7) mes,
             nullif(json_extract(grupo,'$[2]'),0) pedido,
             COALESCE(json_extract(grupo,'$[3]'),'') cliente,
             {codigo_origem} codigo_origem, {chave} codigo, {nome_origem} nome,
-            SUM(repeticoes*json_extract(totais,'$[7]')) valor
-        FROM F GROUP BY grupo,tipo,meta
+            json_extract(totais,'$[7]') valor, json_extract(totais,'$[6]') venda, repeticoes
+        FROM F)'''
+    return sql, params
+
+
+def _dashboard(db, empresa, filial, params, projetados):
+    chevrolet = empresa == '10041'
+    sql, params = _fatos_dashboard(db, chevrolet, params, projetados)
+    db.execute('PRAGMA temp.cache_size=-32768')
+    db.execute('CREATE TEMP TABLE recorte_dashboard AS ' + sql + '''
+        SELECT tipo,meta,MAX(mes) mes,pedido,cliente,codigo_origem,codigo,nome,
+            SUM(repeticoes*valor) liquido
+        FROM projetados GROUP BY grupo,tipo,meta
         HAVING COALESCE(nullif(trim(nome),''),codigo_origem)<>''
-            AND ((tipo=1 AND ABS(valor)>0) OR (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0')
-                AND (ABS(valor)>0 OR ABS(SUM(repeticoes*json_extract(totais,'$[6]')))>0)))''', params)
+            AND ((tipo=1 AND ABS(liquido)>0) OR (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0')
+                AND (ABS(liquido)>0 OR ABS(SUM(repeticoes*venda))>0)))''', params)
     if not chevrolet:
         bloqueados = ((codigo, nome) for codigo, nome in db.execute('SELECT DISTINCT codigo,nome FROM recorte_dashboard')
-                      if _forca_p(codigo, _normalizar_nome(nome)))
+                      if vendedor_forca_p(codigo, normalizar_nome(nome)))
         db.executemany('DELETE FROM recorte_dashboard WHERE codigo=? AND nome IS ?', list(bloqueados))
     total, pedidos, clientes, distintos = db.execute('''SELECT COUNT(*),COUNT(*) FILTER (WHERE tipo=2),
         COUNT(DISTINCT cliente),
@@ -119,8 +109,8 @@ def _dashboard(db, empresa, filial, params):
         dict(codigo=codigo, nome=NOMES_CHEVROLET.get(codigo,nome) if chevrolet else nome, meta=metas[codigo], movimentos=quantidade,
              faturado=_decimal(vendas or 0), devolucoes=_decimal(devolucoes or 0))
         for codigo, nome, quantidade, vendas, devolucoes in db.execute('''SELECT codigo,MIN(nome),
-            COUNT(*) FILTER (WHERE tipo=2),SUM(ABS(valor)) FILTER (WHERE tipo=2 AND codigo_origem=codigo),
-            SUM(ABS(valor)) FILTER (WHERE tipo=1) FROM recorte_dashboard GROUP BY codigo ORDER BY codigo''')
+            COUNT(*) FILTER (WHERE tipo=2),SUM(ABS(liquido)) FILTER (WHERE tipo=2 AND codigo_origem=codigo),
+            SUM(ABS(liquido)) FILTER (WHERE tipo=1) FROM recorte_dashboard GROUP BY codigo ORDER BY codigo''')
     ]
     return dict(empresa=empresa, filial=filial, registros=total, clientes=clientes, movimentos_venda=pedidos,
                 pedidos_distintos=distintos, vendedores=vendedores)
@@ -148,8 +138,9 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
                 CREATE TEMP TABLE metas_mes (mes TEXT PRIMARY KEY,quantidade INTEGER NOT NULL) WITHOUT ROWID;''')
             db.execute('BEGIN')
             estado = estado_atual(db)
+            versao_schema = db.execute('PRAGMA user_version').fetchone()[0]
             if (not estado or (estado['empresa'],estado['filial']) != (empresa,filial) or estado['proximo'] is not None
-                    or not estado['reconciliada'] or db.execute('PRAGMA user_version').fetchone()[0] != 2):
+                    or not estado['reconciliada'] or versao_schema not in (2,VERSAO_FATOS_DASHBOARD)):
                 raise RelatorioVencido('Pedidos faturados aguardam a carga e a reconciliação da filial')
             origem = datetime.fromisoformat(estado['origem'])
             if not 0 <= (agora-origem).total_seconds() < VALIDADE.total_seconds():
@@ -159,7 +150,8 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
                 raise VersaoTrocada('A versão dos faturados mudou')
             _multiplicadores(db, params['inicio'], params['fim'])
             if visao == 'dashboard':
-                return dict(dados=_dashboard(db, empresa, filial, params), origem=origem, versao=revisao)
+                return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
+                            origem=origem, versao=revisao)
             db.execute('CREATE TEMP TABLE recorte AS ' + FATOS_DO_RECORTE + ''')
                 SELECT grupo,tipo,meta,MIN(json_extract(totais,'$[0]')) inicio,MAX(json_extract(totais,'$[1]')) fim,
                     MAX(json_extract(totais,'$[2]')) documento,
