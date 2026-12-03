@@ -7,6 +7,7 @@ const context = vi.hoisted(() => ({ filial: 'transmissao' }));
 
 vi.mock('@tanstack/react-query', () => ({
   keepPreviousData: vi.fn(),
+  queryOptions: (options: unknown) => options,
   useQuery: vi.fn(() => ({ data: undefined, isLoading: false, isFetching: false })),
 }));
 

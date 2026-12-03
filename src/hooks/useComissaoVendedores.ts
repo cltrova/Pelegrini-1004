@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -308,32 +309,20 @@ export function buildComissaoSearchParams(filtros: ComissaoFiltros, codBiParam?:
   return params;
 }
 
-export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled = true) {
-  const { empresa, codEmpresaAtiva, usuarioId } = useEmpresaAtiva();
-  const { filialAtiva } = useFilialSelecionada();
+export function usarComissoesPreparadas(empresa: string | null | undefined) {
+  const flag = import.meta.env.VITE_COMISSOES_PREPARADAS;
+  return (empresa === '1004' || empresa === '10041') && (flag === 'true' || flag === empresa);
+}
 
-  const path = resolveComissaoVendedoresPath(codEmpresaAtiva, filialAtiva, empresa);
-  const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva);
-  const deveExcluirForcaP1004 = deveExcluirForcaPComissao1004(codEmpresaAtiva, filialAtiva);
-  const flag = import.meta.env.VITE_PEDIDOS_ABERTOS_PREPARADOS;
-  const flagComissoes = import.meta.env.VITE_COMISSOES_PREPARADAS;
-  const integral = !!codBiParam && ['1004', '10041'].includes(codBiParam) &&
-    (flagComissoes === 'true' || flagComissoes === codBiParam);
-  const preparada = !integral && empresa?.vps_cliente_identificador === 'pelegrini' && !!codBiParam &&
-    ['1004', '10041'].includes(codBiParam) && (flag === 'true' || flag === codBiParam);
-  const totaisPreparados = useQuery({
-    queryKey: ['pedidos-abertos-preparados', codBiParam, usuarioId, filtros?.data_ini, filtros?.data_fim,
-      filtros?.operacao_fiscal_inicial, filtros?.operacao_fiscal_final],
-    queryFn: ({ signal }) => fetchTotaisPedidosPreparados(codBiParam!, usuarioId!, filtros!, signal),
-    enabled: preparada && !!usuarioId && !!filtros && enabled,
-    staleTime: 20_000,
-    refetchInterval: 32_000,
-    retry: 1,
-  });
-  const origemVigenteDosPedidos = useOrigemVigente(totaisPreparados.data?.origem);
-  const comissoesPreparadas = useQuery({
+export function comissoesPreparadasOptions(
+  codBiParam: string | null | undefined,
+  usuarioId: string | undefined,
+  filtros: ComissaoFiltros | null,
+  enabled: boolean,
+) {
+  return queryOptions({
     queryKey: ['comissoes-preparadas', codBiParam, usuarioId, filtros],
-    enabled: integral && !!usuarioId && !!filtros && enabled,
+    enabled: !!usuarioId && !!filtros && enabled,
     staleTime: 20_000,
     refetchInterval: 32_000,
     retry: 1,
@@ -362,13 +351,38 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
         !row || String(row.CodEmpresa_bi) !== codBiParam || typeof row.Vendedor !== 'number')) {
         throw new Error('As comissões ainda não estão atualizadas.');
       }
-      return { origem, linhas: dados.map(row => mapComissaoLinha({
-        ...row, margem: row.MargemVenda, devolucao: row.DevolucaoSemST,
-      }))
-        .filter(linha => !deveExcluirForcaP1004 || !comissaoLinhaPertenceForcaP1004(linha)) };
+      return { origem, dados: dados as Record<string, unknown>[] };
     },
   });
+}
+
+export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled = true) {
+  const { empresa, codEmpresaAtiva, usuarioId } = useEmpresaAtiva();
+  const { filialAtiva } = useFilialSelecionada();
+
+  const path = resolveComissaoVendedoresPath(codEmpresaAtiva, filialAtiva, empresa);
+  const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva);
+  const deveExcluirForcaP1004 = deveExcluirForcaPComissao1004(codEmpresaAtiva, filialAtiva);
+  const flag = import.meta.env.VITE_PEDIDOS_ABERTOS_PREPARADOS;
+  const integral = usarComissoesPreparadas(codBiParam);
+  const preparada = !integral && empresa?.vps_cliente_identificador === 'pelegrini' && !!codBiParam &&
+    ['1004', '10041'].includes(codBiParam) && (flag === 'true' || flag === codBiParam);
+  const totaisPreparados = useQuery({
+    queryKey: ['pedidos-abertos-preparados', codBiParam, usuarioId, filtros?.data_ini, filtros?.data_fim,
+      filtros?.operacao_fiscal_inicial, filtros?.operacao_fiscal_final],
+    queryFn: ({ signal }) => fetchTotaisPedidosPreparados(codBiParam!, usuarioId!, filtros!, signal),
+    enabled: preparada && !!usuarioId && !!filtros && enabled,
+    staleTime: 20_000,
+    refetchInterval: 32_000,
+    retry: 1,
+  });
+  const origemVigenteDosPedidos = useOrigemVigente(totaisPreparados.data?.origem);
+  const comissoesPreparadas = useQuery(comissoesPreparadasOptions(codBiParam, usuarioId, filtros, integral && enabled));
   const origemVigenteDasComissoes = useOrigemVigente(comissoesPreparadas.data?.origem);
+  const linhasPreparadas = useMemo(() => comissoesPreparadas.data?.dados.map(row => mapComissaoLinha({
+    ...row, margem: row.MargemVenda, devolucao: row.DevolucaoSemST,
+  })).filter(linha => !deveExcluirForcaP1004 || !comissaoLinhaPertenceForcaP1004(linha)),
+  [comissoesPreparadas.data, deveExcluirForcaP1004]);
 
   const consulta = useQuery({
     queryKey: ['comissao-vendedores', codEmpresaAtiva, filialAtiva, usuarioId, filtros, preparada],
@@ -423,7 +437,7 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
   });
   if (integral) return {
     ...comissoesPreparadas,
-    data: origemVigenteDasComissoes ? comissoesPreparadas.data?.linhas : [],
+    data: origemVigenteDasComissoes ? linhasPreparadas : [],
     error: comissoesPreparadas.error ?? (origemVigenteDasComissoes ? null : new Error('As comissões aguardam atualização.')),
   };
   if (!preparada) return consulta;
