@@ -1,7 +1,8 @@
 """Página e totalizadores de pedidos faturados com a réplica reconciliada da VPS."""
 from collections import Counter, defaultdict
+from calendar import monthrange
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import lru_cache
 import json
@@ -72,6 +73,7 @@ def _fatos_dashboard(db, chevrolet, params, projetados, *, completo=False):
         params = {**params, 'vendedores': '[]'}
     sql = FATOS_DO_RECORTE + filtro_equipe + f'''), projetados AS (
         SELECT tipo,grupo,meta,substr(json_extract(totais,'$[1]'),1,7) mes,json_extract(totais,'$[0]') data,
+            json_extract(totais,'$[1]') fim,
             nullif(json_extract(grupo,'$[2]'),0) pedido,
             COALESCE(json_extract(grupo,'$[3]'),'') cliente,
             {codigo_origem} codigo_origem, {chave} codigo, {nome_origem} nome,
@@ -247,15 +249,80 @@ def _metas_diarias(db, empresa, filial, params):
                 vendedores=vendedores, vendedoresDisponiveis=disponiveis)
 
 
+def _ano_anterior(dia):
+    ano = dia.year - 1
+    return date(ano, dia.month, min(dia.day, monthrange(ano, dia.month)[1]))
+
+
+def _historico_geografico(db, empresa, filial, params, inicio, fim):
+    anterior_inicio, anterior_fim = _ano_anterior(inicio), _ano_anterior(fim)
+    historico_inicio = min(anterior_inicio, fim - timedelta(days=181)).isoformat()
+    chevrolet = empresa == '10041'
+    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'inicio': historico_inicio, 'vendedores': '[]'}, False)
+    db.execute('PRAGMA temp.cache_size=-32768')
+    db.execute('CREATE TEMP TABLE recorte_geografico AS ' + sql + ''', movimentos AS (
+        SELECT grupo,tipo,cliente,codigo,nome,pedido,codigo_origem,substr(MAX(fim),1,10) dia,
+            SUM(repeticoes*valor) liquido,SUM(repeticoes*venda) venda,
+            substr(MIN(data) FILTER (WHERE data>=:inicio_atual),1,10) data_atual,
+            SUM(repeticoes*valor) FILTER (WHERE data>=:inicio_atual) liquido_atual,
+            SUM(repeticoes*venda) FILTER (WHERE data>=:inicio_atual) venda_atual
+        FROM projetados GROUP BY grupo,tipo,meta
+    ), validados AS (
+        SELECT *, (dia<=:dia_fim AND ((tipo=1 AND abs(liquido)>0) OR
+            (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0') AND (abs(liquido)>0 OR abs(venda)>0)))) historico,
+          ((tipo=1 AND abs(liquido_atual)>0) OR
+            (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0') AND
+                (abs(liquido_atual)>0 OR abs(venda_atual)>0))) carteira
+        FROM movimentos WHERE coalesce(nullif(trim(nome),''),codigo_origem)<>''
+    )
+    SELECT tipo,cliente,codigo,nome,CASE WHEN historico THEN dia END dia,
+        CASE WHEN carteira THEN data_atual END data_pedido, json_extract(grupo,'$[4]') razao,
+        json_extract(grupo,'$[5]') fantasia,json_extract(grupo,'$[6]') cidade,json_extract(grupo,'$[7]') uf,
+        CASE WHEN historico AND tipo=1 THEN -((abs(liquido)+4999)/10000)
+             WHEN historico THEN (abs(coalesce(nullif(venda,0),liquido,0))+5000)/10000 END centavos,
+        CASE WHEN carteira AND tipo=1 THEN -abs(liquido_atual)
+             WHEN carteira THEN abs(coalesce(nullif(venda_atual,0),liquido_atual,0)) END ao_milhao
+    FROM validados WHERE historico OR carteira''',
+        {**argumentos, 'dia_fim': fim.isoformat(), 'inicio_atual': inicio.isoformat()})
+    if not chevrolet:
+        bloqueados = [(codigo, nome) for codigo, nome in db.execute(
+            'SELECT DISTINCT codigo,nome FROM recorte_geografico') if vendedor_forca_p(codigo, normalizar_nome(nome))]
+        db.executemany('DELETE FROM recorte_geografico WHERE codigo=? AND nome IS ?', bloqueados)
+    vendedores = [
+        dict(codigo=codigo, nome=(NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}')
+        for codigo, nome in db.execute('''SELECT codigo, MIN(nullif(trim(nome),''))
+            FROM recorte_geografico WHERE codigo<>'' AND data_pedido IS NOT NULL GROUP BY codigo ORDER BY 2,1''')
+    ]
+    if params['vendedores'] != '[]':
+        db.execute('DELETE FROM recorte_geografico WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
+    valores = dict(inicio=inicio.isoformat(), anterior_inicio=anterior_inicio.isoformat(), anterior_fim=anterior_fim.isoformat())
+    meses = db.execute('''SELECT substr(dia,1,7),cidade,uf,
+          coalesce(SUM(centavos) FILTER (WHERE dia>=:inicio),0),
+          coalesce(SUM(centavos) FILTER (WHERE dia BETWEEN :anterior_inicio AND :anterior_fim),0)
+        FROM recorte_geografico WHERE dia IS NOT NULL GROUP BY 1,2,3''', valores).fetchall()
+    clientes = db.execute('''SELECT cliente,cidade,uf,razao,fantasia,MAX(dia) FILTER (WHERE tipo=2),
+          coalesce(SUM(centavos) FILTER (WHERE dia>=:inicio),0),
+          MAX(data_pedido), MAX(data_pedido) FILTER (WHERE tipo=2),
+          COUNT(*) FILTER (WHERE data_pedido IS NOT NULL AND tipo=2), coalesce(SUM(ao_milhao),0)
+        FROM recorte_geografico GROUP BY cliente,cidade,uf,razao,fantasia''', valores).fetchall()
+    primeiro_dia, = db.execute('SELECT MIN(dia) FROM recorte_geografico').fetchone()
+    return dict(empresa=empresa, filial=filial, primeiroDia=primeiro_dia, meses=meses, clientes=clientes,
+                vendedoresDisponiveis=vendedores)
+
+
 def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, offset=0, versao=None, agora=None,
               visao='lista', vendedores=(), movimento=None):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
             or type(limite) is not int or not 1 <= limite <= 100 or type(offset) is not int or not 0 <= offset <= 2_147_483_647
-            or visao not in ('lista', 'dashboard', 'clientes', 'metas') or movimento not in (None, 1, 2)
+            or visao not in ('lista', 'dashboard', 'clientes', 'metas', 'geografia')
+            or (visao == 'geografia' and (inicio is None or fim is None or inicio.year < 1753)) or movimento not in (None, 1, 2)
             or not isinstance(vendedores, (tuple, list)) or len(vendedores)>64
-            or any(not isinstance(v, str) or not v.isascii() or not v.isdecimal() or len(v)>12 for v in vendedores)
+            or any(not isinstance(v, str) or
+                   (not 0 < len(v.strip()) <= 160 if visao == 'geografia'
+                    else not v.isascii() or not v.isdecimal() or len(v) > 12)
+                   for v in vendedores)
             or (visao == 'lista' and vendedores) or (visao != 'dashboard' and movimento is not None)):
         raise ValueError('Filtro de pedidos faturados inválido')
     params = dict(inicio=(inicio or date.min).isoformat(), fim=(fim or date.max).isoformat()+'Z',
@@ -279,7 +346,11 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
-            _multiplicadores(db, params['inicio'], params['fim'])
+            primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
+            _multiplicadores(db, primeiro, params['fim'])
+            if visao == 'geografia':
+                return dict(dados=_historico_geografico(db, empresa, filial, params, inicio, fim),
+                            origem=origem, versao=revisao)
             if visao == 'dashboard':
                 return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
                             origem=origem, versao=revisao)

@@ -168,10 +168,26 @@ class CarregarFaturadosTest(TestCase):
                 'mes': '2026-12', 'total': receita_vendas-devolvido, '001': receita_vendas-devolvido,
             }])
             self.assertEqual(carteira['vendedoresDisponiveis'], [{'codigo': '11', 'nome': 'MARCIO'}])
+            geo = consultar(diretorio, '10041', 2, inicio=DIA, fim=FIM, visao='geografia', agora=agora)['dados']
+            total_centavos = int((receita_vendas - devolvido) * 100)
+            self.assertEqual(geo['primeiroDia'], DIA.isoformat())
+            self.assertEqual(geo['meses'], [('2026-12', None, None, total_centavos, 0)])
+            self.assertEqual(geo['clientes'], [('001', None, None, 'Cliente', None, FIM.isoformat(), total_centavos,
+                                                DIA.isoformat(), DIA.isoformat(), 2, total_centavos*10000)])
+            geo_filtrada = consultar(diretorio, '10041', 2, inicio=DIA, fim=FIM, vendedores=['99'],
+                                    visao='geografia', agora=agora)['dados']
+            self.assertEqual(geo_filtrada['clientes'], [])
+            self.assertEqual(geo_filtrada['meses'], [])
+            self.assertEqual(geo_filtrada['vendedoresDisponiveis'], [{'codigo': '11', 'nome': 'MARCIO'}])
             posterior = consultar(diretorio,'10041',2,inicio=FIM,visao='clientes',agora=agora)['dados']['clientes'][0]
             posteriores = consultar(diretorio,'10041',2,inicio=FIM,agora=agora)['dados']['pedidos']
             self.assertEqual(posterior['totalPedidos'], posteriores)
             self.assertEqual(posterior['primeiraCompra'], DIA.isoformat())
+            geo_posterior = consultar(diretorio,'10041',2,inicio=FIM,fim=FIM,visao='geografia',agora=agora)['dados']
+            compra_atual, = geo_posterior['clientes']
+            self.assertEqual(compra_atual[7:], (FIM.isoformat(), FIM.isoformat(), posterior['totalPedidos'],
+                                                int(posterior['faturamentoLiquido'] * 1_000_000)))
+
             filtrada = consultar(diretorio,'10041',2,visao='clientes',vendedores=['99'],agora=agora)['dados']
             self.assertEqual(filtrada['clientes'], [])
             self.assertEqual(filtrada['vendedoresDisponiveis'], carteira['vendedoresDisponiveis'])

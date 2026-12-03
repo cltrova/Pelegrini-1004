@@ -431,7 +431,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                                consultas_faturados if url.path == ROTA_PEDIDOS_FATURADOS else
                                consultas_resumo if url.path == ROTA_RESUMO and not leitura_pronta
                                else consultas)
-            if not limite_consulta.acquire(blocking=False):
+            espera = 0.3 if url.path == ROTA_PEDIDOS_FATURADOS else 0
+            if not limite_consulta.acquire(timeout=espera):
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
             try:

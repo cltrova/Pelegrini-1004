@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pedido } from '@/types/comercial';
-import { commercialInsights, geoHistoryPeriod, priorYear } from './geoCommercialInsights';
+import { carteiraGeografica, commercialInsights, geoHistoryPeriod, preparedCommercialInsights, priorYear } from './geoCommercialInsights';
 
 function pedido(id: string, date: string, value: number, uf = 'MG', tipo = 'PEDIDO'): Pedido {
   return { id: `${id}-${date}`, cliente_codigo: id, cliente_razao: `Cliente ${id}`, cliente_cidade: 'Cidade', cliente_uf: uf,
@@ -35,6 +35,38 @@ describe('Gráficos geográficos com os dados do Comercial', () => {
       pedido('2','2026-11-01',-10,'MG','DEVOLUCAO')],period,{},'regiao',false);
     expect(result.counts.inativos180).toBe(1);
     expect(result.counts.semCompra).toBe(1);
+  });
+  it('mantém os gráficos, a seleção e as oportunidades a partir dos totais da VPS', () => {
+    const historico = {
+      primeiroDia: '2025-11-10',
+      vendedoresDisponiveis: [],
+      meses: [
+        ['2025-11', 'Cidade', 'MG', 0, 20000], ['2026-11', 'Cidade', 'MG', 13000, 0],
+        ['2026-05', 'Cidade', 'MG', 0, 0], ['2026-07', 'Cidade', 'MG', 0, 0],
+        ['2026-11', 'Cidade', 'SP', 12000, 0],
+      ],
+      clientes: [
+        ['1', 'Cidade', 'MG', 'Cliente 1', null, '2026-11-10', 13000, '2026-11-15', '2026-11-10', 1, 130_000_000],
+        ['2', 'Cidade', 'MG', 'Cliente 2', null, '2026-07-01', 0, null, null, 0, 0],
+        ['3', 'Cidade', 'MG', 'Cliente 3', null, '2026-05-01', 0, null, null, 0, 0],
+        ['4', 'Cidade', 'SP', 'Cliente 4', null, '2026-11-05', 12000, '2026-11-05', '2026-11-05', 1, 120_000_000],
+      ],
+    } satisfies Parameters<typeof preparedCommercialInsights>[0];
+
+    for (const selection of [{}, {uf:[{key:'MG',label:'MG',value:130}]}]) {
+      const anterior = commercialInsights(data, period, selection, 'uf', false);
+      const preparado = preparedCommercialInsights(historico, period, selection, 'uf');
+      expect(preparado.series).toEqual(anterior.series);
+      expect(preparado.counts).toEqual(anterior.counts);
+      expect(preparado.opportunities.inativos180[0]?.cliente.codigo)
+        .toBe(anterior.opportunities.inativos180[0]?.cliente.codigo);
+    }
+    expect(carteiraGeografica(historico)).toEqual([
+      expect.objectContaining({ codigo: '1', faturamentoLiquido: 130, totalPedidos: 1, ultimaCompra: '2026-11-10' }),
+      expect.objectContaining({ codigo: '4', faturamentoLiquido: 120, totalPedidos: 1 }),
+    ]);
+    expect(preparedCommercialInsights(historico, {inicio:'1753-01-01',fim:'2026-11-30'}, {}, 'uf')
+      .series.points[0].key).toBe('2025-11');
   });
   it('respeita períodos parciais, virada do ano e fevereiro bissexto', () => {
     expect(priorYear('2024-02-29')).toBe('2023-02-28');

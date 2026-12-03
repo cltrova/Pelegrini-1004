@@ -37,6 +37,10 @@ const authMock = vi.hoisted(() => ({
 }));
 const carteiraPreparadaMock = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useCarteiraPreparada', () => ({ useCarteiraPreparada: carteiraPreparadaMock }));
+const historicoGeograficoMock = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useHistoricoGeograficoPreparado', () => ({
+  useHistoricoGeograficoPreparado: historicoGeograficoMock,
+}));
 const geografiaMock = vi.hoisted(() => ({ indisponivel: false }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authMock }));
 vi.mock('./GeografiaGerencialPage', () => ({
@@ -171,6 +175,7 @@ describe('ClientesPage compacta', () => {
     filialAtivaMock.current = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     mockClientesData();
     carteiraPreparadaMock.mockReturnValue({ data: undefined, error: null, isFetching: false, isLoading: false });
+    historicoGeograficoMock.mockReturnValue({ data: undefined, error: null, isFetching: false, isLoading: false });
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -205,6 +210,29 @@ describe('ClientesPage compacta', () => {
       { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: '1753-01-01' }), [],
     );
     expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toMatchObject({ enabled: false });
+  });
+
+  it('carrega mapa e histórico por uma única consulta preparada quando a geografia gerencial está indisponível', async () => {
+    authMock.isGerencial = true;
+    authMock.user = { id: 'gestor' };
+    geografiaMock.indisponivel = true;
+    vi.stubEnv('VITE_CARTEIRA_PREPARADA', '1004');
+    historicoGeograficoMock.mockReturnValue({
+      data: {
+        primeiroDia: '2026-09-01', meses: [], vendedoresDisponiveis: [],
+        clientes: [['101', 'São Paulo', 'SP', 'Oficina Central', null,
+          '2026-09-01', 5000, '2026-09-01', '2026-09-01', 1, 50_000_000]],
+      },
+      error: null, isLoading: false, isFetching: false,
+    });
+
+    renderClientesPage('/comercial/clientes?aba=geografica');
+    expect(await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' })).toBeVisible();
+    expect(historicoGeograficoMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: expect.any(String) }), [],
+    );
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(undefined, 'gestor', expect.anything(), []);
+    expect(vi.mocked(useComercialData).mock.calls.every(([, options]) => options?.enabled === false)).toBe(true);
   });
 
   it('compoe o shell compacto com busca visivel e indicadores da carteira', () => {

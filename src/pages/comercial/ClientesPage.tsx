@@ -5,6 +5,8 @@ import { isCliente1004 } from '@/config/cliente1004';
 import { AppErrorBoundary } from '@/components/common/AppErrorBoundary';
 import { normalizeState } from '@/components/comercial/geografia/geoMapData';
 import { useQueryClient } from '@tanstack/react-query';
+import { carteiraGeografica } from '@/components/comercial/geografia/geoCommercialInsights';
+import { useHistoricoGeograficoPreparado } from '@/hooks/useHistoricoGeograficoPreparado';
 import { useCarteiraPreparada } from '@/hooks/useCarteiraPreparada';
 import { useComercialData } from '@/hooks/useComercialData';
 import type { FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
@@ -144,7 +146,11 @@ export default function ClientesPage() {
     && !!appliedFilters.periodo && !appliedFilters.cliente && !appliedFilters.uf;
   const vendedores = appliedFilters.vendedores?.length ? appliedFilters.vendedores
     : appliedFilters.vendedor ? [appliedFilters.vendedor] : [];
-  const preparado = useCarteiraPreparada(usarCarteiraPreparada ? escopo : undefined, user?.id,
+  const usarGeografiaPreparada = isGeographicTab && usarCarteiraPreparada;
+  const historicoGeografico = useHistoricoGeograficoPreparado(usarGeografiaPreparada ? escopo : undefined,
+    user?.id, appliedFilters.periodo, vendedores.map(String));
+  const clientesGeograficos = useMemo(() => carteiraGeografica(historicoGeografico.data), [historicoGeografico.data]);
+  const preparado = useCarteiraPreparada(usarCarteiraPreparada && !usarGeografiaPreparada ? escopo : undefined, user?.id,
     appliedFilters.periodo, vendedores.map(String));
   const legado = useComercialData(appliedFilters, {
     enabled: consultarCarteira && !usarCarteiraPreparada, consultarDevolucoes: false,
@@ -154,8 +160,9 @@ export default function ClientesPage() {
   const pedidos = legado.pedidos;
   const ufsUnicas = usarCarteiraPreparada ? carteira?.ufsUnicas ?? [] : legado.ufsUnicas;
   const totalClientes = usarCarteiraPreparada ? clientesPerformance.length : legado.kpis.qtdClientes;
-  const vendedoresDisponiveis = usarCarteiraPreparada ? carteira?.vendedoresDisponiveis ?? [] : legado.vendedoresDisponiveis;
-  const { isLoading, isFetching, error } = usarCarteiraPreparada ? preparado : legado;
+  const vendedoresDisponiveis = usarGeografiaPreparada ? historicoGeografico.data?.vendedoresDisponiveis ?? []
+    : usarCarteiraPreparada ? carteira?.vendedoresDisponiveis ?? [] : legado.vendedoresDisponiveis;
+  const { isLoading, isFetching, error } = usarGeografiaPreparada ? historicoGeografico : usarCarteiraPreparada ? preparado : legado;
 
   const hasChanges = JSON.stringify(pendingFilters) !== JSON.stringify(appliedFilters);
 
@@ -318,9 +325,9 @@ export default function ClientesPage() {
   if (consultarCarteira && !isLoadingEmpresa && companyKey && !isLoading && !isFetching && !error) {
     resolvedScopeRef.current = dataScopeKey;
   }
-  const hasResolvedData = usarCarteiraPreparada ? !!carteira
+  const hasResolvedData = usarGeografiaPreparada ? !!historicoGeografico.data : usarCarteiraPreparada ? !!carteira
     : resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
-  const hasClientData = clientesPerformance.length > 0;
+  const hasClientData = (usarGeografiaPreparada ? clientesGeograficos : clientesPerformance).length > 0;
   const isRefreshing = (isLoading || isFetching) && hasResolvedData;
   const blockingError = error && !hasResolvedData;
   const showBlockingLoading = isLoadingEmpresa || (!error && !hasResolvedData);
@@ -329,7 +336,8 @@ export default function ClientesPage() {
 
   const showCommercialData = !showBlockingLoading && !blockingError;
   const retryClientes = () => {
-    if (usarCarteiraPreparada) void preparado.refetch();
+    if (usarGeografiaPreparada) void historicoGeografico.refetch();
+    else if (usarCarteiraPreparada) void preparado.refetch();
     else void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' });
   };
   const toneBg = (t: 'success' | 'warning' | 'danger' | 'default') => ({
@@ -358,8 +366,10 @@ export default function ClientesPage() {
     />
   );
   const renderCommercialGeography = () => (
-    <ClientesGeografiaComercial key={dataScopeKey} clientes={hasResolvedData ? clientesPerformance : []}
+    <ClientesGeografiaComercial key={dataScopeKey}
+      clientes={usarGeografiaPreparada ? clientesGeograficos : hasResolvedData ? clientesPerformance : []}
       periodo={appliedFilters.periodo} filtros={filtrosComerciais} toolbarTarget={geographyActions} filters={appliedFilters}
+      preparado={usarGeografiaPreparada ? historicoGeografico : undefined}
       carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
       onRetryComercial={retryClientes} />
   );
