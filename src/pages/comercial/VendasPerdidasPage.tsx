@@ -18,6 +18,7 @@ import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState
 import { WorkspaceIconButton } from '@/components/enterprise/WorkspaceToolbar';
 import { useVendasPerdidas } from '@/hooks/useCotacoesComerciais';
 import {
+  tabelaMotivosIndisponivel,
   useMotivosPerda10041,
   type MotivoPerda,
   type MotivoPerdaRegistro,
@@ -137,7 +138,8 @@ export default function VendasPerdidasPage() {
   const rowsForReasons = candidateRows ?? resolvedViewRef.current?.rows ?? emptyRows;
   const queryQuoteIds = useMemo(() => rowsForReasons.map((row) => canonicalQuoteId(row.idCotacao)), [rowsForReasons]);
   const reasonsQuery = useMotivosPerda10041(queryQuoteIds);
-  const candidateReasons = candidateRows?.length === 0
+  const reasonsUnavailable = reasonsQuery.isError && tabelaMotivosIndisponivel(reasonsQuery.error);
+  const candidateReasons = candidateRows?.length === 0 || reasonsUnavailable
     ? emptyReasons
     : !reasonsQuery.isLoading
       && !reasonsQuery.isPlaceholderData
@@ -215,7 +217,7 @@ export default function VendasPerdidasPage() {
     });
   };
 
-  const hasError = erpQuery.isError || reasonsQuery.isError;
+  const hasError = erpQuery.isError || (reasonsQuery.isError && !reasonsUnavailable);
   const showBlockingError = consulta !== null && hasError && !hasResolvedView;
   const showRefreshError = consulta !== null && hasError && hasResolvedView;
   const showInitialLoading = consulta !== null && !hasResolvedView && (erpQuery.isLoading || reasonsQuery.isLoading);
@@ -280,6 +282,12 @@ export default function VendasPerdidasPage() {
         </div>
       )}
 
+      {consulta && reasonsUnavailable && hasResolvedView && (
+        <div role="status" className="border border-border px-3 py-1.5 text-xs text-muted-foreground">
+          Justificativas indisponíveis. Os motivos exibidos vêm do RSYS.
+        </div>
+      )}
+
       {consulta && !showInitialLoading && !showBlockingError && (
         <>
           <CotacoesKpis mode="perdidas" kpis={kpis} />
@@ -307,7 +315,7 @@ export default function VendasPerdidasPage() {
             <CotacoesTable
               key={JSON.stringify([resolvedView?.period, visibleFilters])}
               mode="perdidas" rows={filteredRows} motivos={filteredReasons}
-              onEditMotivo={setSelectedQuote} onSelectCotacao={setDetailQuote}
+              onEditMotivo={reasonsUnavailable ? undefined : setSelectedQuote} onSelectCotacao={setDetailQuote}
             />
           </div>
         )}
@@ -324,7 +332,7 @@ export default function VendasPerdidasPage() {
       />
 
       <MotivoPerdaDialog
-        open={selectedQuote !== null}
+        open={selectedQuote !== null && !reasonsUnavailable}
         onOpenChange={(open) => {
           if (!open) setSelectedQuote(null);
         }}

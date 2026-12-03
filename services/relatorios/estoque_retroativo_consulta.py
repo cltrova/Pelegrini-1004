@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
+from functools import lru_cache
 import json
 import sqlite3
 
@@ -12,10 +13,14 @@ from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE
 
 
+_preco_pela_lista = lru_cache(maxsize=32_768)(preco_venda)
+
+
 def _decimal(valor):
     return Decimal(valor) if valor is not None else None
 
 
+@lru_cache(maxsize=4096)
 def _codigo(valor):
     return valor.rstrip().casefold() if valor is not None else ''
 
@@ -32,7 +37,7 @@ def _precos(db, filial, empresa_id, marcas, refs):
         FROM precos L JOIN produtos P ON P.produto=L.produto WHERE L.filial=?''', (filial,)):
         modo, cotacao = moedas.get(_codigo(moeda), (None, None))
         _, acrescimo = marcas.get(_codigo(marca), (None, None))
-        valor = preco_venda(_decimal(custo), _decimal(margem), tipo, modo, cotacao, acrescimo, casas, empresa_id)
+        valor = _preco_pela_lista(_decimal(custo), _decimal(margem), tipo, modo, cotacao, acrescimo, casas, empresa_id)
         if valor is not None and (produto not in vendas or valor > vendas[produto]):
             vendas[produto] = valor
     return vendas

@@ -44,6 +44,11 @@ function isCotacoesPelegrini(codEmpresaBi: string | null | undefined) {
   return cod === '1004' || cod === '10041';
 }
 
+function usaPerdasPreparadas(empresa: string, path: string) {
+  return path.split('?')[0] === DEFAULT_PATHS.perdidas &&
+    String(import.meta.env.VITE_VENDAS_PERDIDAS_PREPARADAS ?? '').split(',').includes(empresa);
+}
+
 export class CotacoesEndpointError extends Error {
   constructor(
     public readonly kind: 'configuration' | 'upstream' | 'http' | 'payload' | 'network' | 'timeout',
@@ -134,13 +139,15 @@ export async function fetchCotacoes(
   filtros: CotacoesConsultaFiltros,
   configuredPath?: string | null,
 ): Promise<CotacaoComercial[]> {
-  const path = buildCotacoesPath(origem, filtros, empresa?.cod_empresa_bi ?? '10041', configuredPath);
+  const codigo = (empresa?.cod_empresa_bi ?? '10041').trim();
+  const path = buildCotacoesPath(origem, filtros, codigo, configuredPath);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60_000);
 
   try {
-    const preparada = import.meta.env.VITE_COTACOES_PREPARADAS === 'true' &&
-      origem === 'abertas' && path.startsWith('/comercial/cotacoes-abertas?');
+    const preparada = origem === 'abertas'
+      ? import.meta.env.VITE_COTACOES_PREPARADAS === 'true' && path.startsWith('/comercial/cotacoes-abertas?')
+      : usaPerdasPreparadas(codigo, path);
     const session = preparada ? (await supabase.auth.getSession()).data.session : null;
     const url = preparada ? '/api/comercial/preparado' + path.slice('/comercial'.length)
       : buildApiProxyUrl(empresa, path);
@@ -243,7 +250,7 @@ function useCotacoes(origem: CotacaoOrigem, filtros: CotacoesConsultaFiltros | n
       );
     },
     enabled: !isLoadingEmpresa && hasCotacoes && !!filtros,
-    staleTime: origem === 'abertas' ? 0 : 5 * 60 * 1000,
+    staleTime: origem === 'abertas' || usaPerdasPreparadas(codEmpresaBi, basePath) ? 0 : 5 * 60 * 1000,
     retry: false,
   });
 
