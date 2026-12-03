@@ -64,7 +64,7 @@ class Produtos:
         if self.empresa == '1004':
             tabelas_painel.append(produtos_painel.CFOP_RECEITA_CT)
         else:
-            tabelas_painel.append(produtos_painel.COMPLEMENTO_RECEITA_CCH)
+            tabelas_painel.extend((produtos_painel.COMPLEMENTO_RECEITA_CCH, produtos_painel.SERVICOS_RECEITA_CCH))
         self._painel = self._db.execute(
             'SELECT count(*) FROM duckdb_tables() WHERE table_name IN (SELECT unnest(?::VARCHAR[]))',
             [tabelas_painel],

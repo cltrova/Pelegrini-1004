@@ -143,11 +143,26 @@ class ProdutosTest(unittest.TestCase):
                 registro(34, 14, filial=2, dia=dia, vendedor=59) | {
                     'codempresa_bi': 10041, 'cod_pedido': '103', 'produto': 'Serviços',
                 },
+                registro(35, 15, filial=2, dia=dia, vendedor=45) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '104', 'vendedor': 'FERNANDO M CCH',
+                },
+                registro(36, 16, filial=2, dia=dia, vendedor=9) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '105',
+                },
             ])
             chevrolet.preparar_painel()
-            cch = chevrolet.consultar_painel(dia,dia,0,1,**filtros)['ajustes_receita']
+            painel_cch = chevrolet.consultar_painel(dia,dia,0,1,**filtros)
+            cch = painel_cch['ajustes_receita']
+            self.assertEqual([(v['codigo'], v['pedidos']) for v in painel_cch['vendedores_receita']],
+                             [('34', 1), ('59', 1)])
             chevrolet.publicar(self.snapshot(2), [], documentos={(1, 32)}, esperado=chevrolet.estado())
             cch_atualizado = chevrolet.consultar_painel(dia,dia,0,1,**filtros)['ajustes_receita']
+            chevrolet.publicar(self.snapshot(3), [
+                registro(33, 13, filial=2, dia=dia, vendedor=59) | {'codempresa_bi': 10041, 'cod_pedido': '102'},
+            ], documentos={(2, 33)}, esperado=chevrolet.estado())
+            painel_atualizado = chevrolet.consultar_painel(dia,dia,0,1,**filtros)
+            self.assertEqual([(v['codigo'], v['pedidos']) for v in painel_atualizado['vendedores_receita']],
+                             [('34', 1), ('59', 2)])
         self.assertEqual(cch, {'cfop_6933': [], 'detalhes': [{
             'codigo': '59', 'nome': 'VENDEDOR 59', 'total': 92, 'devolucoes': 8, 'qtdFat': 0, 'corrigido': 0,
         }]})

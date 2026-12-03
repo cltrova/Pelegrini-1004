@@ -177,7 +177,7 @@ export default function MetasVendedoresPage() {
     && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
   const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
   const precisaItensVisuais = !painelAtual || Boolean(vendedorDetalhe);
-  const podePularItensReceita = empresaIndicadores === '1004' && usarContagensPreparadas &&
+  const podePularItensReceita = !!empresaIndicadores && (isEmpresa10041Page || usarContagensPreparadas) &&
     !!consultaReceitaPreparada && !filtrosAplicadosParaDados?.cliente && !filtrosAplicadosParaDados?.vendedor &&
     (!filtrosAplicadosParaDados?.tipo || filtrosAplicadosParaDados.tipo === 'todos') &&
     !filtrosAplicadosParaDados?.incluirTodasFiliais1004;

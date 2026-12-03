@@ -20,6 +20,9 @@ ORDENS_RECEITA = {
     'valor_total': 'receita',
 }
 VENDEDORES_RECEITA_CCH = ('8', '10', '11', '14', '20', '34', '47', '51', '59', '99', '512')
+ESCOPO_VENDEDORES_RECEITA_CCH = """(codigo_vendedor IN (SELECT unnest(?::VARCHAR[]))
+    OR (contains(upper(vendedor_nome), 'ERLAN') AND contains(upper(vendedor_nome), 'C.CH'))
+    OR (contains(upper(vendedor_nome), 'WANDERSON') AND contains(upper(vendedor_nome), 'LIGEI')))"""
 FILIAIS_RECEITA = {'1004': (1, 'Casa da Transmissão'), '10041': (2, 'Casa da Chevrolet')}
 DOCUMENTO_CORRIGIDO_CT = 246509
 LANCAMENTO_CORRIGIDO_CT = 2176384
@@ -42,6 +45,7 @@ RESUMO = 'produtos_painel_resumo_v2'
 RANKING = 'produtos_painel_ranking_v1'
 CFOP_RECEITA_CT = 'produtos_receita_cfop_6933_v1'
 COMPLEMENTO_RECEITA_CCH = 'produtos_receita_complemento_cch_v1'
+SERVICOS_RECEITA_CCH = 'produtos_receita_servicos_cch_v1'
 
 def normalizar(coluna):
     return f"upper(strip_accents(trim(coalesce({coluna},''))))"
@@ -130,6 +134,7 @@ def preparar(db, empresa):
         db.execute(f'CREATE TABLE IF NOT EXISTS {CFOP_RECEITA_CT} AS {fonte_cfop_receita()}')
     else:
         db.execute(f'CREATE TABLE IF NOT EXISTS {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
+        db.execute(f'CREATE TABLE IF NOT EXISTS {SERVICOS_RECEITA_CCH} AS {fonte_servicos_receita()}')
     gravar_resumo(db)
 
 
@@ -137,6 +142,16 @@ def fonte_cfop_receita(join=''):
     return f'''SELECT P.tipo, P.documento, P.movimento, P.dia, P.vendedor AS codigo, coalesce(abs(P.venda),0) AS valor
         FROM produtos P {join}
         WHERE regexp_replace(coalesce(json_extract_string(P.registro,'$.num_cfop'),''),'[^0-9]','','g')='6933' '''
+
+
+def criterio_servicos_receita(registro, produto):
+    return f"""(regexp_replace(coalesce(json_extract_string({registro},'$.num_cfop'),''),'[^0-9]','','g') IN ('5933','6933')
+        OR {normalizar(produto)} IN ('SERVICO','SERVICOS'))"""
+
+
+def fonte_servicos_receita(join=''):
+    return f'''SELECT P.documento, P.movimento, P.dia FROM produtos P {join}
+        WHERE P.tipo=2 AND {criterio_servicos_receita('P.registro', 'P.produto')}'''
 
 
 def fonte_complemento_receita(join=''):
@@ -149,8 +164,7 @@ def fonte_complemento_receita(join=''):
         LIMIT ALL
     )
     SELECT * EXCLUDE(produto, registro) FROM itens_vendedor
-    WHERE regexp_replace(coalesce(json_extract_string(registro,'$.num_cfop'),''),'[^0-9]','','g') NOT IN ('5933','6933')
-        AND {normalizar('produto')} NOT IN ('SERVICO','SERVICOS')'''
+    WHERE NOT {criterio_servicos_receita('registro', 'produto')}'''
 
 
 def atualizar(db, empresa, *, alterados):
@@ -166,12 +180,16 @@ def atualizar(db, empresa, *, alterados):
             db.execute(f'DELETE FROM {COMPLEMENTO_RECEITA_CCH} f USING {documentos} WHERE f.documento=a.documento')
             db.execute(f'INSERT INTO {COMPLEMENTO_RECEITA_CCH} ' +
                        fonte_complemento_receita(f'JOIN {documentos} ON a.documento=F.documento'))
+            db.execute(f'DELETE FROM {SERVICOS_RECEITA_CCH} f USING alterados a WHERE f.documento=a.documento AND a.tipo=2')
+            db.execute(f'INSERT INTO {SERVICOS_RECEITA_CCH} ' +
+                       fonte_servicos_receita('JOIN alterados a ON a.documento=P.documento AND a.tipo=P.tipo'))
     else:
         db.execute(f'CREATE OR REPLACE TABLE {FATOS} AS {fonte(empresa)}')
         if empresa == '1004':
             db.execute(f'CREATE OR REPLACE TABLE {CFOP_RECEITA_CT} AS {fonte_cfop_receita()}')
         else:
             db.execute(f'CREATE OR REPLACE TABLE {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
+            db.execute(f'CREATE OR REPLACE TABLE {SERVICOS_RECEITA_CCH} AS {fonte_servicos_receita()}')
     gravar_resumo(db)
 
 
@@ -370,9 +388,7 @@ def base_receita(empresa, inicio, fim, vendedores, cliente, tipo_base, busca):
     base, args = base_painel(inicio, fim, vendedores, tipo_base)
     filtros = []
     if empresa == '10041':
-        filtros.append("""(codigo_vendedor IN (SELECT unnest(?::VARCHAR[]))
-            OR (contains(upper(vendedor_nome), 'ERLAN') AND contains(upper(vendedor_nome), 'C.CH'))
-            OR (contains(upper(vendedor_nome), 'WANDERSON') AND contains(upper(vendedor_nome), 'LIGEI')))""")
+        filtros.append(ESCOPO_VENDEDORES_RECEITA_CCH)
         args.append(list(VENDEDORES_RECEITA_CCH))
     if cliente:
         filtros.append('cod_cliente=?')
@@ -511,7 +527,6 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
     tot, *por_vendedor = indicadores
     del tot['codigo'], tot['nome']
 
-    vendedores_receita = []
     if empresa == '1004':
         desde, ate = inicio or date.min, fim or date.max
         vendedores_receita = objetos(db.execute(base + f'''
@@ -526,6 +541,14 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
                     WHERE C.tipo=I.tipo AND C.documento=I.documento
                         AND C.movimento IS NOT DISTINCT FROM I.movimento AND C.dia=I.dia)
             GROUP BY I.codigo_vendedor ORDER BY I.codigo_vendedor''', [*args, desde, ate]))
+    else:
+        vendedores_receita = objetos(db.execute(base + f'''
+            SELECT I.codigo_vendedor AS codigo, count(DISTINCT trim(I.pedido)) AS pedidos, 0 AS devolucoes
+            FROM itens_dashboard I
+            WHERE I.tipo=2 AND {ESCOPO_VENDEDORES_RECEITA_CCH}
+                AND NOT EXISTS (SELECT 1 FROM {SERVICOS_RECEITA_CCH} C WHERE C.documento=I.documento AND C.dia=I.dia
+                    AND C.movimento IS NOT DISTINCT FROM I.movimento)
+            GROUP BY I.codigo_vendedor ORDER BY I.codigo_vendedor''', [*args, list(VENDEDORES_RECEITA_CCH)]))
 
     serie = []
     if mes_grafico:

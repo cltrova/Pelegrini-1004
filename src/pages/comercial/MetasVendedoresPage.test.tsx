@@ -193,6 +193,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
 
   it('usa a série preparada da Chevrolet e preserva os contadores oficiais de pedidos', async () => {
     vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    vi.stubEnv('VITE_DASHBOARD_RECEITA_PREPARADA', 'true');
     try {
       empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true }, codEmpresaAtiva: '10041', isLoading: false };
       filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
@@ -201,6 +202,8 @@ describe('MetasVendedoresPage commercial dashboard', () => {
         origem: new Date().toISOString(), versao: 'produtos-v1',
         indicadores: { itens: 812, pedidos: 406, clientes: 391 },
         serie_diaria: [{ dia, codigo: '47', nome: 'Vendedor', realizado: 45678 }],
+        ajustes_receita: { cfop_6933: [], detalhes: [] },
+        vendedores_receita: [{ codigo: '47', pedidos: 27, devolucoes: 0 }],
       };
       vi.mocked(useComercialData).mockReturnValue({
         ...comercialData, kpis: { ...comercialData.kpis, qtdClientes: 297, qtdPedidos: 510 },
@@ -216,6 +219,9 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
         'dashboard-produtos-preparados', 'user-1', expect.stringContaining('cod_empresa_bi=10041'),
       ] }));
+      expect(chamadasProdutos).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+        vendedoresReceitaPreparados: [{ codigo: '47', pedidos: 27, devolucoes: 0 }],
+      }));
     } finally {
       vi.unstubAllEnvs();
       filialState.value = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
