@@ -771,3 +771,17 @@ Comparativos da Transmissão exibiu os cenários do histórico completo em 2,204
 #### Preparo dos totais históricos da Chevrolet
 
 A VPS passou a guardar os totais de todo o histórico da Chevrolet que alimentam Visão geral e Comparativos sem filtro de vendedor ou de movimento. Em uma cópia isolada com 258.692 registros até setembro de 2016, a primeira leitura sem preparo levou 8,454 s. O processo em segundo plano calculou o resultado em 2,049 s e três leituras do mesmo conteúdo levaram aproximadamente 1 ms cada. Os totais, a versão e o instante de origem coincidiram. Passaram 15 testes, incluindo o acesso com filtros de vendedor e de devoluções. A ativação da interface aguarda a conciliação da carga e a validação da API nas duas filiais físicas.
+
+O limite de cache do coletor na VPS passou a 768 MiB quando a cópia chegou a janeiro de 2019. O processo continuou com o mesmo PID e nenhum reinício. A leitura do RSYS manteve uma conexão, páginas de até 5.000 linhas e oito segundos de pausa entre os lotes.
+
+#### Produtos em produção com todo o histórico
+
+Na versão 2.14.7, o navegador Master confirmou cinco abas das duas casas. Cada medição exigiu HTTP 200 da rota preparada, sem restrição de datas, e conteúdo da aba visível.
+
+| Aba | Transmissão | Chevrolet |
+| --- | ---: | ---: |
+| Marcas | 1,176 s | 1,424 s |
+| Top Produtos | 0,742 s | 0,761 s |
+| Categorias | 0,587 s | 0,577 s |
+| Sem Giro | 0,582 s | 0,577 s |
+| Resumo NF | 0,591 s | 0,713 s |
