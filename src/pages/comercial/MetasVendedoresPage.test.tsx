@@ -224,11 +224,13 @@ describe('MetasVendedoresPage commercial dashboard', () => {
 
   it('usa as contagens preparadas para a equipe padrão da Transmissão', async () => {
     vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    vi.stubEnv('VITE_DASHBOARD_RECEITA_PREPARADA', 'true');
     try {
       dashboardState.value = {
         origem: new Date().toISOString(), versao: 'produtos-v1',
         indicadores: { itens: 208, pedidos: 67, clientes: 49 }, serie_diaria: [],
         ajustes_receita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
+        vendedores_receita: [{ codigo: '63', pedidos: 15, devolucoes: 12 }],
       };
       render(<MetasVendedoresPage />);
       expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
@@ -237,6 +239,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       }));
       expect(chamadasProdutos).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
         ajustesReceita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
+        vendedoresReceitaPreparados: [{ codigo: '63', pedidos: 15, devolucoes: 12 }],
       }));
     } finally {
       vi.unstubAllEnvs();

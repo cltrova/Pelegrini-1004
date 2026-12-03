@@ -108,9 +108,15 @@ class ProdutosTest(unittest.TestCase):
             },
             registro(7, 1, dia=dia, vendedor=63, liquido='50') | {'cod_pedido': '50'},
             registro(8, 2, dia=dia, vendedor=63, liquido='30') | {'cod_pedido': '51', 'num_cfop': '6.933'},
+            registro(9, 3, dia=dia, vendedor=15, liquido='-8', tipo=1) | {'cod_pedido': '50'},
         ])
         self.base.preparar_painel()
-        ct = self.base.consultar_painel(dia, dia, 0, 1, **filtros)['ajustes_receita']
+        painel_ct = self.base.consultar_painel(dia, dia, 0, 1, **filtros)
+        ct = painel_ct['ajustes_receita']
+        self.assertEqual(
+            [(v['codigo'], v['pedidos'], v['devolucoes']) for v in painel_ct['vendedores_receita']],
+            [('15', 0, 8), ('63', 2, 0)],
+        )
         self.assertEqual(ct['cfop_6933'], [{'codigo': '63', 'valor': 30}])
         self.assertEqual(ct['detalhes'], [{
             'codigo': '63', 'nome': 'FABIO R', 'total': 150, 'devolucoes': 0, 'qtdFat': 3, 'corrigido': 100,

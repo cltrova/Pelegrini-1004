@@ -169,13 +169,21 @@ export default function MetasVendedoresPage() {
   const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
   const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
     activeTab === 'visao-geral' && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
-  const { data: painelProdutos } = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
+  const consultaPainel = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
+  const { data: painelProdutos } = consultaPainel;
   const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
   const vendedoresSelecionados = filtrosTotalizadores1004?.vendedores;
   const usarContagensPreparadas = !isEmpresa10041Page && vendedoresSelecionados?.length
     && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
   const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
   const precisaItensVisuais = !painelAtual || Boolean(vendedorDetalhe);
+  const podePularItensReceita = empresaIndicadores === '1004' && usarContagensPreparadas &&
+    !!consultaReceitaPreparada && !filtrosAplicadosParaDados?.cliente && !filtrosAplicadosParaDados?.vendedor &&
+    (!filtrosAplicadosParaDados?.tipo || filtrosAplicadosParaDados.tipo === 'todos') &&
+    !filtrosAplicadosParaDados?.incluirTodasFiliais1004;
+  const aguardarPainel = !!podePularItensReceita && !painelProdutos &&
+    consultaPainel.fetchStatus === 'fetching' && !consultaPainel.error;
+  const vendedoresPreparados = podePularItensReceita ? painelAtual?.vendedores_receita : undefined;
 
   const {
     produtos: produtos1004,
@@ -189,6 +197,8 @@ export default function MetasVendedoresPage() {
   } = useComercialProdutos(filtrosAplicadosParaDados, {
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
+    vendedoresReceitaPreparados: vendedorDetalhe ? undefined : vendedoresPreparados,
+    aguardarDadosPreparados: !vendedorDetalhe && aguardarPainel,
   });
   const {
     produtos: produtos1004Totalizadores,
@@ -200,6 +210,8 @@ export default function MetasVendedoresPage() {
   } = useComercialProdutos(filtrosTotalizadores1004, {
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
+    vendedoresReceitaPreparados: vendedoresPreparados,
+    aguardarDadosPreparados: aguardarPainel,
   });
   const {
     pedidos: pedidosTotalizadorOficial,
@@ -459,7 +471,7 @@ export default function MetasVendedoresPage() {
         status,
         metaDiaria: existente?.metaDiaria || 0,
         metaEsperada: existente?.metaEsperada || 0,
-        vendas: v.pedidos.size,
+        vendas: v.pedidosPreparados ?? v.pedidos.size,
       };
     });
 

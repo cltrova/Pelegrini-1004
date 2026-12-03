@@ -511,6 +511,22 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
     tot, *por_vendedor = indicadores
     del tot['codigo'], tot['nome']
 
+    vendedores_receita = []
+    if empresa == '1004':
+        desde, ate = inicio or date.min, fim or date.max
+        vendedores_receita = objetos(db.execute(base + f'''
+            SELECT I.codigo_vendedor AS codigo, min(I.vendedor_nome) AS nome,
+                count(DISTINCT nullif(nullif(trim(I.pedido),''),'0')) FILTER (WHERE I.tipo=2) AS pedidos,
+                coalesce(sum(abs(P.devolucao)),0) AS devolucoes
+            FROM itens_dashboard I JOIN produtos P
+                ON I.tipo=P.tipo AND I.documento=P.documento
+                    AND I.movimento IS NOT DISTINCT FROM P.movimento AND I.dia=P.dia
+            WHERE I.codigo_vendedor NOT IN ('','0') AND P.dia BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM {CFOP_RECEITA_CT} C
+                    WHERE C.tipo=I.tipo AND C.documento=I.documento
+                        AND C.movimento IS NOT DISTINCT FROM I.movimento AND C.dia=I.dia)
+            GROUP BY I.codigo_vendedor ORDER BY I.codigo_vendedor''', [*args, desde, ate]))
+
     serie = []
     if mes_grafico:
         inicio_mes = date.fromisoformat(mes_grafico + '-01')
@@ -533,7 +549,7 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
                          ELSE coalesce(nullif(abs(liquido),0),greatest(0,abs(venda)-abs(desconto)))-abs(devolucao)
                     END) AS realizado
             FROM valores_grafico GROUP BY dia,codigo_vendedor ORDER BY dia,codigo_vendedor''', [*args_mes, desde, ate]))
-    return {'indicadores': tot, 'vendedores': por_vendedor, 'serie_diaria': serie,
+    return {'indicadores': tot, 'vendedores': por_vendedor, 'vendedores_receita': vendedores_receita, 'serie_diaria': serie,
             'ajustes_receita': ajustes_receita_dashboard(db, empresa, inicio, fim)}
 
 

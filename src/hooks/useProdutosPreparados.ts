@@ -98,11 +98,13 @@ export type AjustesReceitaPelegrini = {
   cfop_6933: { codigo: string; valor: number }[];
   detalhes: { codigo: string; nome: string; total: number; devolucoes: number; qtdFat: number; corrigido: number }[];
 };
+export type VendedorReceitaPreparado = { codigo: string; pedidos: number; devolucoes: number };
 
 type DashboardProdutos = {
   indicadores: { itens: number; clientes: number; pedidos: number };
   serie_diaria: PontoDiarioDashboard[];
   ajustes_receita: AjustesReceitaPelegrini;
+  vendedores_receita: VendedorReceitaPreparado[];
 };
 
 export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undefined,
@@ -120,6 +122,8 @@ export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undef
       const painel = await carregar<DashboardProdutos>(`${rota}?${consulta}`, user!.id, signal);
       if (!painel.indicadores || !Array.isArray(painel.serie_diaria) ||
         !Array.isArray(painel.ajustes_receita?.cfop_6933) || !Array.isArray(painel.ajustes_receita?.detalhes) ||
+        !Array.isArray(painel.vendedores_receita) || !painel.vendedores_receita.every(linha =>
+          typeof linha.codigo === 'string' && Number.isSafeInteger(linha.pedidos) && Number.isFinite(linha.devolucoes)) ||
         ![painel.indicadores.itens, painel.indicadores.clientes, painel.indicadores.pedidos].every(Number.isSafeInteger)) {
         throw new ConsultaProdutosErro(503);
       }
