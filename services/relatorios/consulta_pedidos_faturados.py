@@ -12,7 +12,7 @@ from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, est
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
-from preparar_carteira_historica import ARQUIVOS, FUSO, INICIO, obter as obter_historico
+from preparar_carteira_historica import ARQUIVOS, CARTEIRA_CHEVROLET, FUSO, INICIO, obter as obter_historico
 from vendedores_pelegrini import NOMES_CHEVROLET, normalizar_nome, vendedor_chevrolet, vendedor_forca_p
 
 
@@ -361,8 +361,10 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             opcoes_vendedores = None
             if (usar_preparada and visao in ARQUIVOS
                     and movimento is None and versao is None and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
+                carteira_chevrolet = (empresa, filial, visao) == CARTEIRA_CHEVROLET and not vendedores
                 salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao,
-                                       origem_atual=origem, versao_atual=revisao, revisao_atual=revisao_fatos)
+                                       origem_atual=origem, versao_atual=revisao, revisao_atual=revisao_fatos,
+                                       em_atualizacao=carteira_chevrolet)
                 if salvo is not None:
                     if not vendedores:
                         return salvo
@@ -376,6 +378,8 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
                         revisao_salva = salvo.get('revisao_conteudo')
                         if salvo['versao'] == revisao or (revisao_salva and revisao_salva == revisao_fatos):
                             opcoes_vendedores = salvo['dados']['vendedoresDisponiveis']
+                elif carteira_chevrolet:
+                    raise RelatorioVencido('Carteira histórica em preparação')
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])
             metadados = dict(origem=origem, versao=revisao, revisao_conteudo=revisao_fatos)

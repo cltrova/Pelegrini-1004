@@ -1,6 +1,6 @@
 """Prepara na VPS as consultas comerciais de todo o histórico."""
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -15,6 +15,8 @@ from historico import RelatorioVencido, VALIDADE, linhas_json
 INICIO = date(1753, 1, 1)
 FUSO = ZoneInfo('America/Sao_Paulo')
 ARQUIVOS = {'metas': 'metas', 'dashboard': 'dashboard', 'clientes': 'carteira', 'geografia': 'geografia'}
+VALIDADE_EM_ATUALIZACAO = timedelta(minutes=5)
+CARTEIRA_CHEVROLET = ('10041', 2, 'clientes')
 
 
 def _arquivo(diretorio, empresa, filial, visao):
@@ -33,16 +35,20 @@ def _ler(arquivo, fim, identidade):
 
 
 def obter(diretorio, empresa, filial, fim, identidade, agora, visao, *, origem_atual=None,
-          versao_atual=None, revisao_atual=None):
+          versao_atual=None, revisao_atual=None, em_atualizacao=False):
     cache = _ler(_arquivo(diretorio, empresa, filial, visao), fim, identidade)
     if cache and revisao_atual and cache.get('revisao_conteudo') == revisao_atual:
         cache.update(origem=origem_atual, versao=versao_atual)
-    if cache and 0 <= (agora - cache['origem']).total_seconds() < VALIDADE.total_seconds():
-        return cache
+    if cache:
+        idade = agora - cache['origem']
+        if timedelta(0) <= idade < VALIDADE:
+            return cache
+        if em_atualizacao and VALIDADE <= idade < VALIDADE_EM_ATUALIZACAO:
+            return {**cache, 'dados': {**cache['dados'], 'atualizando': True}}
     return None
 
 
-def preparar(diretorio, empresa, filial, fim):
+def preparar(diretorio, empresa, filial, fim, *, visoes=ARQUIVOS):
     origem = diretorio / f'faturados-{empresa}-{filial}.sqlite'
     if not origem.is_file():
         return
@@ -52,7 +58,7 @@ def preparar(diretorio, empresa, filial, fim):
         revisao = revisao_conteudo(db)
     if not estado or not estado['reconciliada'] or estado['proximo'] is not None:
         return
-    for visao in ARQUIVOS:
+    for visao in visoes:
         if visao == 'dashboard' and empresa != '10041':
             continue
         _preparar_visao(diretorio, empresa, filial, fim, estado, revisao, visao)
@@ -96,8 +102,17 @@ if __name__ == '__main__':
 
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('diretorio', type=Path)
+    modo = parser.add_mutually_exclusive_group()
+    modo.add_argument('--carteira-chevrolet', action='store_true')
+    modo.add_argument('--outros', action='store_true')
     options = parser.parse_args()
     fim = datetime.now(timezone.utc).astimezone(FUSO).date()
-    for empresa, escopo in ESCOPOS.items():
-        for filial in escopo.filiais:
-            preparar(options.diretorio.resolve(), empresa, filial, fim)
+    diretorio = options.diretorio.resolve()
+    if options.carteira_chevrolet:
+        empresa, filial, visao = CARTEIRA_CHEVROLET
+        preparar(diretorio, empresa, filial, fim, visoes=(visao,))
+    else:
+        for empresa, escopo in ESCOPOS.items():
+            for filial in escopo.filiais:
+                visoes = [v for v in ARQUIVOS if not (options.outros and (empresa, filial, v) == CARTEIRA_CHEVROLET)]
+                preparar(diretorio, empresa, filial, fim, visoes=visoes)

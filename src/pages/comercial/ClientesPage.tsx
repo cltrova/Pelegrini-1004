@@ -416,7 +416,12 @@ export default function ClientesPage() {
           </WorkspaceToolbar>
           {!isGeographicTab && showCommercialData && hasClientData && (
             <div className="flex min-w-0 items-center justify-end gap-2">
-              {error && (
+              {usarCarteiraPreparada && preparado.atualizando && preparado.origem && (
+                <span role="status" className="min-w-0 text-xs text-warning">
+                  Atualizando carteira. Dados de {new Date(preparado.origem).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.
+                </span>
+              )}
+              {error && !preparado.atualizando && (
                 <span role="status" aria-label="Falha ao atualizar clientes" title="Falha ao atualizar clientes. Dados anteriores mantidos." className="min-w-0 truncate text-xs text-warning">
                   Falha ao atualizar
                 </span>

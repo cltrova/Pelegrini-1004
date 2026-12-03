@@ -46,3 +46,27 @@ it('preserva recorte e valores da carteira e rejeita dados de outra filial', asy
     client.clear();
   }
 });
+
+it('exibe a versão anterior da carteira integral da Chevrolet com o horário real', async () => {
+  const origemAnterior = new Date(Date.now() - 90_000).toISOString();
+  const dados = { empresa: '10041', filial: 2, clientes: [], ufsUnicas: [], vendedoresDisponiveis: [], evolucaoTop5: [] };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...dados, atualizando: true }, { headers: { 'X-Data-As-Of': origemAnterior } }))
+    .mockResolvedValueOnce(Response.json(dados, { headers: { 'X-Data-As-Of': new Date().toISOString() } }));
+  vi.stubGlobal('fetch', fetch);
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result, unmount } = renderHook(() => useCarteiraPreparada(
+    { empresa: '10041', filial: 2 }, 'gerente', { inicio: '1753-01-01', fim: '2026-12-03' }, [],
+  ), { wrapper });
+  try {
+    await waitFor(() => expect(result.current.data).toEqual(dados));
+    expect(result.current.origem).toBe(origemAnterior);
+    expect(result.current.atualizando).toBe(true);
+    await client.invalidateQueries({ queryKey: ['carteira-preparada'] });
+    await waitFor(() => expect(result.current.atualizando).toBe(false));
+  } finally {
+    unmount();
+    client.clear();
+  }
+});

@@ -12,6 +12,7 @@ const textoOpcional = z.string().nullish().transform((valor) => valor ?? undefin
 const carteiraApi = z.object({
   empresa: z.enum(['1004', '10041']),
   filial: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  atualizando: z.boolean().optional(),
   clientes: z.array(z.object({
     codigo: z.union([z.number(), z.string()]),
     razao: z.string(),
@@ -40,13 +41,16 @@ type Carteira = FilialDashboardPedidos & {
 
 export function useCarteiraPreparada(escopo: FilialDashboardPedidos | undefined, usuario: string | undefined,
   periodo: { inicio: string; fim: string } | undefined, vendedores: string[]) {
+  const historicoChevrolet = escopo?.empresa === '10041' && escopo.filial === 2 &&
+    periodo?.inicio === '1753-01-01' && vendedores.length === 0;
+  const validade = historicoChevrolet ? 300_000 : 60_000;
   const consulta = useQuery({
     queryKey: ['carteira-preparada', usuario, escopo, periodo, vendedores],
     enabled: !!escopo && !!usuario && !!periodo,
     staleTime: 20_000,
-    refetchInterval: 32_000,
+    refetchInterval: query => query.state.data?.atualizando ? 8_000 : 32_000,
     retry: false,
-    queryFn: async ({ signal }): Promise<{ dados: Carteira; origem: string }> => {
+    queryFn: async ({ signal }): Promise<{ dados: Carteira; origem: string; atualizando: boolean }> => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!escopo || !periodo || !session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar clientes.');
       const params = new URLSearchParams({
@@ -58,17 +62,22 @@ export function useCarteiraPreparada(escopo: FilialDashboardPedidos | undefined,
       });
       if (!resposta.ok) throw new Error('A carteira de clientes está indisponível para este período.');
       const origem = resposta.headers.get('X-Data-As-Of');
-      const dados = carteiraApi.parse(await resposta.json()) as Carteira;
-      if (!origem || !origemVigente(origem) || dados.empresa !== escopo.empresa || dados.filial !== escopo.filial) {
+      const { atualizando = false, ...dados } = carteiraApi.parse(await resposta.json());
+      if (!origem || !origemVigente(origem, Date.now(), atualizando ? validade : 60_000) ||
+          dados.empresa !== escopo.empresa || dados.filial !== escopo.filial || (atualizando && !historicoChevrolet)) {
         throw new Error('A carteira de clientes está desatualizada ou veio de outra filial.');
       }
-      return { dados, origem };
+      return { dados: dados as Carteira, origem, atualizando };
     },
   });
-  const vigente = useOrigemVigente(consulta.data?.origem);
+  const origem = consulta.data?.origem;
+  const vigente = useOrigemVigente(origem);
+  const disponivel = useOrigemVigente(origem, validade);
   return {
     ...consulta,
-    data: vigente ? consulta.data?.dados : undefined,
-    error: consulta.error ?? (vigente ? null : new Error('A carteira de clientes aguarda atualização.')),
+    data: disponivel ? consulta.data?.dados : undefined,
+    atualizando: !!origem && disponivel && (!vigente || consulta.data?.atualizando),
+    origem,
+    error: consulta.error ?? (disponivel ? null : new Error('A carteira de clientes aguarda atualização.')),
   };
 }

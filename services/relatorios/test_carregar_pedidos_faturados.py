@@ -274,6 +274,18 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(resposta['dados'], atualizado['dados'])
             self.assertEqual(resposta['origem'], leitura_recente)
             self.assertTrue(resposta['versao'].startswith('origem:4@'))
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                db.execute("UPDATE versao_fatos SET revisao='versao-nova'")
+            recorte = dict(visao='clientes', inicio=INICIO, fim=fim_carteira)
+            with patch('consulta_pedidos_faturados._clientes', side_effect=AssertionError):
+                anterior = consultar(diretorio, '10041', 2, agora=leitura_recente, **recorte)
+                self.assertEqual(anterior['origem'], agora)
+                self.assertEqual(anterior['dados'], {**atualizado['dados'], 'atualizando': True})
+                limite = agora + timedelta(minutes=5)
+                with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                    db.execute('UPDATE estado SET origem=?', (limite.isoformat(),))
+                with self.assertRaisesRegex(RelatorioVencido, 'histórica em preparação'):
+                    consultar(diretorio, '10041', 2, agora=limite, **recorte)
 
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)

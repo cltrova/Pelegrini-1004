@@ -8,7 +8,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/opt/pelegrini-estoque-retroativo-carga:/opt/pelegrini-relatorios-homologacao/lib
 StateDirectory=pelegrini-pedidos-faturados
 StateDirectoryMode=0700
-ExecStart=/usr/bin/python3 preparar_carteira_historica.py %S/pelegrini-pedidos-faturados
+ExecStart=/usr/bin/python3 preparar_carteira_historica.py %S/pelegrini-pedidos-faturados --outros
 TimeoutStartSec=90
 Nice=6
 CPUQuota=85%
