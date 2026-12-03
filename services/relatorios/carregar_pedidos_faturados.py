@@ -64,6 +64,8 @@ def preparar(db):
                 fatos = db.execute('SELECT tipo,documento,data,grupo,totais FROM fatos')
                 db.executemany(INSERIR_DASHBOARD, (_projetar_dashboard(*fato) for fato in fatos))
             db.execute(f'PRAGMA user_version={VERSAO_FATOS_DASHBOARD}')
+    db.execute('''CREATE INDEX IF NOT EXISTS faturados_dashboard_cliente_data
+        ON fatos_dashboard(cliente,data) WHERE tipo=2''')
 
 
 def estado_atual(db):

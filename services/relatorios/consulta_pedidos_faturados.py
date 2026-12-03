@@ -41,14 +41,15 @@ def _decimal(v):
     return Decimal(v) / ESCALA_FATOS if v is not None else None
 
 
-def _fatos_dashboard(db, chevrolet, params, projetados):
+def _fatos_dashboard(db, chevrolet, params, projetados, *, completo=False):
     if projetados:
         codigo = 'F.codigo_cch' if chevrolet else 'F.codigo'
+        tabela = 'fatos_dashboard F NOT INDEXED' if completo else 'fatos_dashboard F'
         return f'''WITH projetados AS (
-            SELECT F.tipo,F.grupo,V.meta,F.mes,nullif(F.pedido,0) pedido,coalesce(F.cliente,'') cliente,
+            SELECT F.tipo,F.grupo,V.meta,F.mes,F.data,nullif(F.pedido,0) pedido,coalesce(F.cliente,'') cliente,
                 F.codigo codigo_origem,{codigo} codigo,F.nome,F.valor,F.venda,
                 CASE WHEN F.tipo=1 THEN 1 ELSE COALESCE(V.quantidade,M.quantidade,1) END repeticoes
-            FROM fatos_dashboard F LEFT JOIN metas_mes M ON F.tipo=2 AND M.mes=substr(F.data,1,7)
+            FROM {tabela} LEFT JOIN metas_mes M ON F.tipo=2 AND M.mes=substr(F.data,1,7)
             LEFT JOIN metas_vendedor V ON V.mes=M.mes AND V.vendedor=F.codigo
             WHERE F.data>=:inicio AND F.data<:fim AND {codigo} IS NOT NULL
                 AND (:vendedores='[]' OR {codigo} IN (SELECT value FROM json_each(:vendedores)))
@@ -70,7 +71,7 @@ def _fatos_dashboard(db, chevrolet, params, projetados):
         filtro_equipe = f' AND {chave} IS NOT NULL'
         params = {**params, 'vendedores': '[]'}
     sql = FATOS_DO_RECORTE + filtro_equipe + f'''), projetados AS (
-        SELECT tipo,grupo,meta,substr(json_extract(totais,'$[1]'),1,7) mes,
+        SELECT tipo,grupo,meta,substr(json_extract(totais,'$[1]'),1,7) mes,json_extract(totais,'$[0]') data,
             nullif(json_extract(grupo,'$[2]'),0) pedido,
             COALESCE(json_extract(grupo,'$[3]'),'') cliente,
             {codigo_origem} codigo_origem, {chave} codigo, {nome_origem} nome,
@@ -116,16 +117,95 @@ def _dashboard(db, empresa, filial, params, projetados):
                 pedidos_distintos=distintos, vendedores=vendedores)
 
 
+def _clientes(db, empresa, filial, params, projetados):
+    chevrolet = empresa == '10041'
+    completo = False
+    if projetados:
+        primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
+            (SELECT MAX(data) FROM fatos_dashboard)''').fetchone()
+        completo = primeira is not None and params['inicio'] <= primeira and params['fim'] > ultima
+    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'vendedores': '[]'}, projetados, completo=completo)
+    db.execute('PRAGMA temp.cache_size=-32768')
+    db.execute('CREATE TEMP TABLE recorte_clientes AS ' + sql + ''', notas AS (
+        SELECT grupo,tipo,cliente,codigo,nome,pedido,MIN(data) data,
+            SUM(repeticoes*valor) liquido, SUM(repeticoes*venda) venda
+        FROM projetados GROUP BY grupo,tipo,meta
+        HAVING COALESCE(nullif(trim(nome),''),codigo_origem)<>''
+            AND ((tipo=1 AND ABS(liquido)>0) OR (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0')
+                AND (ABS(liquido)>0 OR ABS(venda)>0)))
+    )
+    SELECT tipo,cliente,codigo,nome,data,grupo,json_extract(grupo,'$[7]') uf,
+        CASE WHEN tipo=2 THEN coalesce(nullif(abs(venda),0),abs(liquido),0) ELSE 0 END vendas,
+        CASE WHEN tipo=1 THEN abs(liquido) ELSE 0 END devolucoes
+    FROM notas''', argumentos)
+    if not chevrolet:
+        bloqueados = [(codigo, nome) for codigo, nome in db.execute('SELECT DISTINCT codigo,nome FROM recorte_clientes')
+                      if vendedor_forca_p(codigo, normalizar_nome(nome))]
+        db.executemany('DELETE FROM recorte_clientes WHERE codigo=? AND nome IS ?', bloqueados)
+    vendedores = [
+        {'codigo': codigo, 'nome': (NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}'}
+        for codigo, nome in db.execute('SELECT codigo,MIN(nullif(trim(nome),\'\')) FROM recorte_clientes'
+                                       ' WHERE codigo<>\'\' GROUP BY codigo ORDER BY 2,1')
+    ]
+    if params['vendedores'] != '[]':
+        db.execute('DELETE FROM recorte_clientes WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
+    db.execute('CREATE INDEX recorte_clientes_data ON recorte_clientes(cliente,data)')
+    ufs = [uf for uf, in db.execute("SELECT DISTINCT uf FROM recorte_clientes WHERE uf<>'' ORDER BY uf")]
+    clientes = [
+        dict(codigo=codigo, razao=razao or f'Cliente {codigo}', fantasia=fantasia, cidade=cidade, uf=uf,
+             faturamentoLiquido=_decimal(vendas-devolucoes), totalPedidos=pedidos, totalDevolucoes=_decimal(devolucoes),
+             ticketMedio=_decimal(vendas)/pedidos if pedidos else Decimal(0),
+             ultimaCompra=ultima)
+        for codigo, razao, fantasia, cidade, uf, vendas, devolucoes, pedidos, ultima in db.execute('''
+            WITH totais AS (
+                SELECT cliente,SUM(vendas) vendas,SUM(devolucoes) devolucoes,COUNT(*) FILTER (WHERE tipo=2) pedidos,
+                  MAX(data) FILTER (WHERE tipo=2) ultima
+                FROM recorte_clientes GROUP BY cliente
+            )
+            SELECT T.cliente,json_extract(C.grupo,'$[4]'),json_extract(C.grupo,'$[5]'),json_extract(C.grupo,'$[6]'),
+                C.uf,T.vendas,T.devolucoes,T.pedidos,T.ultima
+            FROM totais T JOIN recorte_clientes C ON C.rowid=(
+                SELECT rowid FROM recorte_clientes WHERE cliente=T.cliente ORDER BY data DESC,rowid DESC LIMIT 1
+            ) ORDER BY T.vendas-T.devolucoes DESC,T.cliente''')
+    ]
+    primeiras = {}
+    if projetados:
+        @lru_cache(maxsize=1024)
+        def elegivel(codigo, nome):
+            return not vendedor_forca_p(codigo, normalizar_nome(nome))
+
+        db.create_function('vendedor_ct_carteira', 2, elegivel, deterministic=True)
+        escopo = 'F.codigo_cch IS NOT NULL' if chevrolet else 'vendedor_ct_carteira(F.codigo,F.nome)'
+        primeiras = dict(db.execute(f'''SELECT C.cliente,(
+            SELECT substr(F.data,1,10) FROM fatos_dashboard F WHERE F.cliente=C.cliente AND F.tipo=2
+              AND {escopo} AND coalesce(nullif(trim(F.nome),''),F.codigo)<>''
+              AND nullif(trim(F.pedido),'') NOT IN ('0') AND (ABS(F.valor)>0 OR ABS(F.venda)>0)
+            ORDER BY F.data LIMIT 1
+        ) FROM (SELECT DISTINCT cliente FROM recorte_clientes WHERE cliente<>'') C'''))
+    receita = sum((cliente['faturamentoLiquido'] for cliente in clientes), Decimal(0))
+    for cliente in clientes:
+        cliente['primeiraCompra'] = primeiras.get(cliente['codigo'])
+        cliente['participacao'] = cliente['faturamentoLiquido'] * 100 / receita if receita > 0 else Decimal(0)
+    meses = {}
+    for mes, cliente, valor in db.execute('''
+        SELECT substr(data,1,7),CAST(cliente AS TEXT),SUM(vendas-devolucoes) FROM recorte_clientes
+        WHERE CAST(cliente AS TEXT) IN (SELECT value FROM json_each(?)) GROUP BY 1,2 ORDER BY 1,2''',
+        (json.dumps([str(cliente['codigo']) for cliente in clientes[:5]]),)):
+        meses.setdefault(mes, {})[str(cliente)] = _decimal(valor)
+    return dict(empresa=empresa, filial=filial, clientes=clientes, ufsUnicas=ufs, vendedoresDisponiveis=vendedores,
+                evolucaoTop5=[{'mes': mes, 'total': sum(valores.values()), **valores} for mes, valores in meses.items()])
+
+
 def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, offset=0, versao=None, agora=None,
               visao='lista', vendedores=(), movimento=None):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
             or type(limite) is not int or not 1 <= limite <= 100 or type(offset) is not int or not 0 <= offset <= 2_147_483_647
-            or visao not in ('lista', 'dashboard') or movimento not in (None, 1, 2)
+            or visao not in ('lista', 'dashboard', 'clientes') or movimento not in (None, 1, 2)
             or not isinstance(vendedores, (tuple, list)) or len(vendedores)>64
             or any(not isinstance(v, str) or not v.isascii() or not v.isdecimal() or len(v)>12 for v in vendedores)
-            or (visao == 'lista' and (vendedores or movimento is not None))):
+            or (visao == 'lista' and vendedores) or (visao != 'dashboard' and movimento is not None)):
         raise ValueError('Filtro de pedidos faturados inválido')
     params = dict(inicio=(inicio or date.min).isoformat(), fim=(fim or date.max).isoformat()+'Z',
                   limite=limite, offset=offset, vendedores=json.dumps(vendedores), movimento=movimento)
@@ -151,6 +231,9 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             _multiplicadores(db, params['inicio'], params['fim'])
             if visao == 'dashboard':
                 return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
+                            origem=origem, versao=revisao)
+            if visao == 'clientes':
+                return dict(dados=_clientes(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
                             origem=origem, versao=revisao)
             db.execute('CREATE TEMP TABLE recorte AS ' + FATOS_DO_RECORTE + ''')
                 SELECT grupo,tipo,meta,MIN(json_extract(totais,'$[0]')) inicio,MAX(json_extract(totais,'$[1]')) fim,

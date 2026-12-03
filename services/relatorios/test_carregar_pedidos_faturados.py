@@ -105,6 +105,26 @@ class CarregarFaturadosTest(TestCase):
                     dict(codigo='11', nome='MARCIO', meta=Decimal('1200.00'), movimentos=2,
                          faturado=Decimal('40.20'), devolucoes=Decimal('10.05')),
                 ]))
+            carteira = consultar(diretorio, '10041', 2, visao='clientes', agora=agora)['dados']
+            cliente, = carteira['clientes']
+            devolvido = sum(abs(item['ValorDevolucao']) for item in esperado if item['tipo'] == 'DEVOLUCAO')
+            receita_vendas = sum(abs(item['ValorVenda']) for item in esperado if item['tipo'] == 'PEDIDO')
+            self.assertEqual(cliente['codigo'], '001')
+            self.assertEqual(cliente['faturamentoLiquido'], receita_vendas - devolvido)
+            self.assertEqual(cliente['totalDevolucoes'], devolvido)
+            self.assertEqual(cliente['totalPedidos'], 2)
+            self.assertEqual(cliente['primeiraCompra'], DIA.isoformat())
+            self.assertEqual(carteira['evolucaoTop5'], [{
+                'mes': '2026-12', 'total': receita_vendas-devolvido, '001': receita_vendas-devolvido,
+            }])
+            self.assertEqual(carteira['vendedoresDisponiveis'], [{'codigo': '11', 'nome': 'MARCIO'}])
+            posterior = consultar(diretorio,'10041',2,inicio=FIM,visao='clientes',agora=agora)['dados']['clientes'][0]
+            posteriores = consultar(diretorio,'10041',2,inicio=FIM,agora=agora)['dados']['pedidos']
+            self.assertEqual(posterior['totalPedidos'], posteriores)
+            self.assertEqual(posterior['primeiraCompra'], DIA.isoformat())
+            filtrada = consultar(diretorio,'10041',2,visao='clientes',vendedores=['99'],agora=agora)['dados']
+            self.assertEqual(filtrada['clientes'], [])
+            self.assertEqual(filtrada['vendedoresDisponiveis'], carteira['vendedoresDisponiveis'])
             so_devolucoes = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['11'],
                                      movimento=1,agora=agora)['dados']
             self.assertEqual((so_devolucoes['registros'],so_devolucoes['movimentos_venda']), (1,0))
@@ -132,6 +152,9 @@ class CarregarFaturadosTest(TestCase):
             with urlopen(Request(url+'2&visao=dashboard&movimento=2',headers=auth),timeout=2) as resposta:
                 self.assertEqual(resposta.headers['X-Data-Version'], primeira['versao'])
                 self.assertEqual(json.load(resposta)['movimentos_venda'], 2)
+            with urlopen(Request(url+'2&visao=clientes',headers=auth),timeout=2) as resposta:
+                self.assertEqual(resposta.headers['X-Data-Version'], primeira['versao'])
+                self.assertEqual(len(json.load(resposta)['clientes']), 1)
             with self.assertRaises(HTTPError) as filtro_invalido:
                 urlopen(Request(url+'2&visao=lista&movimento=2',headers=auth),timeout=2)
             self.assertEqual(filtro_invalido.exception.code,422)

@@ -5,7 +5,9 @@ import { isCliente1004 } from '@/config/cliente1004';
 import { AppErrorBoundary } from '@/components/common/AppErrorBoundary';
 import { normalizeState } from '@/components/comercial/geografia/geoMapData';
 import { useQueryClient } from '@tanstack/react-query';
+import { useCarteiraPreparada } from '@/hooks/useCarteiraPreparada';
 import { useComercialData } from '@/hooks/useComercialData';
+import type { FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { formatCurrency, formatPercent } from '@/utils/formatters';
@@ -111,7 +113,7 @@ export default function ClientesPage() {
   const { filialAtiva } = useFilialSelecionada();
   const [searchTerm, setSearchTerm] = useState('');
   const [rankingPage, setRankingPage] = useState(1);
-  const { isMaster, isGerencial } = useAuth();
+  const { user, isMaster, isGerencial } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const aba = searchParams.get('aba') ?? '';
   const activeTab = abasClientes.includes(aba) ? aba : 'ranking';
@@ -132,16 +134,28 @@ export default function ClientesPage() {
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType>(filtrosIniciais);
   const [appliedFilters, setAppliedFilters] = useState<ComercialFiltersType>(filtrosIniciais);
 
-  const {
-    clientesPerformance,
-    pedidos,
-    ufsUnicas,
-    kpis,
-    vendedoresDisponiveis,
-    isLoading,
-    isFetching,
-    error,
-  } = useComercialData(appliedFilters, { enabled: consultarCarteira, consultarDevolucoes: false });
+  const escopo: FilialDashboardPedidos | undefined = isCliente1004(codEmpresaAtiva) && filialAtiva === 'chevrolet'
+    ? { empresa: '10041', filial: 2 }
+    : codEmpresaAtiva === '1004' && filialAtiva === 'transmissao'
+      ? { empresa: '1004', filial: 1 } : undefined;
+  const configuracao = import.meta.env.VITE_CARTEIRA_PREPARADA;
+  const usarCarteiraPreparada = !!user && (isMaster || isGerencial) && !!escopo && consultarCarteira
+    && (configuracao === 'true' || configuracao === escopo.empresa)
+    && !!appliedFilters.periodo && !appliedFilters.cliente && !appliedFilters.uf;
+  const vendedores = appliedFilters.vendedores?.length ? appliedFilters.vendedores
+    : appliedFilters.vendedor ? [appliedFilters.vendedor] : [];
+  const preparado = useCarteiraPreparada(usarCarteiraPreparada ? escopo : undefined, user?.id,
+    appliedFilters.periodo, vendedores.map(String));
+  const legado = useComercialData(appliedFilters, {
+    enabled: consultarCarteira && !usarCarteiraPreparada, consultarDevolucoes: false,
+  });
+  const carteira = usarCarteiraPreparada ? preparado.data : undefined;
+  const clientesPerformance = usarCarteiraPreparada ? carteira?.clientes ?? [] : legado.clientesPerformance;
+  const pedidos = legado.pedidos;
+  const ufsUnicas = usarCarteiraPreparada ? carteira?.ufsUnicas ?? [] : legado.ufsUnicas;
+  const totalClientes = usarCarteiraPreparada ? clientesPerformance.length : legado.kpis.qtdClientes;
+  const vendedoresDisponiveis = usarCarteiraPreparada ? carteira?.vendedoresDisponiveis ?? [] : legado.vendedoresDisponiveis;
+  const { isLoading, isFetching, error } = usarCarteiraPreparada ? preparado : legado;
 
   const hasChanges = JSON.stringify(pendingFilters) !== JSON.stringify(appliedFilters);
 
@@ -192,6 +206,7 @@ export default function ClientesPage() {
 
   const top5Codigos = clientesPerformance.slice(0, 5).map(c => c.codigo);
   const evolucaoTop5 = useMemo(() => {
+    if (usarCarteiraPreparada) return carteira?.evolucaoTop5 ?? [];
     const mesMap = new Map<string, Record<string, number>>();
     pedidos.filter(p => top5Codigos.includes(p.cliente_codigo)).forEach(p => {
       const mes = p.data_pedido.substring(0, 7);
@@ -206,7 +221,7 @@ export default function ClientesPage() {
         return { mes, total, ...valores };
       })
       .sort((a, b) => a.mes.localeCompare(b.mes));
-  }, [pedidos, top5Codigos]);
+  }, [pedidos, top5Codigos, usarCarteiraPreparada, carteira?.evolucaoTop5]);
 
   const evolucaoStats = useMemo(() => {
     if (evolucaoTop5.length < 1) return null;
@@ -303,7 +318,8 @@ export default function ClientesPage() {
   if (consultarCarteira && !isLoadingEmpresa && companyKey && !isLoading && !isFetching && !error) {
     resolvedScopeRef.current = dataScopeKey;
   }
-  const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
+  const hasResolvedData = usarCarteiraPreparada ? !!carteira
+    : resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
   const hasClientData = clientesPerformance.length > 0;
   const isRefreshing = (isLoading || isFetching) && hasResolvedData;
   const blockingError = error && !hasResolvedData;
@@ -312,7 +328,10 @@ export default function ClientesPage() {
     isGeographicTab ? 'h-full max-h-full flex-1' : 'h-[calc(100dvh-9.5rem)] max-h-[calc(100dvh-9.5rem)] md:h-full md:max-h-full');
 
   const showCommercialData = !showBlockingLoading && !blockingError;
-  const retryClientes = () => { void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' }); };
+  const retryClientes = () => {
+    if (usarCarteiraPreparada) void preparado.refetch();
+    else void queryClient.refetchQueries({ queryKey: ['comercial', 'raw', codEmpresaAtiva], type: 'active' });
+  };
   const toneBg = (t: 'success' | 'warning' | 'danger' | 'default') => ({
     success: 'text-success bg-success/10 ring-success/15',
     warning: 'text-warning bg-warning/10 ring-warning/15',
@@ -404,7 +423,7 @@ export default function ClientesPage() {
           <ComercialMetricStrip
             ariaLabel="Indicadores da carteira"
             metrics={[
-              { label: 'Total de clientes', value: kpis.qtdClientes },
+              { label: 'Total de clientes', value: totalClientes },
               { label: 'Novos em 30 dias', value: novosClientes.length, tone: 'success' },
               { label: 'Em risco', value: clientesEmRisco.length, tone: 'warning' },
               { label: 'Estados atendidos', value: ufsUnicas.length },

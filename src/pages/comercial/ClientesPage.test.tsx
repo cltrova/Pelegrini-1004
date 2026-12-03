@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -32,7 +32,11 @@ vi.mock('@/hooks/useComercialData', () => ({
   useComercialData: vi.fn(),
 }));
 
-const authMock = vi.hoisted(() => ({ isMaster: false, isGerencial: false }));
+const authMock = vi.hoisted(() => ({
+  isMaster: false, isGerencial: false, user: undefined as { id: string } | undefined,
+}));
+const carteiraPreparadaMock = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useCarteiraPreparada', () => ({ useCarteiraPreparada: carteiraPreparadaMock }));
 const geografiaMock = vi.hoisted(() => ({ indisponivel: false }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authMock }));
 vi.mock('./GeografiaGerencialPage', () => ({
@@ -161,10 +165,35 @@ describe('ClientesPage compacta', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMock.isGerencial = false;
+    authMock.user = undefined;
     geografiaMock.indisponivel = false;
     empresaAtivaMock.current = { codEmpresaAtiva: '1004', isLoading: false };
     filialAtivaMock.current = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     mockClientesData();
+    carteiraPreparadaMock.mockReturnValue({ data: undefined, error: null, isFetching: false, isLoading: false });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('mostra o ranking da VPS e desliga a consulta antiga para a filial ativada', () => {
+    authMock.isGerencial = true;
+    authMock.user = { id: 'gestor' };
+    vi.stubEnv('VITE_CARTEIRA_PREPARADA', '1004');
+    carteiraPreparadaMock.mockReturnValue({
+      data: {
+        clientes: [{ codigo: 71, razao: 'Cliente da réplica', faturamentoLiquido: 50,
+          participacao: 100, ticketMedio: 50, totalPedidos: 1, totalDevolucoes: 0 }],
+        ufsUnicas: ['SP'], vendedoresDisponiveis: [], evolucaoTop5: [],
+      },
+      error: null, isFetching: false, isLoading: false,
+    });
+
+    renderClientesPage();
+    expect(screen.getByText('Cliente da réplica')).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toMatchObject({ enabled: false });
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: expect.any(String) }), [],
+    );
   });
 
   it('compoe o shell compacto com busca visivel e indicadores da carteira', () => {
