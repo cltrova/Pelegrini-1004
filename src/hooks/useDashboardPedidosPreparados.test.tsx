@@ -32,7 +32,7 @@ it('consulta a filial física autorizada e recusa um vendedor de fora do recorte
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result, unmount } = renderHook(() => useDashboardPedidosPreparados(
-    { inicio: '2001-05-02', fim: '2026-12-02' }, ['63'],
+    { empresa: '1004', filial: 1 }, { inicio: '2001-05-02', fim: '2026-12-02' }, ['63'],
   ), { wrapper });
   try {
     await waitFor(() => expect(result.current.dados).toEqual(resposta));

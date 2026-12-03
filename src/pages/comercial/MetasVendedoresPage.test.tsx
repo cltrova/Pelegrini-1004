@@ -276,7 +276,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
       expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
       expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
-        'dashboard-pedidos-preparados', 'user-1', periodo.inicio, periodo.fim, expect.arrayContaining(['63']),
+        'dashboard-pedidos-preparados', 'user-1', '1004', 1, periodo.inicio, periodo.fim, expect.arrayContaining(['63']),
       ] }));
       expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
         vendedoresComMeta: [expect.objectContaining({
@@ -297,7 +297,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
       expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: true }));
       expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, queryKey: [
-        'dashboard-pedidos-preparados', 'user-1', undefined, undefined, expect.any(Array),
+        'dashboard-pedidos-preparados', 'user-1', undefined, undefined, undefined, undefined, expect.any(Array),
       ] }));
     } finally {
       vi.unstubAllEnvs();
@@ -314,6 +314,34 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       expect(visaoGeralProps).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it('conta movimentos de venda da Chevrolet pela réplica da filial física 2', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '10041');
+    try {
+      empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true },
+        codEmpresaAtiva: '10041', isLoading: false };
+      filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+      const periodo = getDefaultFiltersForEmpresa('10041').periodo!;
+      pedidosDashboardState.value = { origem: new Date().toISOString(), dados: {
+        empresa: '10041', filial: 2, registros: 160, clientes: 80, movimentos_venda: 150, pedidos_distintos: 110,
+        vendedores: [{ codigo: '47', nome: 'Rafael', meta: '20000.00', movimentos: 150,
+          faturado: '10000.00', devolucoes: '500.00' }],
+      } };
+      totaisState.value.pedidos = { quantidade_pedidos: 400 };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', '10041', 2, periodo.inicio, periodo.fim, [],
+      ] }));
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        kpisGerais: expect.objectContaining({ clientesAtendidos: 80, qtdPedidos: 150, totalMeta: 20000 }),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+      filialState.value = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     }
   });
 

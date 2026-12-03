@@ -6,6 +6,7 @@ import json
 import unicodedata
 
 from historico import linhas_json
+from vendedores_pelegrini import CCH, VENDEDORES_RECEITA_CCH
 
 ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita', 'dashboard'))
 ORDENS_RECEITA = {
@@ -19,7 +20,6 @@ ORDENS_RECEITA = {
     'descricao': 'lower(descricao)',
     'valor_total': 'receita',
 }
-VENDEDORES_RECEITA_CCH = ('8', '10', '11', '14', '20', '34', '47', '51', '59', '99', '512')
 ESCOPO_VENDEDORES_RECEITA_CCH = """(codigo_vendedor IN (SELECT unnest(?::VARCHAR[]))
     OR (contains(upper(vendedor_nome), 'ERLAN') AND contains(upper(vendedor_nome), 'C.CH'))
     OR (contains(upper(vendedor_nome), 'WANDERSON') AND contains(upper(vendedor_nome), 'LIGEI')))"""
@@ -28,17 +28,6 @@ DOCUMENTO_CORRIGIDO_CT = 246509
 LANCAMENTO_CORRIGIDO_CT = 2176384
 VENDEDOR_CORRIGIDO_CT = '63'
 VENDEDOR_COMPLEMENTAR_CCH = '59'
-# The RSYS projection has only the principal seller. Use the same aliases and
-# precedence as vendedores1004.ts for that field.
-CCH = (
-    ('999', 'BRUNO B', ('999',)), ('8', 'DARI', ('DARI',)),
-    ('250', 'DAYVID', ('1032', 'DAYVID')), ('512', 'EDER', ('512',)),
-    ('99', 'ELIANE', ('99',)), ('20', 'ELIELTON', ('20',)),
-    ('87', 'EVALDO', ('87',)), ('34', 'FERNANDO M', ('45', 'FERNANDO M', 'FERNANDO M CCH')),
-    ('14', 'MAGALHÃES', ('14',)), ('11', 'MARCIO', ('11',)),
-    ('47', 'RAFAEL', ('85', 'RAFAEL', 'RAFAEL CCH')),
-    ('10', 'XEXEU', ('XEXEU', 'XEXEU CCH')),
-)
 # Version the on-disk derived table independently from the RSYS watermark.
 FATOS = 'produtos_painel_fatos_v1'
 RESUMO = 'produtos_painel_resumo_v2'

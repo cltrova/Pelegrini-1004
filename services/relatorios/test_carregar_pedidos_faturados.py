@@ -64,7 +64,7 @@ class CarregarFaturadosTest(TestCase):
             dashboard = consultar(diretorio,'10041',2,visao='dashboard',agora=agora)['dados']
             self.assertEqual(dashboard, dict(empresa='10041', filial=2, registros=3, clientes=1,
                 movimentos_venda=2, pedidos_distintos=1, vendedores=[
-                    dict(codigo='11', nome='Vendedora', meta=Decimal('1200.00'), movimentos=2,
+                    dict(codigo='11', nome='MARCIO', meta=Decimal('1200.00'), movimentos=2,
                          faturado=Decimal('40.20'), devolucoes=Decimal('10.05')),
                 ]))
             so_devolucoes = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['11'],
@@ -172,6 +172,32 @@ class CarregarFaturadosTest(TestCase):
             totais = consultar(diretorio,'1004',1,visao='dashboard',vendedores=['63'],agora=ORIGEM)['dados']
             self.assertEqual((totais['registros'],totais['pedidos_distintos']), (1,1))
             self.assertEqual(totais['vendedores'][0]['faturado'],Decimal('10.05'))
+
+    def test_dashboard_chevrolet_conta_alias_no_ranking_e_vincula_meta_pelo_codigo_original(self):
+        with TemporaryDirectory() as pasta:
+            diretorio = Path(pasta)
+            linhas = []
+            for documento, codigo, nome in [(31,47,'Rafael'), (32,85,'Rafael CCH'), (33,9,'Marcelo'), (34,250,'Dayvid')]:
+                linha = list(movimento(documento))
+                linha[3], linha[11], linha[12] = documento, codigo, nome
+                linhas.append(linha)
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db:
+                preparar(db)
+                with db:
+                    db.execute('INSERT INTO estado VALUES (1,?,?,?,?,?,NULL,NULL,1)',
+                               ('10041',2,'origem',2,ORIGEM.isoformat()))
+                    db.execute('INSERT INTO metas VALUES (?,?)', ('2026-12','[[2,1,47,"1600.00"],[2,1,85,"600.00"]]'))
+                    _gravar_pagina(db, linhas)
+                    _atualizar_fatos(db, [(2,n) for n in range(31,35)])
+            resumo = consultar(diretorio,'10041',2,visao='dashboard',agora=ORIGEM)['dados']
+            filtrado = consultar(diretorio,'10041',2,visao='dashboard',vendedores=['47'],agora=ORIGEM)['dados']
+            self.assertEqual(filtrado,resumo)
+            self.assertEqual((resumo['registros'],resumo['clientes'],resumo['movimentos_venda'],
+                              resumo['pedidos_distintos']), (2,1,2,1))
+            self.assertEqual(resumo['vendedores'], [
+                dict(codigo='47', nome='RAFAEL', meta=Decimal('1600.00'), movimentos=2,
+                     faturado=Decimal('10.05'), devolucoes=Decimal('0')),
+            ])
 
     def test_reconcilia_movimento_transferido_e_remocao_da_meta_junto_com_marcador(self):
         velha = movimento(7)
