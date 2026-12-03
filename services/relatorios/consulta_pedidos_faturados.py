@@ -12,6 +12,7 @@ from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, est
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
+from preparar_carteira_historica import FUSO, INICIO, obter as obter_carteira_historica
 from vendedores_pelegrini import NOMES_CHEVROLET, normalizar_nome, vendedor_chevrolet, vendedor_forca_p
 
 
@@ -122,6 +123,13 @@ def _dashboard(db, empresa, filial, params, projetados):
 
 def _clientes(db, empresa, filial, params, projetados):
     chevrolet = empresa == '10041'
+    if not chevrolet:
+        @lru_cache(maxsize=1024)
+        def elegivel(codigo, nome):
+            return not vendedor_forca_p(codigo, normalizar_nome(nome))
+
+        db.create_function('vendedor_ct_carteira', 2, elegivel, deterministic=True)
+    filtro_equipe = '' if chevrolet else 'WHERE vendedor_ct_carteira(codigo,nome)'
     completo = False
     if projetados:
         primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
@@ -129,10 +137,10 @@ def _clientes(db, empresa, filial, params, projetados):
         completo = primeira is not None and params['inicio'] <= primeira and params['fim'] > ultima
     sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'vendedores': '[]'}, projetados, completo=completo)
     db.execute('PRAGMA temp.cache_size=-32768')
-    db.execute('CREATE TEMP TABLE recorte_clientes AS ' + sql + ''', notas AS (
+    db.execute('CREATE TEMP TABLE recorte_clientes AS ' + sql + f''', notas AS (
         SELECT grupo,tipo,cliente,codigo,nome,pedido,MIN(data) data,
             SUM(repeticoes*valor) liquido, SUM(repeticoes*venda) venda
-        FROM projetados GROUP BY grupo,tipo,meta
+        FROM projetados {filtro_equipe} GROUP BY grupo,tipo,meta
         HAVING COALESCE(nullif(trim(nome),''),codigo_origem)<>''
             AND ((tipo=1 AND ABS(liquido)>0) OR (tipo=2 AND nullif(trim(pedido),'') NOT IN ('0')
                 AND (ABS(liquido)>0 OR ABS(venda)>0)))
@@ -141,10 +149,6 @@ def _clientes(db, empresa, filial, params, projetados):
         CASE WHEN tipo=2 THEN coalesce(nullif(abs(venda),0),abs(liquido),0) ELSE 0 END vendas,
         CASE WHEN tipo=1 THEN abs(liquido) ELSE 0 END devolucoes
     FROM notas''', argumentos)
-    if not chevrolet:
-        bloqueados = [(codigo, nome) for codigo, nome in db.execute('SELECT DISTINCT codigo,nome FROM recorte_clientes')
-                      if vendedor_forca_p(codigo, normalizar_nome(nome))]
-        db.executemany('DELETE FROM recorte_clientes WHERE codigo=? AND nome IS ?', bloqueados)
     vendedores = [
         {'codigo': codigo, 'nome': (NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}'}
         for codigo, nome in db.execute('SELECT codigo,MIN(nullif(trim(nome),\'\')) FROM recorte_clientes'
@@ -173,11 +177,6 @@ def _clientes(db, empresa, filial, params, projetados):
     ]
     primeiras = {}
     if projetados:
-        @lru_cache(maxsize=1024)
-        def elegivel(codigo, nome):
-            return not vendedor_forca_p(codigo, normalizar_nome(nome))
-
-        db.create_function('vendedor_ct_carteira', 2, elegivel, deterministic=True)
         escopo = 'F.codigo_cch IS NOT NULL' if chevrolet else 'vendedor_ct_carteira(F.codigo,F.nome)'
         primeiras = dict(db.execute(f'''SELECT C.cliente,(
             SELECT substr(F.data,1,10) FROM fatos_dashboard F WHERE F.cliente=C.cliente AND F.tipo=2
@@ -319,7 +318,7 @@ def _historico_geografico(db, empresa, filial, params, inicio, fim, projetados=F
 
 
 def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, offset=0, versao=None, agora=None,
-              visao='lista', vendedores=(), movimento=None):
+              visao='lista', vendedores=(), movimento=None, usar_preparada=True):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais
             or (inicio is not None and type(inicio) is not date) or (fim is not None and type(fim) is not date)
             or (inicio is not None and fim is not None and inicio > fim)
@@ -354,6 +353,11 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
+            if (usar_preparada and visao == 'clientes' and not vendedores and versao is None
+                    and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
+                salvo = obter_carteira_historica(diretorio, empresa, filial, fim, estado['identidade'], agora)
+                if salvo is not None:
+                    return salvo
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])
             if visao == 'geografia':
