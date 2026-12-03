@@ -81,6 +81,14 @@ class ResumoFinanceiroTest(TestCase):
         self.assertEqual(historico['itens'][0]['pedido'], 11)
         self.assertEqual(historico['itens'][0]['nome_cliente'], 'Comércio Dois')
 
+    def test_lista_pedidos_repete_as_exclusoes_do_resumo_sem_agregar_titulos(self):
+        filtros = dict(busca='002', limite=1, ordem='documento')
+        completo = self.ler(2, visao='pedidos', **filtros)['dados']
+        lista = self.ler(2, visao='lista-pedidos', **filtros)['dados']
+        self.assertEqual(lista['itens'], completo['itens'])
+        self.assertEqual(lista['totais'], {k: completo['totais'][k] for k in ('pedidos_abertos', 'pedidos_centavos')})
+        self.assertTrue(lista['itens'])
+
     def test_nao_entrega_pagina_de_versao_trocada_nem_replica_vencida(self):
         atual = self.ler(2)
         with self.assertRaises(VersaoTrocada):
