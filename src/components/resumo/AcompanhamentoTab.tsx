@@ -12,7 +12,7 @@ import {
   Inbox, Paperclip, Send, CheckCircle2, AlertCircle, MessageSquare, User as UserIcon, Phone,
   ArrowRight, Bot, Filter,
 } from 'lucide-react';
-import { useCobrancaIntervencoes, CobrancaIntervencao } from '@/hooks/useCobrancaIntervencoes';
+import type { useCobrancaIntervencoes, CobrancaIntervencao } from '@/hooks/useCobrancaIntervencoes';
 import { formatCurrency } from '@/utils/formatters';
 
 const TIPO_LABEL: Record<string, string> = {
@@ -50,8 +50,8 @@ function fmtDate(s: string) {
   return new Date(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-export function AcompanhamentoTab() {
-  const { intervencoes, pendentes, isLoading, respond, uploadAttachment } = useCobrancaIntervencoes();
+export function AcompanhamentoTab({ intervencoes, pendentes, isLoading, respond, uploadAttachment }:
+  ReturnType<typeof useCobrancaIntervencoes>) {
   const [filter, setFilter] = useState<'pendente' | 'todos'>('pendente');
   const [open, setOpen] = useState<CobrancaIntervencao | null>(null);
   const [msg, setMsg] = useState('');

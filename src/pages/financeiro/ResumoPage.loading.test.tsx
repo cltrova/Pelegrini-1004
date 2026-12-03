@@ -6,6 +6,7 @@ import ResumoPage from './ResumoPage';
 
 const state = vi.hoisted(() => ({
   isLoading: false, isFetching: false, ativo: false, hasSearched: true, filial: 'chevrolet', consulta: vi.fn(),
+  assinaturas: 0,
 }));
 
 vi.mock('@/hooks/useResumoData', () => ({
@@ -33,7 +34,16 @@ vi.mock('@/contexts/FilialSelecionadaContext', () => ({ useFilialSelecionada: ()
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   auth: { getSession: async () => ({ data: { session: { user: { id: 'gestor' }, access_token: 'sessao' } } }) },
 } }));
-vi.mock('@/hooks/useCobrancaIntervencoes', () => ({ useCobrancaIntervencoes: () => ({ pendentes: [] }) }));
+vi.mock('@/hooks/useCobrancaIntervencoes', async () => {
+  const { useEffect } = await import('react');
+  return { useCobrancaIntervencoes: () => {
+    useEffect(() => {
+      state.assinaturas++;
+      return () => { state.assinaturas--; };
+    }, []);
+    return { pendentes: [], intervencoes: [], respond: { isPending: false } };
+  } };
+});
 vi.mock('@/components/resumo/ResumoVitalsKPIs', () => ({ ResumoVitalsKPIs: () => <div /> }));
 vi.mock('@/components/resumo/FunilCarteiraBar', () => ({ FunilCarteiraBar: () => <div /> }));
 vi.mock('@/components/resumo/ProjecaoRecebimentosChart', () => ({ ProjecaoRecebimentosChart: () => <div /> }));
@@ -41,7 +51,6 @@ vi.mock('@/components/resumo/AgingDetalhado', () => ({ AgingDetalhado: () => <di
 vi.mock('@/components/resumo/TopRiscoTable', () => ({ TopRiscoTable: () => <div /> }));
 vi.mock('@/components/resumo/PDDBreakdown', () => ({ PDDBreakdown: () => <div /> }));
 vi.mock('@/components/resumo/ResumoFiltersBar', () => ({ ResumoFiltersBar: () => <div /> }));
-vi.mock('@/components/resumo/AcompanhamentoTab', () => ({ AcompanhamentoTab: () => <div /> }));
 vi.mock('@/components/enterprise', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/components/enterprise')>(),
   EnterpriseBadge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -99,6 +108,8 @@ describe('ResumoPage loading action footprint', () => {
     const panel = screen.getByRole('tabpanel', { name: /Acompanhamento/ });
     expect(panel).toHaveClass('financial-data-viewport');
     expect(rail).not.toContainElement(panel);
+    expect(within(panel).getByText(/Nenhuma solicitação no momento/)).toBeVisible();
+    expect(state.assinaturas).toBe(1);
   });
 
   it('abre o diagnóstico preparado da casa selecionada sem consultar a fonte anterior', async () => {

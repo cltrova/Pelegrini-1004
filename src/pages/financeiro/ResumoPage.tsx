@@ -71,7 +71,8 @@ export default function ResumoPage() {
   const acompanhamentoDireto = titulosPreparados && activeTab === 'acompanhamento';
   const visaoLegada = !visaoPreparada && !diagnosticoPreparado && !carteiraPreparada && !agentePreparado && !acompanhamentoDireto;
   const diagnostico = useResumoDiagnosticoPreparado(codigo, usuarioId ?? '', aplicados.empresa, diagnosticoPreparado && hasSearched);
-  const { pendentes, refetch: atualizarIntervencoes } = useCobrancaIntervencoes();
+  const acompanhamento = useCobrancaIntervencoes();
+  const { pendentes, refetch: atualizarIntervencoes } = acompanhamento;
   const {
     duplicatas,
     pedidos,
@@ -241,7 +242,7 @@ export default function ResumoPage() {
 
       {hasSearched && acompanhamentoDireto && (
         <TabsContent value="acompanhamento" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
-          <AcompanhamentoTab />
+          <AcompanhamentoTab {...acompanhamento} />
         </TabsContent>
       )}
 
@@ -284,7 +285,7 @@ export default function ResumoPage() {
           </TabsContent>}
 
           {!acompanhamentoDireto && <TabsContent value="acompanhamento" className="financial-data-viewport mt-2 min-h-0 flex-1 overflow-auto">
-            <AcompanhamentoTab />
+            <AcompanhamentoTab {...acompanhamento} />
           </TabsContent>}
         </>
       )}
