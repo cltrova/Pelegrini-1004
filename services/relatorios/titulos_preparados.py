@@ -24,11 +24,11 @@ def obter(db, filiais):
     if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='titulos_preparados'").fetchone():
         return None
     marcadores = ','.join('?' for _ in filiais)
-    linhas = db.execute(f'''SELECT titulos,saldo_aberto_centavos,recebido_centavos,anos
-        FROM titulos_preparados WHERE filial IN ({marcadores})''', filiais).fetchall()
+    linhas = db.execute(f'''SELECT filial,titulos,saldo_aberto_centavos,recebido_centavos,anos
+        FROM titulos_preparados WHERE filial IN ({marcadores}) ORDER BY filial''', filiais).fetchall()
     if len(linhas) != len(filiais):
         return None
     chaves = ('titulos', 'saldo_aberto_centavos', 'recebido_centavos')
-    totais = {chave: sum(linha[i] for linha in linhas) for i, chave in enumerate(chaves)}
-    anos = sorted({ano for linha in linhas for ano in json.loads(linha[3])}, reverse=True)
-    return totais, anos
+    totais = {chave: sum(linha[i] for linha in linhas) for i, chave in enumerate(chaves, 1)}
+    anos = sorted({ano for linha in linhas for ano in json.loads(linha[4])}, reverse=True)
+    return totais, anos, tuple(linha[0] for linha in linhas if linha[1])

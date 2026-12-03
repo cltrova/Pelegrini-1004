@@ -251,6 +251,12 @@ def consultar(duplicatas, pedidos, empresa, filial=None, *, inicio=None, fim=Non
                 dados.update(cod_empresa_bi=empresa, filiais=list(filiais), hoje=params['hoje'])
                 return dict(dados=dados, origem=dados_em, versao=versao_atual)
             preparados = obter_totais_titulos(db, filiais) if visao == 'titulos' else None
+            if preparados and preparados[2] != filiais:
+                ativas = preparados[2] or filiais[:1]
+                titulos = _filtrar_titulos(_titulos(ativas, inicio, fim, cliente), status, busca,
+                    anos, meses, venc_inicio, venc_fim)
+                if not preparados[2]:
+                    titulos = f'SELECT * FROM ({titulos}) WHERE 0'
             sem_filtros = (not (inicio or fim or venc_inicio or venc_fim or cliente or busca or anos or meses)
                            and status == 'todos')
             indicadores_adicionais = '' if visao == 'titulos' else '''
