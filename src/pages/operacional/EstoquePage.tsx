@@ -106,6 +106,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   if (giroFilters.marcas.length) recorteGiro.marcas = giroFilters.marcas;
   if (giroFilters.grupos.length) recorteGiro.grupos = giroFilters.grupos;
   if (giroFilters.empresas.length) recorteGiro.empresas = giroFilters.empresas;
+  if (giroFilters.filialFisica) recorteGiro.filial = giroFilters.filialFisica;
   if (giroFilters.statusFilter.length) recorteGiro.status = giroFilters.statusFilter;
   if (giroFilters.searchTerm) recorteGiro.busca = giroFilters.searchTerm;
   const { periodMonths, usaGiroPreparado, giroAtual, giroCompletoCarregado, giroCompletoErro,
@@ -204,6 +205,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
     setGiroFilters({ ...pendingGiro });
   };
 
+  const filiaisGiro = giroAtual?.cod_empresas ?? [];
   const giroActiveCount = useMemo(() => countVisibleGiroFilters(giroFilters), [giroFilters]);
   const giroSummary = useMemo(() => summarizeVisibleGiroFilters(giroFilters), [giroFilters]);
   const pendingGiroCount = useMemo(() => countVisibleGiroFilters(pendingGiro), [pendingGiro]);
@@ -484,6 +486,13 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
                   ...(usaAnaliseGiroPreparada ? [{ value: 0, label: 'Todo o histórico' }] : []),
                 ]} selected={pendingGiro.periodoMeses} onChange={(value) => setPendingGiro(filters => ({ ...filters, periodoMeses: Number(value) }))} />
               </FilterDropdownChip>
+              {usaAnaliseGiroPreparada && filiaisGiro.length > 1 && (
+                <FilterDropdownChip label="Filial" displayValue={pendingGiro.filialFisica ? `Filial ${pendingGiro.filialFisica}` : 'Todas'}
+                  isActive={Boolean(pendingGiro.filialFisica)} onClear={() => setPendingGiro(filters => ({ ...filters, filialFisica: undefined }))}>
+                  <SingleSelectOptions options={[{ value: 0, label: 'Todas' }, ...filiaisGiro.map(codigo => ({ value: codigo, label: `Filial ${codigo}` }))]}
+                    selected={pendingGiro.filialFisica ?? 0} onChange={(codigo: number) => setPendingGiro(filters => ({ ...filters, filialFisica: codigo || undefined }))} />
+                </FilterDropdownChip>
+              )}
               <FilterDropdownChip label="Status" displayValue={pendingGiro.statusFilter.length > 0 ? pendingGiro.statusFilter.map(status => GIRO_STATUS_LABELS[status]).join(', ') : 'Todos'} isActive={pendingGiro.statusFilter.length > 0} onClear={() => setPendingGiro(filters => ({ ...filters, statusFilter: [] }))}>
                 <MultiSelectOptions options={STATUS_OPTIONS.map(option => option.label)} selected={pendingGiro.statusFilter.map(status => STATUS_OPTIONS.find(option => option.key === status)?.label || '')} onChange={(labels) => { const statuses = labels.map(label => STATUS_OPTIONS.find(option => option.label === label)?.key).filter(Boolean) as GiroStatus[]; setPendingGiro(filters => ({ ...filters, statusFilter: statuses })); }} allLabel="Todos" />
               </FilterDropdownChip>

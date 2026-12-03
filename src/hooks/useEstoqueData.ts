@@ -408,7 +408,7 @@ export function useEstoqueData(
     staleTime: 5_000, refetchInterval: 20_000, retry: false,
   });
   const filtrosAnalise: GiroRecorte = { marcas: recorteGiro.marcas, grupos: recorteGiro.grupos,
-    empresas: recorteGiro.empresas, status: recorteGiro.status, busca: recorteGiro.busca, analise: true, limite: 1 };
+    empresas: recorteGiro.empresas, filial: recorteGiro.filial, status: recorteGiro.status, busca: recorteGiro.busca, analise: true, limite: 1 };
   const analiseGiro = useQuery({
     queryKey: ['estoque-giro-analise', estoqueCompanyCode, usuarioId, mesesGiroPreparado, filtrosAnalise],
     queryFn: ({ signal }) => fetchPreparedGiro(usuarioId!, signal, filtrosAnalise, isCT ? '1004' : '10041', mesesGiroPreparado),

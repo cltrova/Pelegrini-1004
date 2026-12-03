@@ -120,6 +120,7 @@ export interface EstoqueFiltersState {
 }
 
 export interface GiroFiltersState {
+  filialFisica?: number;
   periodoMeses: number; // atualmente limitado aos 3 meses realmente consultados
   statusFilter: GiroStatus[];
   empresas: string[];
