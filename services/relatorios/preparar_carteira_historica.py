@@ -7,7 +7,7 @@ import sqlite3
 from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
-from carregar_pedidos_faturados import estado_atual
+from carregar_pedidos_faturados import estado_atual, revisao_conteudo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, linhas_json
 
@@ -44,24 +44,29 @@ def preparar(diretorio, empresa, filial, fim):
     if not origem.is_file():
         return
     with closing(sqlite3.connect(origem.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+        db.execute('BEGIN')
         estado = estado_atual(db)
+        revisao = revisao_conteudo(db)
     if not estado or not estado['reconciliada'] or estado['proximo'] is not None:
         return
     for visao in ARQUIVOS:
-        _preparar_visao(diretorio, empresa, filial, fim, estado, visao)
+        _preparar_visao(diretorio, empresa, filial, fim, estado, revisao, visao)
 
 
-def _preparar_visao(diretorio, empresa, filial, fim, estado, visao):
+def _preparar_visao(diretorio, empresa, filial, fim, estado, revisao, visao):
     from consulta_pedidos_faturados import consultar
 
     identidade = estado['identidade']
     versao = f"{identidade}:{estado['watermark']}@{estado['origem']}"
     arquivo = _arquivo(diretorio, empresa, filial, visao)
     cache = _ler(arquivo, fim, identidade)
-    if cache and cache['versao'] == versao:
+    if cache and cache['versao'] == versao and cache.get('revisao_conteudo') == revisao:
         return
-    if cache and cache['versao'].rsplit('@', 1)[0] == versao.rsplit('@', 1)[0]:
-        cache.update(origem=estado['origem'], versao=versao)
+    revisao_cache = cache.get('revisao_conteudo') if cache else None
+    mesmo_conteudo = cache and (revisao_cache == revisao if revisao_cache is not None and revisao is not None
+                               else cache['versao'].rsplit('@', 1)[0] == versao.rsplit('@', 1)[0])
+    if mesmo_conteudo:
+        cache.update(origem=estado['origem'], versao=versao, revisao_conteudo=revisao)
     else:
         try:
             cache = consultar(diretorio, empresa, filial, inicio=INICIO, fim=fim,
@@ -70,7 +75,8 @@ def _preparar_visao(diretorio, empresa, filial, fim, estado, visao):
             return
         if not cache['versao'].startswith(f'{identidade}:'):
             return
-        cache.update(fim=fim.isoformat(), identidade=identidade, origem=cache['origem'].isoformat())
+        cache.update(fim=fim.isoformat(), identidade=identidade, origem=cache['origem'].isoformat(),
+                     revisao_conteudo=revisao if cache['versao'] == versao else None)
     with NamedTemporaryFile('w', encoding='utf-8', dir=diretorio, delete=False) as tmp:
         caminho = Path(tmp.name)
         try:

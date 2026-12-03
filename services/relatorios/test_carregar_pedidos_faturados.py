@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 from pymssql import OperationalError
 
 from carregar_pedidos_faturados import (_ajustar_janela, _atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
-                                        ler_linhas, ler_metas_locais, preparar, sincronizar)
+                                        ler_linhas, ler_metas_locais, preparar, revisao_conteudo, sincronizar)
 from conferir_carga_comissoes import pronta
 from consulta_pedidos_faturados import consultar
 from historico import RelatorioVencido, VersaoTrocada
@@ -171,17 +171,6 @@ class CarregarFaturadosTest(TestCase):
                 'mes': '2026-12', 'total': receita_vendas-devolvido, '001': receita_vendas-devolvido,
             }])
             self.assertEqual(carteira['vendedoresDisponiveis'], [{'codigo': '11', 'nome': 'MARCIO'}])
-            from preparar_carteira_historica import FUSO, INICIO, obter, preparar as preparar_carteira
-            fim_carteira = agora.astimezone(FUSO).date()
-            preparar_carteira(diretorio, '10041', 2, fim_carteira)
-            for visao in ('clientes', 'geografia'):
-                salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, visao)
-                resposta_cache = consultar(diretorio, '10041', 2, visao=visao,
-                                           inicio=INICIO, fim=fim_carteira, agora=agora)
-                self.assertIsNotNone(salvo)
-                self.assertEqual(salvo, resposta_cache)
-                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora, visao))
-                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61), visao))
             geo = consultar(diretorio, '10041', 2, inicio=DIA, fim=FIM, visao='geografia', agora=agora)['dados']
             total_centavos = int((receita_vendas - devolvido) * 100)
             self.assertEqual(geo['primeiroDia'], DIA.isoformat())
@@ -238,6 +227,27 @@ class CarregarFaturadosTest(TestCase):
             with self.assertRaises(HTTPError) as filtro_invalido:
                 urlopen(Request(url+'2&visao=lista&movimento=2',headers=auth),timeout=2)
             self.assertEqual(filtro_invalido.exception.code,422)
+
+            from preparar_carteira_historica import FUSO, INICIO, obter, preparar as preparar_carteira
+            fim_carteira = agora.astimezone(FUSO).date()
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                db.execute('CREATE TABLE versao_fatos (id INTEGER PRIMARY KEY, revisao TEXT)')
+                db.execute("INSERT INTO versao_fatos VALUES (1, 'versao-inicial')")
+            preparar_carteira(diretorio, '10041', 2, fim_carteira)
+            for visao in ('clientes', 'geografia'):
+                salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, visao)
+                resposta_cache = consultar(diretorio, '10041', 2, visao=visao,
+                                           inicio=INICIO, fim=fim_carteira, agora=agora)
+                self.assertIsNotNone(salvo)
+                self.assertEqual(salvo, resposta_cache)
+                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora, visao))
+                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61), visao))
+            with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
+                db.execute('UPDATE estado SET watermark=3')
+            with patch('consulta_pedidos_faturados.consultar', side_effect=AssertionError):
+                preparar_carteira(diretorio, '10041', 2, fim_carteira)
+            atualizado = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, 'clientes')
+            self.assertTrue(atualizado['versao'].startswith('origem:3@'))
 
     def test_apura_por_nota_sem_mudar_datas_metas_ou_arredondamento(self):
         venda = movimento(7)
@@ -372,6 +382,7 @@ class CarregarFaturadosTest(TestCase):
             with self.assertRaises(RuntimeError):
                 sincronizar(db, '10041', 2, None)
             self.assertEqual(estado_atual(db)['watermark'], 1)
+            self.assertIsNone(revisao_conteudo(db))
             self.assertEqual(list(ler_linhas(db,DIA,FIM))[0][3], 31)
             self.assertEqual(db.execute('SELECT documento FROM fatos_dashboard').fetchall(),[(31,)])
             ler_meta.side_effect = None
@@ -379,6 +390,12 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(sincronizar(db,'10041',2,None)[:3], (2,1,1))
             self.assertEqual(estado_atual(db)['watermark'], 2)
             self.assertEqual(estado_atual(db)['reconciliada'], 1)
+            revisao = revisao_conteudo(db)
+            with (patch('carregar_pedidos_faturados.mudancas', return_value=dict.fromkeys(CHAVES, ())),
+                  patch('carregar_pedidos_faturados.documentos_atuais', return_value=set()),
+                  patch('carregar_pedidos_faturados.reler_documentos', return_value=[])):
+                self.assertEqual(sincronizar(db, '10041', 2, None)[:3], (0, 0, 0))
+            self.assertEqual(revisao_conteudo(db), revisao)
             self.assertEqual(list(ler_linhas(db,DIA,FIM)), [])
             self.assertEqual(list(ler_fatos(db,DIA,FIM)), [])
             self.assertEqual(list(ler_linhas(db,FIM,FIM+timedelta(days=1)))[0][3], 32)

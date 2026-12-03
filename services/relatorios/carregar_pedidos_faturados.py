@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 from time import sleep
+from uuid import uuid4
 
 from pymssql import OperationalError
 
@@ -76,6 +77,13 @@ def estado_atual(db):
     consulta = db.execute('SELECT * FROM estado WHERE id=1')
     linha = consulta.fetchone()
     return dict(zip((col[0] for col in consulta.description), linha)) if linha else None
+
+
+def revisao_conteudo(db):
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='versao_fatos' AND type='table'").fetchone():
+        linha = db.execute('SELECT revisao FROM versao_fatos WHERE id=1').fetchone()
+        return linha[0] if linha else None
+    return None
 
 
 def _codificar(dados):
@@ -297,6 +305,14 @@ def sincronizar(db, empresa, filial, conectar_fonte):
             for mes in sorted(meses):
                 _gravar_metas(db, cursor, mes)
         _atualizar_fatos(db, notas)
+        db.execute('''CREATE TABLE IF NOT EXISTS versao_fatos (
+            id INTEGER PRIMARY KEY CHECK (id=1), revisao TEXT NOT NULL
+        )''')
+        revisao = uuid4().hex
+        if notas or meses:
+            db.execute('INSERT OR REPLACE INTO versao_fatos VALUES (1, ?)', (revisao,))
+        else:
+            db.execute('INSERT OR IGNORE INTO versao_fatos VALUES (1, ?)', (revisao,))
         db.execute('UPDATE estado SET watermark=?,origem=?,reconciliada=1 WHERE id=1', (versao, origem.isoformat()))
     return len(notas), linhas, len(meses), origem.isoformat()
 
