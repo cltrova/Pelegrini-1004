@@ -437,6 +437,7 @@ export function CampanhasTab({ periodoFiltro, dashboardFilterTarget }: Campanhas
 
   const { produtos, isFetching: isFetchingProdutos } = useComercialProdutos(
     periodoProdutosCampanhas ? { periodo: periodoProdutosCampanhas, ignorarEquipePadrao: true } : { ignorarEquipePadrao: true },
+    { enabled: !isLoading, consultarComissao: false },
   );
 
   // Calcula progresso por marca em cada campanha
