@@ -975,7 +975,7 @@ function vendedorValidoTotalizador1004(item: any): boolean {
   return !vendedorNaoComissionavel1004({ codigo, nome });
 }
 
-class ProdutosMudaram extends Error {}
+class ConsultaProdutosTemporaria extends Error {}
 
 async function fetchProdutosPreparados(empresa: string, usuario: string | undefined,
   filtrosConsulta: ComercialFilters | undefined, signal: AbortSignal): Promise<ProdutoItem[]> {
@@ -993,7 +993,8 @@ async function fetchProdutosPreparados(empresa: string, usuario: string | undefi
     const resp = await fetch(`/api/comercial/preparado/produtos?${filtros}`, {
       cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
     });
-    if (resp.status === 409) throw new ProdutosMudaram('Produtos atualizados durante a consulta.');
+    if (resp.status === 409) throw new ConsultaProdutosTemporaria('Produtos atualizados durante a consulta.');
+    if (resp.status >= 500) throw new ConsultaProdutosTemporaria('A réplica de produtos está indisponível.');
     if (!resp.ok) throw new Error('A réplica de produtos está indisponível.');
     const dados = await resp.json();
     if (!Array.isArray(dados.linhas) || !Number.isSafeInteger(dados.total) || dados.total < 0 ||
@@ -1009,7 +1010,7 @@ async function fetchProdutosPreparados(empresa: string, usuario: string | undefi
     const offsets = [inicio, inicio + tamanho, inicio + 2*tamanho].filter(o => o < primeira.total);
     const paginas = await Promise.all(offsets.map(offset => consultar(offset, primeira.versao)));
     for (const pagina of paginas) {
-      if (pagina.total !== primeira.total) throw new ProdutosMudaram('Produtos atualizados durante a consulta.');
+      if (pagina.total !== primeira.total) throw new ConsultaProdutosTemporaria('Produtos atualizados durante a consulta.');
       linhas.push(...pagina.linhas);
     }
   }
@@ -1314,7 +1315,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    retry: (falhas, erro) => falhas === 0 && erro instanceof ProdutosMudaram,
+    retry: (falhas, erro) => falhas === 0 && erro instanceof ConsultaProdutosTemporaria,
     placeholderData: (previousData, previousQuery) => resolveProdutosPlaceholderData(
       previousData,
       previousQuery?.queryKey,
