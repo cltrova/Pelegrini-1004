@@ -14,7 +14,8 @@ from unittest.mock import Mock, patch
 from pymssql import OperationalError
 
 from carregar_pedidos_faturados import (_ajustar_janela, _atualizar_fatos, _gravar_pagina, carregar, estado_atual, ler_fatos,
-                                        ler_linhas, ler_metas_locais, preparar, revisao_conteudo, sincronizar)
+                                        ler_linhas, ler_metas_locais, preparar, revisao_conteudo, sincronizar,
+                                        sincronizar_com_reabertura)
 from conferir_carga_comissoes import pronta
 from consulta_pedidos_faturados import consultar
 from historico import RelatorioVencido, VersaoTrocada
@@ -106,9 +107,9 @@ class CarregarFaturadosTest(TestCase):
               patch('carregar_pedidos_faturados.sleep') as pausas):
             carregar(db, '10041', 2, None)
             self.assertEqual([(args[-2], args[-1]) for args, _ in ler.call_args_list], [
-                (primeiro, date(2026, 11, 15)),
-                (date(2026, 11, 15), date(2026, 12, 1)),
-                (date(2026, 12, 1), date(2026, 12, 29)),
+                (primeiro, date(2026, 11, 16)),
+                (date(2026, 11, 30), date(2026, 12, 1)),
+                (date(2026, 12, 1), date(2026, 12, 16)),
                 (ultimo, ultimo + timedelta(days=1)),
             ])
             self.assertEqual(metas.call_count, 2)
@@ -407,6 +408,15 @@ class CarregarFaturadosTest(TestCase):
             self.assertEqual(len(list(ler_fatos(db,FIM,FIM+timedelta(days=1)))), 1)
             self.assertEqual(db.execute('SELECT documento FROM fatos_dashboard').fetchall(),[(32,)])
             self.assertEqual(ler_metas_locais(db,'2026-12','2026-12'), {(2026,12): []})
+
+    def test_reabre_a_conexao_uma_vez_na_atualizacao(self):
+        resultado = 1, 3, 0, ORIGEM.isoformat()
+        falha = OperationalError((20017, b'conexao interrompida'))
+        with (patch('carregar_pedidos_faturados.sincronizar', side_effect=[falha, resultado]) as sync,
+              patch('carregar_pedidos_faturados.sleep') as pausa):
+            self.assertEqual(sincronizar_com_reabertura(None, '1004', 1, None), resultado)
+            self.assertEqual(sync.call_count, 2)
+            pausa.assert_called_once_with(1)
 
     def test_fila_aguarda_as_tres_filiais_de_comissoes_conciliadas(self):
         with TemporaryDirectory() as pasta:

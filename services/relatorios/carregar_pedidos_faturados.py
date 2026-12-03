@@ -31,6 +31,13 @@ INSERIR_DASHBOARD = 'INSERT INTO fatos_dashboard VALUES (?,?,?,?,?,?,?,?,?,?,?,?
 ERROS_TRANSITORIOS = (20002, 20003, 20017, 20047)
 
 
+def falha_transitoria(erro):
+    codigo = erro.args[0] if erro.args else None
+    if isinstance(codigo, tuple):
+        codigo = codigo[0] if codigo else None
+    return codigo in ERROS_TRANSITORIOS
+
+
 def preparar(db):
     db.executescript('''CREATE TABLE IF NOT EXISTS estado (
         id INTEGER PRIMARY KEY CHECK (id=1), empresa TEXT NOT NULL, filial INTEGER NOT NULL,
@@ -190,6 +197,13 @@ def _ajustar_janela(dias, linhas):
     return max(1, min(MAX_DIAS_LOTE, 2 * dias, projetado))
 
 
+def _fim_lote(inicio, limite, janela):
+    lotes, sobra = divmod((limite - inicio).days, janela)
+    if janela >= 8 and lotes >= 2 and 0 < sobra <= 3:
+        janela += (sobra + lotes - 1) // lotes
+    return min(limite, inicio + timedelta(days=janela))
+
+
 def carregar(db, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=None):
     if (empresa not in ESCOPOS or type(filial) is not int or filial not in ESCOPOS[empresa].filiais or
             not 1 <= pausa <= 60 or (max_lotes is not None and not 1 <= max_lotes <= 10_000)):
@@ -224,10 +238,7 @@ def _carregar_lotes(db, empresa, filial, conectar_fonte, estado, sessao, pausa, 
             proximo, gravadas, dias = _gravar_lote(db, empresa, filial, conectar_fonte, estado, sessao,
                                                     marco, ultimo, janela)
         except OperationalError as erro:
-            codigo = erro.args[0] if erro.args else None
-            if isinstance(codigo, tuple):
-                codigo = codigo[0] if codigo else None
-            if repetido or codigo not in ERROS_TRANSITORIOS:
+            if repetido or not falha_transitoria(erro):
                 raise
             repetido = True
             print(empresa, filial, marco, 'reabrindo a conexão de faturados', flush=True)
@@ -255,7 +266,7 @@ def _gravar_lote(db, empresa, filial, conectar_fonte, estado, sessao, marco, ult
             inicio = proximo_dia(cur, empresa, filial, marco)
             if inicio is not None and inicio <= ultimo:
                 mes_seguinte = date(inicio.year+(inicio.month == 12), inicio.month % 12+1, 1)
-                fim = min(inicio+timedelta(days=janela), ultimo+timedelta(days=1), mes_seguinte)
+                fim = _fim_lote(inicio, min(ultimo + timedelta(days=1), mes_seguinte), janela)
                 mes = inicio.isoformat()[:7]
                 if not db.execute('SELECT 1 FROM metas WHERE mes=?', (mes,)).fetchone():
                     _gravar_metas(db, cur, mes)
@@ -317,6 +328,17 @@ def sincronizar(db, empresa, filial, conectar_fonte):
     return len(notas), linhas, len(meses), origem.isoformat()
 
 
+def sincronizar_com_reabertura(db, empresa, filial, conectar_fonte):
+    try:
+        return sincronizar(db, empresa, filial, conectar_fonte)
+    except OperationalError as erro:
+        if not falha_transitoria(erro):
+            raise
+    print(empresa, filial, 'reabrindo a conexão da atualização de faturados', flush=True)
+    sleep(1)
+    return sincronizar(db, empresa, filial, conectar_fonte)
+
+
 if __name__ == '__main__':
     from os import umask
     from sincronizar_produtos import conectar
@@ -349,4 +371,5 @@ if __name__ == '__main__':
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)
         elif destino.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
             preparar(destino)
-        print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, abrir_origem), flush=True)
+        print(args.empresa, args.filial,
+              sincronizar_com_reabertura(destino, args.empresa, args.filial, abrir_origem), flush=True)
