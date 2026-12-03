@@ -96,8 +96,10 @@ export default function EstoqueRetroativoPage() {
   const replicaPreparada = empresa?.vps_cliente_identificador === 'pelegrini' &&
     ['1004', '10041'].includes(String(codEmpresaBi)) &&
     (configuracaoReplica === 'true' || configuracaoReplica === String(codEmpresaBi));
+  const consultaPorFilial = replicaPreparada && String(codEmpresaBi) === '10041';
 
   const [dataEstoque, setDataEstoque] = useState('');
+  const [filialConsulta, setFilialConsulta] = useState('2');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<EstoqueItem[]>([]);
@@ -113,6 +115,7 @@ export default function EstoqueRetroativoPage() {
     requestControllerRef.current?.abort();
     requestControllerRef.current = null;
     setDataEstoque('');
+    setFilialConsulta('2');
     setLoading(false);
     setError(null);
     setRows([]);
@@ -156,6 +159,18 @@ export default function EstoqueRetroativoPage() {
     });
   }, [rows, filialFiltro, busca]);
 
+  const alterarFilialConsulta = (filial: string) => {
+    requestGenerationRef.current += 1;
+    requestControllerRef.current?.abort();
+    requestControllerRef.current = null;
+    setFilialConsulta(filial);
+    setLoading(false);
+    setError(null);
+    setRows([]);
+    setUltimaData('');
+    setFilialFiltro('__all__');
+  };
+
   const consultar = async () => {
     if (!dataEstoque) {
       toast.error('Selecione a data do estoque');
@@ -183,6 +198,7 @@ export default function EstoqueRetroativoPage() {
     }
     try {
       const params = new URLSearchParams({ data_estoque: dataEstoque, cod_empresa_bi: String(codEmpresaBi) });
+      if (consultaPorFilial && filialConsulta !== '__all__') params.set('cod_empresa', filialConsulta);
       const url = replicaPreparada ? `/api/operacional/preparado/estoque-retroativo?${params}`
         : buildApiProxyUrl(empresa, `/operacional/estoque/retroativo?${params}`);
       const { data: sessionData } = await supabase.auth.getSession();
@@ -204,7 +220,8 @@ export default function EstoqueRetroativoPage() {
         : [];
       if (replicaPreparada) {
         const origem = resp.headers.get('X-Data-As-Of');
-        const filiais = String(codEmpresaBi) === '1004' ? ['1'] : ['2', '3'];
+        const filiais = String(codEmpresaBi) === '1004' ? ['1'] :
+          filialConsulta === '__all__' ? ['2', '3'] : [filialConsulta];
         if (!origem || !origemVigente(origem) || !Array.isArray(data) || list.some(row =>
           !row || getCodEmpresaBi(row) !== String(codEmpresaBi) || !filiais.includes(String(row.empresa_codigo)))) {
           throw new Error('O estoque retroativo ainda não está atualizado para esta filial.');
@@ -362,7 +379,7 @@ export default function EstoqueRetroativoPage() {
                   </WorkspaceIconButton>
                 </PopoverTrigger>
                 <PopoverContent aria-label="Filtros do estoque retroativo" align="end" className="operational-overlay w-[min(92vw,22rem)] space-y-3 p-3">
-                  <div className="space-y-1">
+                  {(!consultaPorFilial || filialConsulta === '__all__') && <div className="space-y-1">
                     <Label htmlFor="retroativo-filial" className="text-xs">Filial</Label>
                     <Select disabled={!ultimaData} value={filialFiltro} onValueChange={setFilialFiltro}>
                       <SelectTrigger id="retroativo-filial"><SelectValue placeholder="Todas as filiais" /></SelectTrigger>
@@ -371,7 +388,7 @@ export default function EstoqueRetroativoPage() {
                         {filiaisDisponiveis.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                  </div>
+                  </div>}
                   <div className="space-y-1">
                     <Label htmlFor="retroativo-valor" className="text-xs">Base de valor</Label>
                     <Select value={valorExcel} onValueChange={value => setValorExcel(value as ValorExcel)}>
@@ -399,6 +416,16 @@ export default function EstoqueRetroativoPage() {
                 value={dataEstoque}
               />
             </div>
+            {consultaPorFilial && (
+              <Select value={filialConsulta} onValueChange={alterarFilialConsulta}>
+                <SelectTrigger aria-label="Filial da consulta" className="h-9 w-auto min-w-28"><SelectValue /></SelectTrigger>
+                <SelectContent className="operational-overlay">
+                  <SelectItem value="2">Filial 2</SelectItem>
+                  <SelectItem value="3">Filial 3</SelectItem>
+                  <SelectItem value="__all__">Todas as filiais</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <Button aria-busy={loading || undefined} className="h-9 w-9 shrink-0 gap-2 px-2 sm:w-auto sm:px-3" disabled={loading || !dataEstoque} onClick={consultar} size="sm" title="Consultar">
               {loading ? <LoadingIndicator size="sm" /> : <Search aria-hidden="true" className="h-4 w-4" />}
               <span className="sr-only sm:not-sr-only">Consultar</span>
