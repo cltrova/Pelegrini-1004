@@ -105,3 +105,24 @@ it('usa a réplica da Chevrolet sem depender do papel gerencial e recusa dados d
   await waitFor(() => expect(result.current.overviewData?.cod_empresa_bi).toBe(10041));
   expect(fetcher.mock.calls.every(([url]) => String(url).startsWith('/api/operacional/preparado/estoque?'))).toBe(true);
 });
+
+it('usa o Giro preparado para o perfil operacional da Chevrolet e respeita a recusa do gateway', async () => {
+  context.filial = 'chevrolet';
+  context.gerente = false;
+  vi.stubEnv('VITE_ESTOQUE_PREPARADO_CCH', 'true');
+  const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify({
+    cod_empresa_bi: 10041, cod_empresas: [2, 3], itens: [], total: 0,
+    resumo: { counts: {} }, opcoes: { grupos: [], marcas: [] },
+  }), { headers: { 'X-Data-As-Of': new Date(Date.now() - 1000).toISOString() } }));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useEstoqueData(3, 'giro'), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.giroAtual?.cod_empresa_bi).toBe(10041));
+  fetcher.mockImplementation(async () => new Response(null, { status: 403 }));
+  await act(async () => { await result.current.refetch(); });
+  expect(result.current.giroAtual).toBeUndefined();
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
+    '/api/operacional/preparado/estoque?cod_empresa_bi=10041&periodo_meses=3&painel=giro'));
+});
