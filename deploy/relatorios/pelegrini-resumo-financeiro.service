@@ -16,6 +16,7 @@ CPUQuota=100%
 TasksMax=16
 UMask=0077
 ProtectSystem=strict
+ReadWritePaths=-/var/lib/pelegrini-pedidos-abertos
 ProtectHome=yes
 NoNewPrivileges=yes
 PrivateTmp=yes

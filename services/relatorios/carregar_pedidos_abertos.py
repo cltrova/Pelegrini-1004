@@ -174,6 +174,12 @@ def sincronizar(destino, empresa, filial, conectar_fonte):
     return len(excluir), len(atualizar)
 
 
+def configurar_diario(destino):
+    modo, = destino.execute("PRAGMA journal_mode=WAL").fetchone()
+    if modo != "wal":
+        raise RuntimeError("Não foi possível ativar WAL para a réplica de pedidos")
+
+
 def main():
     from os import umask
     from sincronizar_produtos import conectar
@@ -201,6 +207,7 @@ def main():
     modo = 'rwc' if args.carga else 'rw'
     with closing(sqlite3.connect(args.arquivo.resolve().as_uri() + f'?mode={modo}', uri=True)) as destino:
         if args.carga:
+            configurar_diario(destino)
             carregar(destino, args.empresa, args.filial, conectar_fonte, max_lotes=args.max_lotes)
             if args.max_lotes is not None or estado_atual(destino)['reconciliada']:
                 return
@@ -210,6 +217,8 @@ def main():
             estado = estado_atual(destino)
             if not estado or not estado['reconciliada']:
                 return
+        if not args.carga:
+            configurar_diario(destino)
         print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, conectar_fonte), flush=True)
 
 

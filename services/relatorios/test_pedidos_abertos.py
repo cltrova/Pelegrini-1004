@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_pedidos_abertos import _gravar, carregar, preparar, sincronizar
+from carregar_pedidos_abertos import _gravar, carregar, configurar_diario, preparar, sincronizar
 from consulta_pedidos_abertos import pagina, totais_por_vendedor
 from historico import RelatorioVencido
 from pedidos_abertos import em_aberto
@@ -78,6 +78,7 @@ class PedidosAbertosTest(unittest.TestCase):
                 }),
                 patch('builtins.print'),
             ):
+                configurar_diario(db)
                 carregar(db, '10041', 2, Mock(), max_lotes=1)
                 carregar(db, '10041', 2, Mock(), max_lotes=1)
                 self.assertEqual([c.args[-2:] for c in ler_lote.call_args_list], [(1, 5021), (12, 5021)])
@@ -102,7 +103,13 @@ class PedidosAbertosTest(unittest.TestCase):
                     patch('carregar_pedidos_abertos.referencias_alteradas',
                           side_effect=lambda _, tab, *_args: {11} if tab == 'Vendedores' else set()),
                 ):
-                    sincronizar(db, '10041', 2, Mock())
+                    with closing(sqlite3.connect(arquivo.as_uri() + '?mode=ro', uri=True)) as leitor:
+                        leitor.execute('BEGIN')
+                        self.assertEqual(leitor.execute('SELECT watermark FROM estado').fetchone(), (100,))
+                        sincronizar(db, '10041', 2, Mock())
+                        self.assertEqual(leitor.execute('SELECT watermark FROM estado').fetchone(), (100,))
+                        leitor.rollback()
+                        self.assertEqual(leitor.execute('SELECT watermark FROM estado').fetchone(), (101,))
                 dados, _ = pagina(arquivo, '10041', 2, inicio, fim, agora=agora)
                 self.assertEqual([(r['cod_pedido'], r['vendedor_interno']) for r in dados], [(11, 'Novo vendedor')])
 
