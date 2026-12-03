@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 from pathlib import Path
 import sqlite3
@@ -9,11 +10,39 @@ from unittest.mock import MagicMock, patch
 
 from pymssql import OperationalError
 
+from central_custo_fornecedor import _valor_custo
 from carregar_central_estoque import aplicar_reconciliacao, carregar, gravar_lote
 from sincronizar_central_estoque import produtos_afetados
 
 
 class CapturaCentralTest(unittest.TestCase):
+    def test_atualiza_apenas_o_custo_do_fornecedor_e_preserva_a_transacao(self):
+        self.assertEqual(_valor_custo('1.235', 1, '5', 2), Decimal('1.24'))
+        self.assertEqual(_valor_custo('-1.235', 2, '2.50', 3), Decimal('-3.088'))
+        self.assertEqual(_valor_custo('12.34567', None, None, 4), Decimal('12.3457'))
+        self.assertEqual(_valor_custo('100', None, None, None), Decimal(0))
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.executescript('''
+                CREATE TABLE estado(empresa,identidade,watermark,ultimo,origem,carregado,reconciliado);
+                INSERT INTO estado VALUES ('1004','origem',1,NULL,'instante',1,1);
+                CREATE TABLE itens(produto,filial,ordinal,registro);
+                INSERT INTO itens VALUES (11,1,1,'{"custo_fornecedor":"1","custo_medio":"2"}');
+                CREATE TABLE movimentos_referencia(filial,lancamento,produto);
+            ''')
+            estado = db.execute('SELECT * FROM estado').fetchone()
+            origem = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
+            with self.assertRaisesRegex(ValueError, 'número de preços'):
+                aplicar_reconciliacao(db, '1004', estado, set(), [], 2, origem, {},
+                                      custos=({1:2}, {(1,11):[Decimal(2),Decimal(3)]}))
+            self.assertEqual(db.execute('SELECT watermark FROM estado').fetchone(), (1,))
+            self.assertEqual(json.loads(db.execute('SELECT registro FROM itens').fetchone()[0]),
+                             {'custo_fornecedor':'1','custo_medio':'2'})
+            aplicar_reconciliacao(db, '1004', estado, set(), [], 2, origem, {},
+                                  custos=({1:2}, {(1,11):[Decimal('1.25')]}))
+            self.assertEqual(db.execute('SELECT watermark FROM estado').fetchone(), (2,))
+            self.assertEqual(json.loads(db.execute('SELECT registro FROM itens').fetchone()[0]),
+                             {'custo_fornecedor':'1.25','custo_medio':'2'})
+
     def test_repete_lote_depois_de_perder_o_tunel_e_ignora_base_reconciliada(self):
         origem = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
         conn = MagicMock()

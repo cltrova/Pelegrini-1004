@@ -7,6 +7,7 @@ from time import perf_counter, sleep
 
 from carregar_central_estoque import aplicar_reconciliacao
 from carregar_estoque import iniciar_leitura
+from central_custo_fornecedor import ler_custos
 from central_estoque_rsys import catalogo_dos_produtos, produtos_de_cadastro, produtos_de_movimentos
 from estoque_rsys import ESCOPOS, alteracoes, filiais_confirmadas, validar_view_custos
 from sincronizar_estoque_movimentos import lotes
@@ -32,17 +33,28 @@ def produtos_afetados(destino, cursor, empresa, mudancas):
     return produtos
 
 
-def sincronizar(destino, empresa, conectar_banco):
+def sincronizar(destino, empresa, conectar_banco, *, retroativo=None):
     inicio = perf_counter()
     estado = destino.execute('SELECT * FROM estado').fetchone()
     if not estado or estado[0] != empresa or not estado[5]:
         raise ValueError('A carga inicial da Central ainda não terminou')
     anterior = {'identidade': estado[1], 'watermark': estado[2]}
+    precisao = None
     with closing(conectar_banco()) as con, closing(con.cursor()) as cur:
-        _, versao, origem = iniciar_leitura(cur, empresa, anterior)
+        identidade, versao, origem = iniciar_leitura(cur, empresa, anterior)
         validar_view_custos(cur)
         nomes = filiais_confirmadas(cur, empresa)
         mudancas = alteracoes(cur, empresa, anterior['watermark'], versao, central=True)
+        if retroativo is not None and mudancas['ParamControle']:
+            filiais = tuple(filial for filial, in mudancas['ParamControle'])
+            precisao = dict.fromkeys(filiais)
+            marcas = ','.join('%s' for _ in filiais)
+            cur.execute(f'SELECT Empresa,QtdCasasCusto FROM dbo.ParamControle WHERE Empresa IN ({marcas})',
+                        filiais)
+            precisao.update((int(filial), int(casas) if casas is not None else None)
+                            for filial, casas in cur.fetchall())
+            # Na versão verificada da ViewCustosProduto, ParamControle só ajusta o custo do fornecedor.
+            mudancas['ParamControle'] = []
         produtos = produtos_afetados(destino, cur, empresa, mudancas)
         linhas = []
         for numero, lote in enumerate(lotes(produtos, 100)):
@@ -50,9 +62,12 @@ def sincronizar(destino, empresa, conectar_banco):
                 sleep(1)
             linhas.extend(catalogo_dos_produtos(cur, empresa, lote))
         cur.execute('ROLLBACK TRANSACTION')
+    custos = None
+    if precisao is not None:
+        custos = (precisao, ler_custos(retroativo, empresa, identidade, versao, precisao))
     filiais_renomeadas = {filial: nomes[filial] for filial, in mudancas['Empresas']}
     capturados, registros = aplicar_reconciliacao(destino, empresa, estado, produtos, linhas,
-                                                   versao, origem, filiais_renomeadas)
+                                                   versao, origem, filiais_renomeadas, custos=custos)
     return {'empresa': empresa, 'origem': origem.isoformat(), 'versao': versao, 'afetados': len(produtos),
             'capturados': capturados, 'registros': registros, 'ciclo_ms': round((perf_counter() - inicio) * 1000)}
 
@@ -63,6 +78,7 @@ if __name__ == '__main__':
     parser.add_argument('arquivo', type=Path)
     parser.add_argument('--sql', required=True, type=Path)
     parser.add_argument('--tunel', required=True, type=int)
+    parser.add_argument('--estoque-retroativo-diretorio', type=Path)
     parser.add_argument('--se-carregado', action='store_true')
     args = parser.parse_args()
     if args.se_carregado and not args.arquivo.is_file():
@@ -75,4 +91,5 @@ if __name__ == '__main__':
                 raise SystemExit(0)
         db.execute('PRAGMA journal_mode=WAL')
         print(sincronizar(db, args.empresa, lambda: conectar(args.sql, args.empresa, timeout=15,
-                                                           porta_tunel=args.tunel)), flush=True)
+                                                           porta_tunel=args.tunel),
+                           retroativo=args.estoque_retroativo_diretorio), flush=True)

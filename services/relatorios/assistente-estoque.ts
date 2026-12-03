@@ -87,6 +87,7 @@ async function carregar(porta: number, token: string, empresa: string, anterior?
 export function criarFonteAssistenteEstoque(porta: number, token: string) {
   const cache = new Map<string, { resultado: Preparado; expira: number }>();
   const consultas = new Map<string, Promise<Preparado>>();
+  let fila: Promise<void> = Promise.resolve();
 
   return async (empresa: string, renovar = false) => {
     const existente = cache.get(empresa);
@@ -95,11 +96,12 @@ export function criarFonteAssistenteEstoque(porta: number, token: string) {
     }
     const emAndamento = consultas.get(empresa);
     if (emAndamento) return emAndamento;
-    const consulta = carregar(porta, token, empresa, existente?.resultado).then(resultado => {
+    const consulta = fila.then(() => carregar(porta, token, empresa, existente?.resultado)).then(resultado => {
       if (!vigente(resultado.origem)) throw new Error('Dados do Assistente vencidos');
       cache.set(empresa, { resultado, expira: Date.now() + CACHE_TTL_MS });
       return resultado;
     }).finally(() => consultas.delete(empresa));
+    fila = consulta.then(() => {}, () => {});
     consultas.set(empresa, consulta);
     return consulta;
   };

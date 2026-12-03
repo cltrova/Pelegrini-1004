@@ -172,11 +172,23 @@ export function createReportsGateway(token: string, port: number, env = process.
     internal.setTimeout(5_000, () => internal.destroy());
     internal.end();
   });
-  const empresaAquecida = env.RELATORIOS_ESTOQUE_ASSISTENTE_AQUECER;
-  if (empresaAquecida === '1004' || empresaAquecida === '10041') {
+  const empresasAquecidas = [...new Set((env.RELATORIOS_ESTOQUE_ASSISTENTE_AQUECER ?? '').split(','))]
+    .filter(empresa => empresa === '1004' || empresa === '10041');
+  if (empresasAquecidas.length) {
     gateway.once('listening', () => {
-      const renovar = () => { void consultarAssistente(empresaAquecida, true).catch(() => {}); };
-      renovar();
+      let atualizando = false;
+      const renovar = async () => {
+        if (atualizando) return;
+        atualizando = true;
+        try {
+          for (const empresa of empresasAquecidas) {
+            await consultarAssistente(empresa, true).catch(() => {});
+          }
+        } finally {
+          atualizando = false;
+        }
+      };
+      void renovar();
       const timer = setInterval(renovar, 10_000);
       timer.unref();
       gateway.once('close', () => clearInterval(timer));

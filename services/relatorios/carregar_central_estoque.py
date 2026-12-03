@@ -9,6 +9,7 @@ from time import perf_counter, sleep
 
 from carregar_estoque import iniciar_leitura
 from central_estoque_rsys import catalogo_central
+from central_custo_fornecedor import gravar_custos
 from estoque_rsys import ESCOPOS, validar_view_custos
 from historico import linhas_json
 from sincronizar_produtos import conectar
@@ -63,7 +64,7 @@ def gravar_lote(destino, empresa, estado, linhas):
     return len(por_produto), len(linhas_sql)
 
 
-def aplicar_reconciliacao(destino, empresa, estado, produtos, linhas, versao, origem, nomes):
+def aplicar_reconciliacao(destino, empresa, estado, produtos, linhas, versao, origem, nomes, *, custos=None):
     if empresa != estado[0] or not estado[5] or versao < estado[2]:
         raise ValueError('Estado inválido para reconciliar a Central')
     por_produto, linhas_sql, referencias = _preparar_linhas(empresa, linhas, produtos=produtos)
@@ -72,6 +73,9 @@ def aplicar_reconciliacao(destino, empresa, estado, produtos, linhas, versao, or
     try:
         if destino.execute('SELECT * FROM estado').fetchone() != estado:
             raise ValueError('A Central avançou durante a leitura')
+        if custos is not None:
+            precisao, valores = custos
+            gravar_custos(destino, precisao, valores, produtos)
         destino.execute('CREATE INDEX IF NOT EXISTS referencias_produto ON movimentos_referencia(produto)')
         destino.executemany('DELETE FROM itens WHERE produto=?', chaves)
         destino.executemany('DELETE FROM movimentos_referencia WHERE produto=?', chaves)
