@@ -185,18 +185,18 @@ def listar(
             cur = db.cursor()
             filtrar_excluidos(cur, conditions)
             where = " WHERE " + " AND ".join(conditions)
-            cur.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-            cur.execute("SELECT COUNT_BIG(*) FROM dbo.RelatoriosVisitas" + where, tuple(params))
-            total, = cur.fetchone()
             columns = ("id", "visitador_nome", *COLUNAS)
-            rows = []
-            if total > offset:
-                cur.execute(
-                    "SELECT " + ", ".join(columns) + " FROM dbo.RelatoriosVisitas" + where
-                    + " ORDER BY data_visita DESC, id DESC OFFSET %s ROWS FETCH NEXT %s ROWS ONLY",
-                    (*params, offset, limit),
-                )
-                rows = cur.fetchall()
+            cur.execute(
+                "SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;"
+                "SELECT COUNT_BIG(*) FROM dbo.RelatoriosVisitas" + where + ";"
+                "SELECT " + ", ".join(columns) + " FROM dbo.RelatoriosVisitas" + where
+                + " ORDER BY data_visita DESC, id DESC OFFSET %s ROWS FETCH NEXT %s ROWS ONLY",
+                (*params, *params, offset, limit),
+            )
+            total, = cur.fetchone()
+            if not cur.nextset():
+                raise DatabaseError("A página de relatórios não foi retornada.")
+            rows = cur.fetchall()
             db.commit()
     except (DatabaseError, sqlite3.Error):
         logging.getLogger(__name__).error("Falha ao consultar relatórios de visitas.")

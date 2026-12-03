@@ -6,6 +6,7 @@ After=network-online.target
 WorkingDirectory=/opt/pelegrini-oficinas/current
 ExecStart=/opt/pelegrini-oficinas/current/.venv/bin/python -m uvicorn oficinas_gateway:app --host 127.0.0.1 --port 15006 --no-access-log
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=VISITAS_API_PORT=15008
 Restart=on-failure
 RestartSec=3s
 DynamicUser=yes

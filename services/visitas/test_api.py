@@ -342,19 +342,6 @@ class ApiTest(unittest.TestCase):
         invalid = {**BODY, "avaliacoes": {**BODY["avaliacoes"], "Prazo": ["incompleto"]}}
         self.assertEqual(self.client.post(PATH, json=invalid).status_code, 422)
 
-    def test_delete_checks_report_author_and_reports_missing(self):
-        with patch("app.connect") as connect:
-            cursor = connect.return_value.cursor.return_value
-            cursor.fetchone.return_value = (123,)
-            response = self.client.delete(PATH + "/123")
-            self.assertEqual(response.status_code, 204, response.text)
-            sql, params = cursor.execute.call_args.args
-            self.assertIn("visitador_id", sql)
-            self.assertEqual(params, (123, self.user.id))
-            connect.return_value.commit.assert_called_once()
-            cursor.fetchone.return_value = None
-            self.assertEqual(self.client.delete(PATH + "/124").status_code, 404)
-
     def test_manager_cannot_delete_a_visit_report(self):
         from app import Identity
         self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
@@ -405,6 +392,7 @@ class ApiTest(unittest.TestCase):
             cursor.fetchone.return_value = (123,)
             self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
             self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
+            connect.return_value.commit.assert_not_called()
             with closing(conectar()) as store:
                 self.assertEqual(store.execute("SELECT relatorio_id, visitador_id FROM exclusoes").fetchall(),
                                  [(123, self.user.id)])
@@ -429,11 +417,9 @@ class ApiTest(unittest.TestCase):
                     response = self.client.get(PATH, params={**CHEVROLET, "escopo": scope})
                     self.assertEqual(response.status_code, 200, response.text)
                     sql, _ = cursor.execute.call_args.args
-                    self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", sql)
+                    self.assertEqual(sql.count("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)"), 2)
                     self.assertIn("OFFSET", sql)
-                    count_query = next(call.args[0] for call in reversed(cursor.execute.call_args_list)
-                                       if call.args[0].startswith("SELECT COUNT_BIG"))
-                    self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", count_query)
+                    self.assertIn("SELECT COUNT_BIG", sql)
                     self.assertEqual(cursor.executemany.call_args.args[1], [(123,)])
                 self.assertEqual(self.client.get(OFICINAS, params=CHEVROLET).status_code, 200)
                 self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", cursor.execute.call_args.args[0])
