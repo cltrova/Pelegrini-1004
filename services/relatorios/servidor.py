@@ -243,7 +243,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         def log_message(self, *_args):
             return
 
-        def enviar(self, codigo, payload, *, origem=None, versao=None, tempo=None):
+        def enviar(self, codigo, payload, *, origem=None, versao=None, tempo=None, validade=VALIDADE):
             body = linhas_json(payload).encode('utf-8')
             try:
                 comprimir = len(body) >= 2048 and aceita_gzip(self.headers.get('Accept-Encoding', ''))
@@ -251,7 +251,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 comprimir = False
             if comprimir:
                 body = gzip.compress(body, compresslevel=3, mtime=0)
-            if origem and datetime.now(timezone.utc) - origem >= VALIDADE:
+            if origem and datetime.now(timezone.utc) - origem >= validade:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
             self.send_response(codigo)
@@ -569,11 +569,17 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
             except RelatorioVencido:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
+                validade = VALIDADE
+                if (url.path == ROTA_PEDIDOS_FATURADOS and params.get('visao') == 'clientes'
+                        and resultado['dados'].get('atualizando') is True):
+                    from preparar_carteira_historica import VALIDADE_EM_ATUALIZACAO
+                    validade = VALIDADE_EM_ATUALIZACAO
                 self.enviar(200, resultado['dados'] if url.path in (
                             ROTA_ESTOQUE, ROTA_ESTOQUE_ASSISTENTE, ROTA_ESTOQUE_RETROATIVO, ROTA_DISTRIBUIDORES, ROTA_PRODUTIVIDADE, ROTA_DRE,
                             ROTA_PEDIDOS_ABERTOS, ROTA_PEDIDOS_FATURADOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC,
                             ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
-                            origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)
+                            origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed,
+                            validade=validade)
             finally:
                 limite_consulta.release()
 
