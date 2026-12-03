@@ -191,18 +191,23 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
     grupos: [...new Set(estoqueData.map(r => (r.grupo && String(r.grupo).trim()) || 'Sem grupo'))].sort(),
   }), [estoqueData, giroAtual]);
 
-  const applyGiroFilters = () => setGiroFilters({ ...pendingGiro });
+  const applyGiroFilters = () => {
+    setOrdemGiro(current => ({ ...current, offset: 0 }));
+    setGiroFilters({ ...pendingGiro });
+  };
 
   const giroActiveCount = useMemo(() => countVisibleGiroFilters(giroFilters), [giroFilters]);
   const giroSummary = useMemo(() => summarizeVisibleGiroFilters(giroFilters), [giroFilters]);
   const pendingGiroCount = useMemo(() => countVisibleGiroFilters(pendingGiro), [pendingGiro]);
 
   const clearGiroFilters = () => {
+    setOrdemGiro(current => ({ ...current, offset: 0 }));
     setPendingGiro(DEFAULT_GIRO_FILTERS);
     setGiroFilters(DEFAULT_GIRO_FILTERS);
   };
 
   const applyGiroStatusFilter = (statusFilter: GiroStatus[]) => {
+    setOrdemGiro(current => ({ ...current, offset: 0 }));
     setPendingGiro(current => ({ ...current, statusFilter }));
     setGiroFilters(current => ({ ...current, statusFilter }));
   };
@@ -428,7 +433,8 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
             <LazyGiroEstoqueTab
               prepared={usaGiroPreparado && !giroCompleto ? giroAtual : undefined}
               busy={usaGiroPreparado && (giroCompleto ? !giroCompletoCarregado : !giroAtual)}
-              loadError={usaGiroPreparado && giroCompleto ? giroCompletoErro?.message : undefined}
+              loadError={usaGiroPreparado ? (giroCompleto ? giroCompletoErro : !giroAtual ? sourceErrors?.giro : null)?.message : undefined}
+              onRetry={usaGiroPreparado && !giroCompleto ? () => { void refetch(); } : undefined}
               onRequestFull={usaGiroPreparado ? () => setGiroCompleto(true) : undefined}
               onQueryChange={usaGiroPreparado && !giroCompleto ? (v) => setOrdemGiro(old => ({ ...old, ...v })) : undefined}
               activeCompanyCode={activeCompanyCode}

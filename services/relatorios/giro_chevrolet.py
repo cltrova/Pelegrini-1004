@@ -12,10 +12,11 @@ ORDENS = {'produto': 'LOWER(descricao)', 'valor_estoque': 'valor', 'total_vendas
 
 
 def validar_filtros(filtros):
-    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite'}
+    if (not isinstance(filtros, dict) or set(filtros) - {'marcas','grupos','empresas','status','busca','ordem','dir','limite','offset'}
             or not isinstance(filtros.get('ordem','valor_estoque'),str) or filtros.get('ordem','valor_estoque') not in ORDENS
             or filtros.get('dir','desc') not in ('desc','asc')
             or type(filtros.get('limite',50)) is not int or not 1 <= filtros.get('limite',50) <= 500
+            or type(filtros.get('offset',0)) is not int or not 0 <= filtros.get('offset',0) <= 2_147_483_647
             or not isinstance(filtros.get('busca',''),str) or len(filtros.get('busca',''))>160):
         raise ValueError('Filtro de giro inválido')
     for key in ('marcas','grupos','empresas','status'):
@@ -106,6 +107,8 @@ def primeira_pagina(base, *, filtros=None, instante=None):
                 args.append(selecionados)
             ordem = ORDENS[filtros.get('ordem','valor_estoque')]
             direcao = 'DESC' if filtros.get('dir','desc') == 'desc' else 'ASC'
+            limite = filtros.get('limite',50)
+            offset = min(filtros.get('offset',0), ((max(total,1)-1)//limite)*limite)
             cursor = db.execute('''SELECT 10041 cod_empresa_bi,filial cod_empresa,produto cod_produto,
                 COALESCE(descricao,'') produto,COALESCE(marca,'') marca,COALESCE(nome_grupo,'') grupo,nome empresa,
                 qtd quantidade_estoque,valor valor_estoque,vendas total_vendas,0 total_compras,
@@ -113,8 +116,8 @@ def primeira_pagina(base, *, filtros=None, instante=None):
                 CASE WHEN ultima IS NOT NULL THEN dias END dias_sem_venda,CAST(ultima AS VARCHAR) ultima_venda,
                 saida total_saida_venda,0 total_entrada_compra,0 total_saida_transferencia,
                 0 total_entrada_transferencia,cobertura cobertura_meses
-                FROM giro_linhas''' + where + f' ORDER BY {ordem} {direcao},valor DESC,cod_produto,filial LIMIT ?',
-                [*args,filtros.get('limite',50)])
+                FROM giro_linhas''' + where + f' ORDER BY {ordem} {direcao},valor DESC,cod_produto,filial LIMIT ? OFFSET ?',
+                [*args,limite,offset])
             cols = [col[0] for col in cursor.description]
             linhas = [dict(zip(cols,row)) for row in cursor.fetchall()]
             opcoes = {key: [r[0] for r in db.execute(f'SELECT DISTINCT {col} FROM giro_linhas WHERE {col} IS NOT NULL ORDER BY 1').fetchall()]
@@ -126,6 +129,6 @@ def primeira_pagina(base, *, filtros=None, instante=None):
     if datetime.now(timezone.utc)-origem >= VALIDADE:
         raise RelatorioVencido('Consulta de giro vencida')
     return {'origem':origem,'versao':versao,'dados':{'cod_empresa_bi':10041,'cod_empresas':[2,3],
-            'itens':linhas,'total':total,'opcoes':opcoes,
+            'itens':linhas,'total':total,'offset':offset,'opcoes':opcoes,
             'resumo':{'counts':counts,'idleCapital':capital,'knownCoverageCount':conhecidos,
                       'averageKnownCoverageMonths':cobertura/conhecidos if conhecidos else 0}}}

@@ -29,6 +29,7 @@ const filters = {
 } as const;
 
 beforeAll(() => {
+  vi.setSystemTime(new Date('2026-09-15T12:00:00Z'));
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
     value: 640,
@@ -44,9 +45,36 @@ beforeAll(() => {
   });
 });
 
-afterAll(() => vi.unstubAllGlobals());
+afterAll(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('GiroEstoqueTab', () => {
+  it('solicita páginas do giro preparado sem carregar a base inteira', () => {
+    const onQueryChange = vi.fn();
+    const onRequestFull = vi.fn();
+    const resumo = { counts: { atendendo: 0, alerta: 0, faltando: 0, excesso: 75 },
+      idleCapital: 0, knownCoverageCount: 0, averageKnownCoverageMonths: 0 };
+    const itens = Array.from({ length: 25 }, (_, index) => ({
+      cod_empresa_bi: 10041, cod_empresa: 2, cod_produto: index + 51, produto: `Produto ${index + 51}`,
+      marca: 'Marca', grupo: 'Grupo', empresa: 'Chevrolet', quantidade_estoque: 1, valor_estoque: 1,
+      total_vendas: 0, total_compras: 0, giro: 0, status: 'excesso' as const, dias_sem_venda: null,
+      ultima_venda: null, total_saida_venda: 0, total_entrada_compra: 0, total_saida_transferencia: 0,
+      total_entrada_transferencia: 0, cobertura_meses: null,
+    }));
+    render(<GiroEstoqueTab estoqueData={[]} giroData={[]} filters={{ ...filters, statusFilter: [], empresas: [], marcas: [], grupos: [] }}
+      prepared={{ cod_empresa_bi: 10041, cod_empresas: [2, 3], origem_dados: new Date().toISOString(),
+        total: 75, offset: 50, itens, resumo, opcoes: { marcas: [], grupos: [] } }}
+      onStatusFilterChange={vi.fn()} onQueryChange={onQueryChange} onRequestFull={onRequestFull} />);
+
+    expect(screen.getByText('51–75 de 75')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(onQueryChange).toHaveBeenCalledWith({ offset: 0 });
+    expect(onRequestFull).not.toHaveBeenCalled();
+  });
+
   it('expoe a raiz visual da aba de giro', () => {
     render(<GiroEstoqueTab estoqueData={estoqueFixtureComTresItens} filters={{ ...filters, statusFilter: [] }} giroData={giroFixture} onStatusFilterChange={vi.fn()} />);
 

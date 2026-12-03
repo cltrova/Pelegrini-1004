@@ -61,6 +61,7 @@ export interface PreparedGiro {
   origem_dados: string;
   itens: import('@/types/estoque').GiroProductSummary[];
   total: number;
+  offset?: number;
   resumo: Pick<import('@/components/operacional/estoque/giroIntelligence').GiroManagementSummary,
     'counts' | 'idleCapital' | 'knownCoverageCount' | 'averageKnownCoverageMonths'>;
   opcoes: { marcas: string[]; grupos: string[] };
@@ -68,7 +69,7 @@ export interface PreparedGiro {
 
 export interface GiroRecorte {
   marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string;
-  ordem?: string; dir?: 'asc' | 'desc'; limite?: number;
+  ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number;
 }
 export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {}): Promise<PreparedGiro> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -80,10 +81,12 @@ export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, re
   if (!res.ok) throw new PreparedStockError(res.status);
   const origem = res.headers.get('X-Data-As-Of');
   const data = await res.json() as PreparedGiro;
+  const limite = recorte.limite ?? 50;
+  const offset = Math.min(recorte.offset ?? 0, Math.floor((Math.max(data?.total ?? 0, 1) - 1) / limite) * limite);
   if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== 10041 ||
       !Array.isArray(data.cod_empresas) || data.cod_empresas.join(',') !== '2,3' ||
       !Array.isArray(data.itens) || !Number.isSafeInteger(data.total) || data.total < 0 ||
-      data.itens.length !== Math.min(data.total, recorte.limite ?? 50) || !data.resumo?.counts ||
+      (data.offset ?? 0) !== offset || data.itens.length !== Math.min(data.total - offset, limite) || !data.resumo?.counts ||
       !Array.isArray(data.opcoes?.grupos) || !Array.isArray(data.opcoes?.marcas) ||
       data.itens.some(r => r.cod_empresa_bi !== 10041 || ![2,3].includes(r.cod_empresa))) throw new PreparedStockError(503);
   return { ...data, origem_dados: origem };

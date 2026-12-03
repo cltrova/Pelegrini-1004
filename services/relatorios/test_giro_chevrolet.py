@@ -34,7 +34,13 @@ class GiroChevroletTest(unittest.TestCase):
                                                    'ordem':'total_vendas','dir':'asc','limite':1})['dados']
             self.assertEqual((recorte['total'], recorte['itens'][0]['cod_empresa']), (1,3))
             self.assertEqual(recorte['resumo']['counts'], report['resumo']['counts'])
-            for invalido in ({'ordem': []}, {'dir':'other'}, {'status':['inexistente']}, {'limite':501}):
+            for offset in (1, 10):
+                pagina = primeira_pagina(base, filtros={'limite':1, 'offset':offset})['dados']
+                self.assertEqual((pagina['total'], pagina['offset']), (2, 1))
+                self.assertEqual(pagina['itens'], report['itens'][1:])
+                self.assertEqual(pagina['resumo'], report['resumo'])
+            for invalido in ({'ordem': []}, {'dir':'other'}, {'status':['inexistente']}, {'limite':501},
+                             {'offset':-1}, {'offset':True}):
                 with self.assertRaises(ValueError):
                     primeira_pagina(base, filtros=invalido)
             with self.assertRaises(RelatorioVencido):
