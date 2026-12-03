@@ -1,4 +1,5 @@
 """Read models for the Produtos screen, built from the scoped RSYS snapshot."""
+from calendar import monthrange
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import json
@@ -6,7 +7,7 @@ import unicodedata
 
 from historico import linhas_json
 
-ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita'))
+ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita', 'dashboard'))
 ORDENS_RECEITA = {
     'cod_pedido': 'try_cast(pedido AS BIGINT), pedido',
     'num_nf': 'try_cast(nf AS BIGINT), nf',
@@ -409,6 +410,51 @@ def base_painel(inicio, fim, vendedores, movimento=None):
     return base + ') ', args
 
 
+def base_dashboard(inicio, fim, vendedores, movimento, cliente):
+    base, args = base_painel(inicio, fim, vendedores, movimento)
+    where = ' WHERE cod_cliente=?' if cliente else ''
+    return base + f', itens_dashboard AS (SELECT * FROM vendas{where}) ', [*args, cliente] if cliente else args
+
+
+def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico):
+    base, args = base_dashboard(inicio, fim, vendedores, movimento, cliente)
+    indicadores = objetos(db.execute(base + '''SELECT
+        GROUPING(codigo_vendedor)=1 AS totalizador, codigo_vendedor AS codigo, min(vendedor_nome) AS nome,
+        count(*) AS itens, count(DISTINCT cod_cliente) + coalesce(bool_or(cod_cliente IS NULL), false)::INTEGER AS clientes,
+        count(DISTINCT nullif(nullif(trim(pedido),''),'0')) FILTER (WHERE tipo=2) AS pedidos,
+        coalesce(sum(receita),0) AS receita_itens,
+        coalesce(-sum(receita) FILTER (WHERE tipo=1),0) AS devolucoes_itens
+        FROM itens_dashboard GROUP BY GROUPING SETS ((), (codigo_vendedor)) ORDER BY totalizador DESC,codigo''', args))
+    for indicador in indicadores:
+        del indicador['totalizador']
+    tot, *por_vendedor = indicadores
+    del tot['codigo'], tot['nome']
+
+    serie = []
+    if mes_grafico:
+        inicio_mes = date.fromisoformat(mes_grafico + '-01')
+        fim_mes = inicio_mes.replace(day=monthrange(inicio_mes.year, inicio_mes.month)[1])
+        desde, ate = max(inicio or inicio_mes, inicio_mes), min(fim or fim_mes, fim_mes)
+        if desde <= ate:
+            base_mes, args_mes = base_dashboard(desde, ate, vendedores, movimento, cliente)
+            serie = objetos(db.execute(base_mes + ''' , valores_grafico AS (
+                SELECT I.dia, I.codigo_vendedor, I.vendedor_nome, I.tipo,
+                    coalesce(P.liquido,0) AS liquido, coalesce(P.devolucao,0) AS devolucao,
+                    coalesce(P.venda,0) AS venda,
+                    coalesce(try_cast(json_extract_string(P.registro,'$.valordescontoitem') AS DECIMAL(26,4)),0) AS desconto
+                FROM itens_dashboard I JOIN produtos P
+                    ON P.tipo=I.tipo AND P.documento=I.documento AND P.movimento=I.movimento AND P.dia=I.dia
+                WHERE P.dia>=? AND P.dia<=?
+                QUALIFY row_number() OVER (PARTITION BY I.tipo,I.documento,I.movimento ORDER BY P.registro)=1
+            )
+            SELECT dia,codigo_vendedor AS codigo,min(vendedor_nome) AS nome,
+                sum(CASE WHEN tipo=1 THEN -abs(coalesce(nullif(devolucao,0),liquido))
+                         ELSE coalesce(nullif(abs(liquido),0),greatest(0,abs(venda)-abs(desconto)))-abs(devolucao)
+                    END) AS realizado
+            FROM valores_grafico GROUP BY dia,codigo_vendedor ORDER BY dia,codigo_vendedor''', [*args_mes, desde, ate]))
+    return {'indicadores': tot, 'vendedores': por_vendedor, 'serie_diaria': serie}
+
+
 def gravar_resumo(db):
     base, args = base_painel(None, None, [])
     total, produtos = consultar_sem_giro(db, base, args, '', '', listar=True)
@@ -422,10 +468,13 @@ def gravar_resumo(db):
 
 
 def consultar(db, *, aba, empresa, inicio, fim, vendedores, busca, marca, tipo, codigo, limit, offset,
-              busca_top='', movimento=None, ordem='data_faturamento', direcao='desc', cliente='', tipo_base=None):
+              busca_top='', movimento=None, ordem='data_faturamento', direcao='desc', cliente='', tipo_base=None,
+              mes_grafico=None):
     if aba == 'receita':
         return consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca.strip().lower(),
                                  movimento, ordem, direcao, limit, offset)
+    if aba == 'dashboard':
+        return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico)
     base, args = base_painel(inicio, fim, vendedores, movimento)
     termo = tirar_acentos(busca.strip())
     marca = marca.strip().upper()

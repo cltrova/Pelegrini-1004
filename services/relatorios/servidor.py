@@ -34,7 +34,7 @@ ROTA_PRODUTIVIDADE = '/interno/relatorios/produtividade'
 FILTROS_PRODUTIVIDADE = {'cod_empresa_bi','cod_empresa','data_ini','data_fim','visao','offset','limit','versao'}
 PARAMETROS = {'cod_empresa_bi', 'inicio', 'fim', 'offset', 'limit', 'versao'}
 FILTROS_PAINEL = {'painel', 'vendedores', 'busca', 'busca_top', 'marca', 'tipo', 'codigo', 'movimento',
-                 'ordem', 'direcao', 'cliente', 'tipo_base'}
+                 'ordem', 'direcao', 'cliente', 'tipo_base', 'mes_grafico'}
 FILTROS_ESTOQUE = {'cod_empresa','recorte','painel', 'cod_empresa_bi', 'periodo_meses', 'marca', 'grupo', 'filial'}
 FILTROS_ESTOQUE_RETROATIVO = {'cod_empresa_bi', 'cod_empresa', 'data_estoque'}
 FILTROS_DRE = {'cod_empresa_bi', 'cod_empresa', 'inicio', 'fim'}
@@ -109,22 +109,28 @@ def filtros_painel(params):
     busca_top = params.get('busca_top', '')
     tipo = int(params.get('tipo', '2'))
     movimento = int(params['movimento']) if 'movimento' in params else None
-    filtros_receita = params.keys() & {'ordem', 'direcao', 'cliente', 'tipo_base'}
+    filtros_receita = params.keys() & {'ordem', 'direcao', 'tipo_base'}
     ordem, direcao = params.get('ordem', 'data_faturamento'), params.get('direcao', 'desc')
     cliente = params.get('cliente', '').strip()
     tipo_base = int(params['tipo_base']) if 'tipo_base' in params else None
+    mes_grafico = params.get('mes_grafico')
+    if mes_grafico is not None:
+        if aba != 'dashboard' or not fullmatch(r'[0-9]{4}-[0-9]{2}', mes_grafico):
+            raise ValueError('Mês de referência inválido')
+        date.fromisoformat(mes_grafico + '-01')
     if (not isinstance(vendedores, list) or len(vendedores) > 64 or
             any(not isinstance(v, str) or not 0 < len(v.strip()) <= 64 for v in vendedores) or
             len(busca) > 160 or len(busca_top) > 160 or len(marca) > 200 or len(codigo) > 64 or tipo not in (1, 2)
             or movimento not in (None, 1, 2) or (busca_top and aba != 'top')
             or (filtros_receita and aba != 'receita') or ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc')
-            or tipo_base not in (None, 1, 2) or len(cliente) > 64
+            or tipo_base not in (None, 1, 2) or len(cliente) > 64 or ('cliente' in params and aba not in ('receita', 'dashboard'))
             or (aba == 'receita' and params.keys() & {'marca', 'tipo', 'codigo'})
+            or (aba == 'dashboard' and params.keys() & {'busca', 'marca', 'tipo', 'codigo'})
             or (aba == 'produto' and not codigo)):
         raise ValueError('Filtro do painel de Produtos inválido')
     return dict(aba=aba, vendedores=[v.strip() for v in vendedores],
                 busca=busca, busca_top=busca_top, marca=marca, tipo=tipo, codigo=codigo, movimento=movimento,
-                ordem=ordem, direcao=direcao, cliente=cliente, tipo_base=tipo_base)
+                ordem=ordem, direcao=direcao, cliente=cliente, tipo_base=tipo_base, mes_grafico=mes_grafico)
 
 
 def data(texto):

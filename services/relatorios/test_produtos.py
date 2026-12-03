@@ -75,6 +75,30 @@ class ProdutosTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.base.consultar(dia, dia, 0, 5000)
 
+    def test_dashboard_conta_o_periodo_e_limita_a_serie_ao_mes_escolhido(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='30') | {'cod_pedido': '25', 'cod_cliente': 50, 'valorliquidofinal': Decimal('24')},
+            registro(7, 2, liquido='15') | {'cod_pedido': '25', 'cod_cliente': 50},
+            registro(8, 3, tipo=1, liquido='-7') | {'valordevolucao': Decimal('10'), 'num_cfop': '1.411'},
+            registro(9, 4, dia=date(2026, 12, 1), liquido='20', vendedor=16) | {'cod_pedido': '26', 'cod_cliente': 51},
+        ])
+        self.base.preparar_painel()
+        filtros = dict(aba='dashboard', vendedores=[], busca='', marca='', tipo=2, codigo='', mes_grafico='2026-11')
+        painel = self.base.consultar_painel(None, None, 0, 50, **filtros)
+        self.assertEqual(painel['indicadores'], {
+            'itens': 4, 'clientes': 3, 'pedidos': 2, 'receita_itens': 58, 'devolucoes_itens': 7,
+        })
+        self.assertEqual([(r['codigo'], r['itens']) for r in painel['vendedores']], [('15', 3), ('16', 1)])
+        self.assertEqual([(r['dia'], r['realizado']) for r in painel['serie_diaria']], [(dia, 29)])
+        devolucoes = self.base.consultar_painel(None, None, 0, 50, **filtros, movimento=1)
+        self.assertEqual(devolucoes['serie_diaria'][0]['realizado'], -10)
+        cliente = self.base.consultar_painel(None, None, 0, 50, **filtros, cliente='50')
+        self.assertEqual(cliente['indicadores']['itens'], 2)
+        sem_itens = self.base.consultar_painel(dia, dia, 0, 50, **filtros, cliente='desconhecido')
+        self.assertEqual(sem_itens['indicadores']['clientes'], 0)
+        self.assertEqual(sem_itens['serie_diaria'], [])
+
     def test_exporta_recorte_ordenado_em_abas_sem_gerar_formulas(self):
         dia = date(2026, 11, 24)
         self.base.publicar(self.snapshot(1), [
