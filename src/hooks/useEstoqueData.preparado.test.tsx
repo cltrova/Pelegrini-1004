@@ -177,3 +177,17 @@ it.each([
     && url.includes('periodo_meses=0')
     && JSON.parse(new URL(url, 'https://portal.test').searchParams.get('recorte') || '{}').filial === codigos[0])).toBe(true);
 });
+
+
+it('desliga as fontes antigas do Assistente quando a réplica está ativa', async () => {
+  context.filial = 'chevrolet';
+  vi.stubEnv('VITE_ESTOQUE_ASSISTENTE_PREPARADO', '10041');
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useEstoqueData(3, 'assistente'), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.usaAssistentePreparado).toBe(true));
+  expect(fetcher).not.toHaveBeenCalled();
+});
