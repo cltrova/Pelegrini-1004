@@ -25,6 +25,7 @@ import { giroProductKey, normalizeGiroProducts } from './estoque/normalizeGiroPr
 interface Props {
   busy?: boolean;
   loadError?: string;
+  onRetry?: () => void;
   prepared?: import('@/hooks/estoquePreparado').PreparedGiro;
   onRequestFull?: () => void;
   onQueryChange?: (query: import('@/hooks/estoquePreparado').GiroRecorte) => void;
@@ -118,7 +119,7 @@ function AnalysisEmpty({ children }: { children: string }) {
   return <div className="flex min-h-32 items-center justify-center px-4 text-center text-sm text-muted-foreground" role="status">{children}</div>;
 }
 
-export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent, prepared, onRequestFull, onQueryChange, busy, loadError }: Props) {
+export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent, prepared, onRequestFull, onQueryChange, onRetry, busy, loadError }: Props) {
   const [sortField, setSortField] = useState<keyof GiroProductSummary>('valor_estoque');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [visibleCount, setVisibleCount] = useState(50);
@@ -273,7 +274,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   ), [evolucaoMensal]);
 
   const toggleSort = (field: keyof GiroProductSummary) => {
-    onQueryChange?.({ ordem: field, dir: sortField === field && sortDir === 'desc' ? 'asc' : 'desc' });
+    onQueryChange?.({ ordem: field, dir: sortField === field && sortDir === 'desc' ? 'asc' : 'desc', offset: 0 });
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortField(field); setSortDir('desc'); }
   };
@@ -282,9 +283,16 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
   );
 
-  if (loadError) return <p className="p-4" role="alert">{loadError}</p>;
+  if (loadError) return (
+    <div className="space-y-2 p-4">
+      <p role="alert">{loadError}</p>
+      {onRetry && <Button onClick={onRetry} size="sm" variant="outline">Tentar novamente</Button>}
+    </div>
+  );
   if (busy) return <p className="p-4" role="status">Carregando os dados do giro…</p>;
   const total = prepared?.total ?? sorted.length;
+  const pageSize = 50;
+  const offset = prepared?.offset ?? 0;
   return (
     <TooltipProvider delayDuration={0}>
     <section aria-label="Giro de estoque" className="operational-giro flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -577,7 +585,15 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
             </Table>
           </div>
           </div>
-          {visibleCount < total && (
+          {prepared ? (total > pageSize && (
+            <nav aria-label="Paginação dos produtos do giro" className="flex h-9 shrink-0 items-center justify-center gap-2 border-t border-border/50 py-1">
+              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={offset === 0}
+                onClick={() => onQueryChange?.({ offset: offset - pageSize })}>Anterior</Button>
+              <span className="text-xs text-muted-foreground">{offset + 1}–{offset + sorted.length} de {total}</span>
+              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={offset + sorted.length >= total}
+                onClick={() => onQueryChange?.({ offset: offset + pageSize })}>Próxima</Button>
+            </nav>
+          )) : visibleCount < total && (
             <div className="flex h-9 shrink-0 items-center justify-center gap-2 border-t border-border/50 py-1">
               <span className="text-xs text-muted-foreground">
                 Mostrando {Math.min(visibleCount, sorted.length)} de {total}
@@ -586,12 +602,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => {
-                  const limit = Math.min(visibleCount + 50, total);
-                  if (limit <= 500) onQueryChange?.({ limite: limit });
-                  else onRequestFull?.();
-                  setVisibleCount(limit);
-                }}
+                onClick={() => setVisibleCount(Math.min(visibleCount + 50, total))}
               >
                 Carregar mais 50
               </Button>
@@ -599,11 +610,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => {
-                  if (total <= 500) onQueryChange?.({ limite: total });
-                  else onRequestFull?.();
-                  setVisibleCount(total);
-                }}
+                onClick={() => setVisibleCount(total)}
               >
                 Ver todos
               </Button>
