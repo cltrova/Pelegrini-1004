@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { createReportsGateway } from './gateway.ts';
@@ -335,10 +336,12 @@ test('o Assistente calcula contexto e pagina os insights sem expor o catálogo b
     consultas++;
     assert.equal(req.url, '/interno/relatorios/estoque-assistente?cod_empresa_bi=10041');
     assert.equal(req.headers.authorization, `Bearer ${shared}`);
-    res.writeHead(200, { 'X-Data-As-Of': origem, 'X-Data-Version': '5:9:10' }).end(JSON.stringify({
+    const corpo = gzipSync(JSON.stringify({
       estoque: [[2, 10, 'Chevrolet', 'Rolamento', 'GM', 'Grupo', '1', 'A', 0, 0, 25, null, null, null]],
       giro: [[2, 10, new Date(Date.now() - 86_400_000).toISOString(), 3, 75, 0, 0, 0]],
     }));
+    res.writeHead(200, { 'X-Data-As-Of': origem, 'X-Data-Version': '5:9:10',
+      'Content-Encoding': 'gzip', 'Content-Length': corpo.length, Connection: 'close' }).end(corpo);
   }));
   const port = await listen(t, createReportsGateway(shared, fonte, env, portal('master')));
   const endpoint = `http://127.0.0.1:${port}/api/operacional/preparado/estoque?cod_empresa_bi=10041&painel=assistente`;

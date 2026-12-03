@@ -1,3 +1,5 @@
+import { get, type IncomingMessage } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import {
   buildContext, type StockAssistantMovement, type StockAssistantProduct,
 } from '../../src/components/operacional/estoque/assistantContext.ts';
@@ -42,17 +44,31 @@ function vigente(origem: string) {
 
 async function carregar(porta: number, token: string, empresa: string) {
   const busca = new URLSearchParams({ cod_empresa_bi: empresa });
-  const resposta = await fetch(`http://127.0.0.1:${porta}/interno/relatorios/estoque-assistente?${busca}`, {
-    headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip' },
-    signal: AbortSignal.timeout(5_000),
+  const resposta = await new Promise<IncomingMessage>((resolve, reject) => {
+    const consulta = get(`http://127.0.0.1:${porta}/interno/relatorios/estoque-assistente?${busca}`, {
+      headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Connection: 'close' },
+      signal: AbortSignal.timeout(7_000),
+    }, resolve);
+    consulta.on('error', reject);
   });
-  const origem = resposta.headers.get('X-Data-As-Of') ?? '';
-  const versao = resposta.headers.get('X-Data-Version') ?? '';
-  if (!resposta.ok || !vigente(origem) || !versao) {
-    await resposta.body?.cancel();
+  const origem = String(resposta.headers['x-data-as-of'] ?? '');
+  const versao = String(resposta.headers['x-data-version'] ?? '');
+  if (resposta.statusCode !== 200 || !vigente(origem) || !versao) {
+    resposta.resume();
     throw new Error('Dados do Assistente indisponíveis');
   }
-  const { estoque, giro } = normalizar(await resposta.json() as Fonte, Number(empresa));
+  const gzip = resposta.headers['content-encoding'] === 'gzip';
+  const limite = (gzip ? 12 : 64) * 1024 * 1024;
+  const partes: Buffer[] = [];
+  let tamanho = 0;
+  for await (const parte of resposta) {
+    tamanho += parte.length;
+    if (tamanho > limite) throw new Error('A resposta do Assistente excedeu o limite');
+    partes.push(parte);
+  }
+  const recebido = Buffer.concat(partes, tamanho);
+  const corpo = gzip ? gunzipSync(recebido, { maxOutputLength: 64 * 1024 * 1024 }) : recebido;
+  const { estoque, giro } = normalizar(JSON.parse(corpo.toString('utf8')) as Fonte, Number(empresa));
   const agora = new Date();
   return {
     origem, versao, contexto: buildContext(estoque, giro, agora),
