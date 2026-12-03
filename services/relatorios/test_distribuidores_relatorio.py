@@ -67,6 +67,15 @@ class DistribuidoresRelatorioTest(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 consultar(estoque, movimento, inicio, date(2026, 11, 20))
+            dia = date(2026, 11, 20)
+            with patch('distribuidores_relatorio.posicao_no_dia', return_value=[
+                ('2026-11', 'ZF', '1', 'Pesado', 1_450_000, 1_550_000),
+            ]) as calcular:
+                parcial = consultar(estoque, movimento, inicio, dia, marcas=('ZF',),
+                                    pedidos_abertos=False, fontes_estoque=(estoque, movimento))
+            self.assertEqual(calcular.call_args.args[:4], (estoque, movimento, dia, 'estoque-1'))
+            self.assertEqual(parcial['dados'][0]['valor_estoque'], 155)
+            self.assertEqual(parcial['dados'][0]['valor_vendas'], 100)
 
             self._validar_http(estoque, movimento)
 

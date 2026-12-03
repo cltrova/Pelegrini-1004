@@ -459,8 +459,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     marcas = tuple(params['marcas'].split(',')) if 'marcas' in params else MARCAS
                     chave = (base, 'distribuidores', tuple(sorted((k,v) for k,v in params.items() if k != 'versao')))
                     resultado = cache_distribuidores.obter(chave, lambda: consultar_distribuidores(
-                        *base, inicio, fim, marcas=marcas, operacao_de=int(params.get('operacao_de', '0')),
+                        *base[:2], inicio, fim, marcas=marcas, operacao_de=int(params.get('operacao_de', '0')),
                         operacao_ate=int(params.get('operacao_ate', '99999')), instante=datetime.now(timezone.utc),
+                        fontes_estoque=base[2:] or None,
                         **{nome: valor == 'true' for nome, valor in opcoes.items()}))
                     if versao and versao != resultado['versao']:
                         raise VersaoTrocada('Abra o relatório com as fontes atuais')
@@ -589,6 +590,7 @@ def main():
     parser.add_argument('--somente-estoque-retroativo', action='store_true')
     parser.add_argument('--distribuidores-estoque', type=Path)
     parser.add_argument('--distribuidores-movimentos', type=Path)
+    parser.add_argument('--distribuidores-fontes-estoque', nargs=2, type=Path, metavar=('CENTRAL', 'RETROATIVO'))
     parser.add_argument('--preparar-distribuidores', nargs=4, type=Path,
                         metavar=('DESTINO', 'CENTRAL', 'ESTOQUE', 'TITULOS'))
     parser.add_argument('--somente-dre', action='store_true')
@@ -603,8 +605,10 @@ def main():
     if options.distribuidores_estoque or options.distribuidores_movimentos:
         if not (options.distribuidores_estoque and options.distribuidores_movimentos):
             parser.error('Informe as duas fontes preparadas de Distribuidores')
+        fontes = (options.distribuidores_estoque, options.distribuidores_movimentos,
+                  *(options.distribuidores_fontes_estoque or ()))
         with servidor({}, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      distribuidores=(options.distribuidores_estoque, options.distribuidores_movimentos)) as api:
+                      distribuidores=fontes) as api:
             api.serve_forever()
         return
     if options.resumo_pedidos_diretorio:

@@ -3,20 +3,27 @@ import argparse
 from calendar import monthrange
 from collections import defaultdict
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
 
-from distribuidores_estoque import FUSO, MARCAS, _abrir
+from distribuidores_estoque import FUSO, MARCAS, _abrir, posicao_no_dia
 from historico import RelatorioVencido, VALIDADE
 
 
 def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias, pedidos_abertos,
-            imputar_transferencia_venda):
+            imputar_transferencia_venda, parcial):
     db.row_factory = sqlite3.Row
     campo_custo = 'custo_x10000' if pedidos_abertos else 'custo_sem_pedidos_x10000'
+    if parcial is not None:
+        db.execute('CREATE TEMP TABLE fechamento AS SELECT * FROM posicoes.estoque_mensal WHERE 0')
+        db.executemany('INSERT INTO fechamento VALUES (?,?,?,?,?,?)', parcial)
+    posicoes = ('''SELECT * FROM posicoes.estoque_mensal WHERE mes <> substr(:fim,1,7)
+                  UNION ALL SELECT * FROM fechamento''' if parcial is not None
+                else 'SELECT * FROM posicoes.estoque_mensal')
     return db.execute(f'''WITH
+        posicoes_periodo AS ({posicoes}),
         movimentos AS (
             SELECT substr(dia,1,7) mes,marca,cod_grupo,grupo,
                 SUM(venda_x10000) vendas,SUM(devolucao_x10000) devolucoes,
@@ -30,7 +37,7 @@ def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias, 
                     OR (:imputar_transferencia_venda AND transferencia=2))
             GROUP BY 1,2,3,4
         ), estoque AS (
-            SELECT * FROM posicoes.estoque_mensal
+            SELECT * FROM posicoes_periodo
             WHERE mes BETWEEN substr(:inicio,1,7) AND substr(:fim,1,7)
                 AND marca IN (SELECT value FROM json_each(:marcas))
         ), chaves AS (
@@ -39,7 +46,7 @@ def _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias, 
         ), grupos_estoque AS (
             SELECT DISTINCT marca,cod_grupo,grupo FROM posicoes.estoque_mensal
         ), meses_estoque AS (
-            SELECT DISTINCT mes FROM posicoes.estoque_mensal
+            SELECT DISTINCT mes FROM posicoes_periodo
             WHERE mes BETWEEN substr(:inicio,1,7) AND substr(:fim,1,7)
         )
         SELECT K.*,
@@ -111,8 +118,9 @@ def _indicadores(linhas, inicio, fim):
 
 
 def consultar(estoque, movimentos, inicio, fim, *, marcas=MARCAS, operacao_de=0, operacao_ate=99999,
-              transferencias=False, pedidos_abertos=True, imputar_transferencia_venda=False, instante=None):
-    """Consulta o candidato para fechamentos mensais e o mês corrente preparado."""
+              transferencias=False, pedidos_abertos=True, imputar_transferencia_venda=False, instante=None,
+              fontes_estoque=None):
+    """Consulta fechamentos mensais e calcula o último fechamento quando a data é intermediária."""
     if (type(inicio) is not date or type(fim) is not date or inicio.year < 1753 or fim < inicio
             or len(set(marcas)) != len(marcas) or not marcas or set(marcas) - set(MARCAS)
             or type(operacao_de) is not int or type(operacao_ate) is not int
@@ -134,10 +142,15 @@ def consultar(estoque, movimentos, inicio, fim, *, marcas=MARCAS, operacao_de=0,
             if instante is not None and not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
                 raise RelatorioVencido('O relatório de Distribuidores venceu')
             ultima_posicao = datetime.fromisoformat(posicao[2]).date() if posicao[2] else origem_posicao.astimezone(FUSO).date()
-            if fim > ultima_posicao or (fim.day != monthrange(fim.year, fim.month)[1] and fim != ultima_posicao):
+            if fim > ultima_posicao:
                 raise ValueError('A posição de estoque do último mês exige um fechamento preparado')
+            parcial = None
+            if fim.day != monthrange(fim.year, fim.month)[1] and fim != ultima_posicao:
+                if fontes_estoque is None:
+                    raise ValueError('A posição de estoque do último mês exige um fechamento preparado')
+                parcial = posicao_no_dia(*fontes_estoque, fim, posicao[1], instante or datetime.now(timezone.utc))
             linhas = _linhas(db, inicio, fim, marcas, operacao_de, operacao_ate, transferencias,
-                            pedidos_abertos, imputar_transferencia_venda)
+                            pedidos_abertos, imputar_transferencia_venda, parcial)
     except sqlite3.Error as erro:
         raise RelatorioVencido('O relatório de Distribuidores não está disponível') from erro
     return {'dados': _indicadores(linhas, inicio, fim), 'origem': origem,

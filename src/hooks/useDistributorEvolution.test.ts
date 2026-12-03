@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildDistributorEvolutionPath } from './useDistributorEvolution';
+import { buildDistributorEvolutionPath, buildPreparedDistributorEvolutionPath } from './useDistributorEvolution';
 
 describe('buildDistributorEvolutionPath', () => {
   it('envia o contrato oficial da analise de distribuidores', () => {
@@ -23,5 +23,31 @@ describe('buildDistributorEvolutionPath', () => {
     expect(query.get('considerar_pedidos_abertos')).toBe('true');
     expect(query.get('operacao_fiscal_ini')).toBe('0');
     expect(query.get('operacao_fiscal_fim')).toBe('99999');
+  });
+
+  it('encaminha todos os filtros para o relatório preparado', () => {
+    const path = buildPreparedDistributorEvolutionPath({
+      dataInicio: '2001-04-01',
+      dataFim: '2026-11-20',
+      marcas: ['ZF', 'MIC'],
+      considerarPedidosAbertos: false,
+      considerarTransferenciaCompra: true,
+      imputarTransferenciaVenda: true,
+      operacaoFiscalInicial: 7,
+      operacaoFiscalFinal: 8,
+    });
+    const [rota, query] = path.split('?');
+    expect(rota).toBe('/api/operacional/preparado/distribuidores');
+    expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+      cod_empresa_bi: '1004',
+      inicio: '2001-04-01',
+      fim: '2026-11-20',
+      marcas: 'ZF,MIC',
+      pedidos_abertos: 'false',
+      transferencias: 'true',
+      imputar_transferencia_venda: 'true',
+      operacao_de: '7',
+      operacao_ate: '8',
+    });
   });
 });

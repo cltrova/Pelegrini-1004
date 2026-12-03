@@ -19,7 +19,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { formatCalendarDate, formatCurrency } from '@/utils/formatters';
-import { useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
+import { distribuidoresPreparados, useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import {
   buildClosedMonthsRange,
@@ -182,13 +182,13 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
   const query = useDistributorEvolution(filters, active);
   const productsQuery = useComercialProdutos(
     { periodo: { inicio: filters.dataInicio, fim: filters.dataFim }, ignorarEquipePadrao: true },
-    { enabled: active && Boolean(query.error), keepPreviousData: false },
+    { enabled: active && !distribuidoresPreparados && Boolean(query.error), keepPreviousData: false },
   );
   const previewRows = useMemo(() => buildDistributorRowsFromProducts(
     productsQuery.produtos as Array<Record<string, unknown>>,
     { dataInicio: filters.dataInicio, dataFim: filters.dataFim, marcas: filters.marcas },
   ), [filters.dataFim, filters.dataInicio, filters.marcas, productsQuery.produtos]);
-  const isPreview = Boolean(query.error && previewRows.length);
+  const isPreview = !distribuidoresPreparados && Boolean(query.error && previewRows.length);
   const rows = useMemo(() => isPreview ? previewRows : query.data ?? [], [isPreview, previewRows, query.data]);
   const activeMetric = isPreview && !previewSupports(metric) ? 'valor_vendas' : metric;
   const evolution = useMemo(() => buildDistributorEvolution(rows), [rows]);
@@ -230,7 +230,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
     setFiltersOpen(false);
   };
 
-  const showInitialLoading = (query.isLoading || (query.error && productsQuery.isLoading)) && rows.length === 0;
+  const showInitialLoading = (query.isLoading || (!distribuidoresPreparados && query.error && productsQuery.isLoading)) && rows.length === 0;
   const hasFilters = filters.marcas.length !== initialFilters.marcas.length
     || filters.dataInicio !== initialFilters.dataInicio
     || filters.dataFim !== initialFilters.dataFim

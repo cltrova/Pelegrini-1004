@@ -17,6 +17,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
   ['/api/operacional/preparado/estoque-retroativo', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque-retroativo' }],
+  ['/api/operacional/preparado/distribuidores', { module: 'modulo_operacional', upstream: '/interno/relatorios/distribuidores' }],
   ['/api/financeiro/preparado/dre', { module: 'modulo_dre', upstream: '/interno/relatorios/dre' }],
   ['/api/financeiro/preparado/resultado-dfc', { module: 'modulo_variacao', upstream: '/interno/relatorios/resultado-dfc' }],
   ['/api/financeiro/preparado/resumo', { module: 'modulo_resumo', upstream: '/interno/relatorios/resumo-financeiro' }],
@@ -31,6 +32,7 @@ export function createReportsGateway(token: string, port: number, env = process.
   const productsPort = Number(env.RELATORIOS_PRODUTOS_PORT ?? port);
   const stockPort = Number(env.RELATORIOS_ESTOQUE_PORT ?? port);
   const retroactiveStockPort = Number(env.RELATORIOS_ESTOQUE_RETROATIVO_PORT ?? 8338);
+  const distributorsPort = Number(env.RELATORIOS_DISTRIBUIDORES_PORT ?? 8360);
   const drePort = Number(env.RELATORIOS_DRE_PORT ?? 8340);
   const pendingOrdersPort = Number(env.RELATORIOS_PEDIDOS_ABERTOS_PORT ?? 8342);
   const invoicedOrdersPort = Number(env.RELATORIOS_PEDIDOS_FATURADOS_PORT ?? 8348);
@@ -41,6 +43,7 @@ export function createReportsGateway(token: string, port: number, env = process.
       !Number.isSafeInteger(productsPort) || productsPort < 1024 || productsPort > 65535 ||
       !Number.isSafeInteger(stockPort) || stockPort < 1024 || stockPort > 65535 ||
       !Number.isSafeInteger(retroactiveStockPort) || retroactiveStockPort < 1024 || retroactiveStockPort > 65535 ||
+      !Number.isSafeInteger(distributorsPort) || distributorsPort < 1024 || distributorsPort > 65535 ||
       !Number.isSafeInteger(drePort) || drePort < 1024 || drePort > 65535 ||
       !Number.isSafeInteger(pendingOrdersPort) || pendingOrdersPort < 1024 || pendingOrdersPort > 65535 ||
       !Number.isSafeInteger(invoicedOrdersPort) || invoicedOrdersPort < 1024 || invoicedOrdersPort > 65535 ||
@@ -88,12 +91,14 @@ export function createReportsGateway(token: string, port: number, env = process.
       route.upstream === '/interno/relatorios/vendas-perdidas';
     const productivity = route.upstream === '/interno/relatorios/produtividade';
     const retroactiveStock = route.upstream === '/interno/relatorios/estoque-retroativo';
+    const distributors = route.upstream === '/interno/relatorios/distribuidores';
     const resultadoDfc = route.upstream === '/interno/relatorios/resultado-dfc';
     const livroContabil = route.upstream === '/interno/relatorios/dre' || resultadoDfc;
     const pendingOrders = route.upstream === '/interno/relatorios/pedidos-abertos';
     const invoicedOrders = route.upstream === '/interno/relatorios/pedidos-faturados';
     const commissions = route.upstream === '/interno/relatorios/comissoes';
     const resumo = route.upstream === '/interno/relatorios/resumo-financeiro';
+    if (distributors && company !== '1004') return fail(422, 'INVALID_FILTER');
     if (productivity && (company !== '10041' || target.searchParams.getAll('cod_empresa').length !== 1 ||
         !['2', '3'].includes(target.searchParams.get('cod_empresa') ?? ''))) return fail(422, 'INVALID_FILTER');
     if (pendingOrders || invoicedOrders || commissions || resultadoDfc || resumo) {
@@ -139,6 +144,7 @@ export function createReportsGateway(token: string, port: number, env = process.
 
     const destination = produtos ? productsPort : quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : invoicedOrders ? invoicedOrdersPort : commissions ? commissionsPort : resumo ? resumoPort
+      : distributors ? distributorsPort
       : route.module === 'modulo_operacional' ? stockPort : port;
     if (exportacao && !usuario) return fail(401, 'UNAUTHORIZED');
     const upstream = exportacao ? '/interno/relatorios/exportacoes-receita' : route.upstream;

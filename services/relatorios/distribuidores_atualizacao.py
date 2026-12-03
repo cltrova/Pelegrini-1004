@@ -17,11 +17,14 @@ def atualizar_distribuidores(bases, destino, central, retroativo, titulos):
         while not parar.is_set():
             produtos = bases.get(EMPRESA)
             if produtos is not None:
+                fonte = 'estoque'
                 try:
                     preparar_estoque(central, retroativo, destino / 'estoque-mensal.sqlite')
+                    fonte = 'movimentos'
                     preparar_com_conexao(central, retroativo, produtos._db, titulos, destino / 'movimentos.sqlite')
                 except Exception as erro:
-                    logger.warning('A atualização de Distribuidores não terminou (%s)', type(erro).__name__)
+                    logger.warning('A atualização de %s de Distribuidores não terminou (%s)', fonte,
+                                   getattr(erro, 'sqlite_errorname', type(erro).__name__))
             parar.wait(12)
 
     thread = Thread(target=executar, name='preparar-distribuidores')

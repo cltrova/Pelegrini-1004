@@ -94,8 +94,7 @@ def _custo(saldo, fornecedor):
     return int(valor.scaleb(4)) if valor is not None else 0
 
 
-def custos_por_grupo(db, catalogo, instante):
-    origem, versao = estado_retroativo(db, EMPRESA, instante)
+def _estoque_atual(db, catalogo):
     dados_filiais = db.execute("SELECT registros FROM dimensoes WHERE tabela='empresas_custo_medio'").fetchone()
     if dados_filiais is None:
         raise RelatorioVencido('Filiais de custo ainda não preparadas')
@@ -106,6 +105,33 @@ def custos_por_grupo(db, catalogo, instante):
         raise RelatorioVencido('Catálogo e Estoque Retroativo divergem na lista de produtos')
     atuais = {p: Decimal(atual) if atual is not None else ZERO
               for p, (vinculo, atual) in produtos.items() if vinculo is None or atual is not None}
+    return filial_custo, atuais
+
+
+def _recuar_estoque(db, filial_custo, atuais, ajustes, corte):
+    posteriores = saldo_posterior(db, FILIAL, corte)
+    saldos = {p: s for p, atual in atuais.items() if (s := atual - posteriores.get(p, ZERO))}
+    custos = custos_historicos(db, FILIAL, filial_custo, corte, list(saldos.keys() | ajustes.keys()))
+    return saldos, {p: campos[0] for p, campos in custos.items()}
+
+
+def _agrupar_custos(mes, catalogo, saldos, ajustes, fornecedores):
+    grupos = defaultdict(int)
+    for produto, saldo in saldos.items():
+        grupos[catalogo[produto]] += _custo(saldo, fornecedores.get(produto))
+    diferencas = defaultdict(int)
+    for produto, quantidade in ajustes.items():
+        saldo = saldos.get(produto, ZERO)
+        fornecedor = fornecedores.get(produto)
+        diferencas[catalogo[produto]] += _custo(saldo + quantidade, fornecedor) - _custo(saldo, fornecedor)
+    for grupo in sorted(grupos.keys() | diferencas.keys()):
+        com_pedidos = grupos[grupo]
+        yield mes, *grupo, com_pedidos, com_pedidos + diferencas[grupo]
+
+
+def custos_por_grupo(db, catalogo, instante):
+    origem, versao = estado_retroativo(db, EMPRESA, instante)
+    filial_custo, atuais = _estoque_atual(db, catalogo)
     primeiro = db.execute('SELECT MIN(mes) FROM saldo_mensal WHERE filial=?', (FILIAL,)).fetchone()[0]
     if primeiro is None:
         raise RelatorioVencido('Estoque Retroativo sem período para Distribuidores')
@@ -127,10 +153,7 @@ def custos_por_grupo(db, catalogo, instante):
         for mes, corte in _cortes(primeiro, agora_local):
             _acumular_pedidos(ajustes, pedidos_mensais[mes])
             if corte == agora_local:
-                posteriores = saldo_posterior(db, FILIAL, corte)
-                saldos = {p: s for p, atual in atuais.items() if (s := atual - posteriores.get(p, ZERO))}
-                custos = custos_historicos(db, FILIAL, filial_custo, corte, list(saldos.keys() | ajustes.keys()))
-                fornecedores = {p: campos[0] for p, campos in custos.items()}
+                saldos, fornecedores = _recuar_estoque(db, filial_custo, atuais, ajustes, corte)
             else:
                 for produto, saldo in saldos_mensais[mes]:
                     if saldo:
@@ -138,23 +161,36 @@ def custos_por_grupo(db, catalogo, instante):
                     else:
                         saldos.pop(produto, None)
                 fornecedores.update(custos_mensais[mes])
-            grupos = defaultdict(int)
-            for produto, saldo in saldos.items():
-                grupos[catalogo[produto]] += _custo(saldo, fornecedores.get(produto))
-            diferencas = defaultdict(int)
-            for produto, quantidade in ajustes.items():
-                saldo = saldos.get(produto, ZERO)
-                fornecedor = fornecedores.get(produto)
-                diferencas[catalogo[produto]] += _custo(saldo + quantidade, fornecedor) - _custo(saldo, fornecedor)
-            for grupo in sorted(grupos.keys() | diferencas.keys()):
-                com_pedidos = grupos[grupo]
-                yield mes, *grupo, com_pedidos, com_pedidos + diferencas[grupo]
+            yield from _agrupar_custos(mes, catalogo, saldos, ajustes, fornecedores)
 
     return origem, versao, linhas()
 
 
 def _abrir(arquivo):
     return sqlite3.connect(arquivo.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)
+
+
+def _origem_e_versao(catalogo, estoque, instante):
+    versao_catalogo, origem_catalogo = estado_catalogo(catalogo, EMPRESA, instante)
+    origem_estoque, versao_estoque = estado_retroativo(estoque, EMPRESA, instante)
+    identidade, = catalogo.execute('SELECT identidade FROM estado WHERE empresa=?', (EMPRESA,)).fetchone()
+    return min(origem_estoque, origem_catalogo), f'v2:{identidade}:{versao_catalogo}:{versao_estoque}'
+
+
+def posicao_no_dia(central, retroativo, dia, versao, instante):
+    corte = datetime.combine(dia, time.max)
+    with closing(_abrir(central)) as catalogo_db, closing(_abrir(retroativo)) as estoque:
+        catalogo_db.execute('BEGIN')
+        estoque.execute('BEGIN')
+        if _origem_e_versao(catalogo_db, estoque, instante)[1] != versao:
+            raise RelatorioVencido('A posição mensal de Distribuidores está sendo atualizada')
+        catalogo = _catalogo(catalogo_db)
+        filial_custo, atuais = _estoque_atual(estoque, catalogo)
+        ajustes = {}
+        for linhas in _devolucao_dos_pedidos(estoque, atuais, corte).values():
+            _acumular_pedidos(ajustes, linhas)
+        saldos, fornecedores = _recuar_estoque(estoque, filial_custo, atuais, ajustes, corte)
+        return list(_agrupar_custos(dia.isoformat()[:7], catalogo, saldos, ajustes, fornecedores))
 
 
 def preparar(central, retroativo, saida, *, instante=None):
@@ -165,11 +201,8 @@ def preparar(central, retroativo, saida, *, instante=None):
     with closing(_abrir(central)) as catalogo, closing(_abrir(retroativo)) as estoque:
         catalogo.execute('BEGIN')
         estoque.execute('BEGIN')
-        versao_catalogo, origem_catalogo = estado_catalogo(catalogo, EMPRESA, instante)
-        origem_estoque, versao_estoque = estado_retroativo(estoque, EMPRESA, instante)
-        identidade, = catalogo.execute('SELECT identidade FROM estado WHERE empresa=?', (EMPRESA,)).fetchone()
-        origem = min(origem_estoque, origem_catalogo).isoformat()
-        versao = f'v2:{identidade}:{versao_catalogo}:{versao_estoque}'
+        origem_dados, versao = _origem_e_versao(catalogo, estoque, instante)
+        origem = origem_dados.isoformat()
         with closing(sqlite3.connect(saida, timeout=4)) as destino, destino:
             destino.execute('PRAGMA journal_mode=WAL')
             destino.execute('BEGIN IMMEDIATE')
