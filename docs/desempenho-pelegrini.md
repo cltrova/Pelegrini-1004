@@ -752,3 +752,16 @@ A versão 2.14.5 usa os ajustes da réplica de Produtos na receita de Metas. O h
 A atualização de Faturados registra a revisão do conteúdo na mesma transação das notas, metas e marcador. A Carteira e a Geografia históricas reaproveitam os resultados quando a verificação na origem avança sem alterar as notas ou metas. Em uma cópia parcial da Chevrolet até junho de 2010, com 292.670 fatos, as consultas locais de Carteira, Dashboard, Metas e Geografia levaram entre 0,434 e 1,216 s. Esse ensaio usou apenas os anos já copiados.
 
 A VPS passou a manter a série diária dos itens de Produtos. O atualizador recalcula os dias de origem e de destino quando uma nota é movida e conserva os grupos mensais ao abrir Detalhes com todo o histórico. A série de novembro e os indicadores coincidiram com a consulta diária anterior nas duas casas. A API interna leu a série integral em 0,959 s na Transmissão e 1,918 s na Chevrolet. A versão pública 2.14.7 abriu Detalhes no navegador Master da Transmissão em 2,854 s, usando as consultas preparadas de Produtos, Faturados e Comissões. A opção da Chevrolet aguarda a conclusão de Faturados.
+
+#### Reteste do Resumo Financeiro nas duas casas
+
+Na versão 2.14.7, a sessão Master abriu as seis abas do Resumo Financeiro sem restringir o período. O Diagnóstico, Em Aberto, Análise de Cliente, Faturado a Receber e a fila do Agente receberam HTTP 200 das rotas preparadas. A fila mostrou a tabela sem disparar uma cobrança. O Acompanhamento consultou as intervenções pela integração existente, com o limite de 200 registros.
+
+| Aba | Chevrolet | Transmissão |
+| --- | ---: | ---: |
+| Diagnóstico | 0,947 s | 1,016 s |
+| Em Aberto | 2,238 s | 2,347 s |
+| Análise de Cliente | 1,063 s | 0,885 s |
+| Faturado a Receber | 3,197 s | 3,216 s |
+| Agente, primeira abertura da fila | 1,386 s | 0,880 s |
+| Acompanhamento | 0,706 s | 0,699 s |
