@@ -353,10 +353,15 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
-            if (usar_preparada and visao in ARQUIVOS and not vendedores and versao is None
+            if (usar_preparada and visao in ARQUIVOS and (not vendedores or visao == 'metas') and versao is None
                     and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
                 salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao)
                 if salvo is not None:
+                    if vendedores:
+                        selecionados = set(vendedores)
+                        dados = salvo['dados']
+                        salvo['dados'] = {**dados, 'vendedores': [v for v in dados['vendedores']
+                                                                 if v['codigo'] in selecionados]}
                     return salvo
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])

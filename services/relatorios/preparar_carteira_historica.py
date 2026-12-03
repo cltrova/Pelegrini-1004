@@ -1,4 +1,4 @@
-"""Prepara na VPS a Carteira e a Geografia de todo o histórico."""
+"""Prepara na VPS a Carteira, a Geografia e as Metas de todo o histórico."""
 from contextlib import closing
 from datetime import date, datetime, timezone
 import json
@@ -14,7 +14,7 @@ from historico import RelatorioVencido, VALIDADE, linhas_json
 
 INICIO = date(1753, 1, 1)
 FUSO = ZoneInfo('America/Sao_Paulo')
-ARQUIVOS = {'clientes': 'carteira', 'geografia': 'geografia'}
+ARQUIVOS = {'clientes': 'carteira', 'geografia': 'geografia', 'metas': 'metas'}
 
 
 def _arquivo(diretorio, empresa, filial, visao):

@@ -234,7 +234,7 @@ class CarregarFaturadosTest(TestCase):
                 db.execute('CREATE TABLE versao_fatos (id INTEGER PRIMARY KEY, revisao TEXT)')
                 db.execute("INSERT INTO versao_fatos VALUES (1, 'versao-inicial')")
             preparar_carteira(diretorio, '10041', 2, fim_carteira)
-            for visao in ('clientes', 'geografia'):
+            for visao in ('clientes', 'geografia', 'metas'):
                 salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, visao)
                 resposta_cache = consultar(diretorio, '10041', 2, visao=visao,
                                            inicio=INICIO, fim=fim_carteira, agora=agora)
@@ -242,6 +242,11 @@ class CarregarFaturadosTest(TestCase):
                 self.assertEqual(salvo, resposta_cache)
                 self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora, visao))
                 self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61), visao))
+            metas_salvas = consultar(diretorio, '10041', 2, visao='metas', inicio=INICIO,
+                                     fim=fim_carteira, vendedores=['99'], agora=agora)['dados']
+            metas_totais = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, 'metas')['dados']
+            self.assertEqual(metas_salvas['vendedores'], [])
+            self.assertEqual(metas_salvas['vendedoresDisponiveis'], metas_totais['vendedoresDisponiveis'])
             with closing(sqlite3.connect(diretorio/'faturados-10041-2.sqlite')) as db, db:
                 db.execute('UPDATE estado SET watermark=3')
             with patch('consulta_pedidos_faturados.consultar', side_effect=AssertionError):
