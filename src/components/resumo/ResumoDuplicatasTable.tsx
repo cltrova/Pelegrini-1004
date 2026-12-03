@@ -18,9 +18,19 @@ import { cn } from '@/lib/utils';
 
 interface Props {
   duplicatas: DuplicataAgregada[];
+  paginaRemota?: {
+    pagina: number;
+    total: number;
+    aberto: number;
+    recebido: number;
+    ordem: SortKey;
+    direcao: SortDir;
+    selecionar: (pagina: number) => void;
+    ordenar: (ordem: SortKey, direcao: SortDir) => void;
+  };
 }
 
-type SortKey = 'cliente' | 'valor' | 'dataVencimento' | 'diasAtraso' | 'situacao';
+type SortKey = 'cliente' | 'valor' | 'dataVencimento' | 'situacao';
 type SortDir = 'asc' | 'desc';
 
 const PAGE_SIZE = 25;
@@ -45,12 +55,15 @@ function SituacaoBadge({ d }: { d: DuplicataAgregada }) {
   }
 }
 
-export function ResumoDuplicatasTable({ duplicatas }: Props) {
-  const [sortKey, setSortKey] = useState<SortKey>('dataVencimento');
-  const [sortDir, setSortDir] = useState<SortDir>('asc');
+export function ResumoDuplicatasTable({ duplicatas, paginaRemota }: Props) {
+  const [ordemLocal, setSortKey] = useState<SortKey>('dataVencimento');
+  const [direcaoLocal, setSortDir] = useState<SortDir>('asc');
   const [page, setPage] = useState(0);
+  const sortKey = paginaRemota?.ordem ?? ordemLocal;
+  const sortDir = paginaRemota?.direcao ?? direcaoLocal;
 
   const sorted = useMemo(() => {
+    if (paginaRemota) return duplicatas;
     const arr = [...duplicatas];
     arr.sort((a, b) => {
       let va: string | number = a[sortKey as keyof DuplicataAgregada] as string | number;
@@ -66,22 +79,29 @@ export function ResumoDuplicatasTable({ duplicatas }: Props) {
       return 0;
     });
     return arr;
-  }, [duplicatas, sortKey, sortDir]);
+  }, [duplicatas, paginaRemota, sortKey, sortDir]);
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const visible = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const total = paginaRemota?.total ?? sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(paginaRemota?.pagina ?? page, totalPages - 1);
+  const visible = paginaRemota ? duplicatas : sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const selecionar = paginaRemota?.selecionar ?? setPage;
 
   const totalsVisible = useMemo(() => {
+    if (paginaRemota) return { aberto: paginaRemota.aberto, recebido: paginaRemota.recebido };
     let aberto = 0, recebido = 0;
     for (const d of sorted) {
       if (d.status === 'PAGO') recebido += d.valorRecebido;
       else aberto += d.valor;
     }
     return { aberto, recebido };
-  }, [sorted]);
+  }, [paginaRemota, sorted]);
 
   const toggleSort = (key: SortKey) => {
+    if (paginaRemota) {
+      paginaRemota.ordenar(key, sortKey === key && sortDir === 'asc' ? 'desc' : 'asc');
+      return;
+    }
     if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     else { setSortKey(key); setSortDir('asc'); }
     setPage(0);
@@ -99,7 +119,7 @@ export function ResumoDuplicatasTable({ duplicatas }: Props) {
   return (
     <EnterpriseDataPanel
       title="Faturado a Receber"
-      description={`${formatInteger(sorted.length)} duplicatas | Aberto ${formatCurrency(totalsVisible.aberto)} | Recebido ${formatCurrency(totalsVisible.recebido)}`}
+      description={`${formatInteger(total)} duplicatas | Aberto ${formatCurrency(totalsVisible.aberto)} | Recebido ${formatCurrency(totalsVisible.recebido)}`}
       actions={<EnterpriseBadge tone="info"><FileText className="h-3 w-3" /> ja faturado | aguarda pagamento</EnterpriseBadge>}
       noPadding
     >
@@ -124,7 +144,7 @@ export function ResumoDuplicatasTable({ duplicatas }: Props) {
               </EnterpriseTr>
             ) : (
               visible.map((d) => (
-                <EnterpriseTr key={d.id}>
+                <EnterpriseTr key={`${d.empresas.join(',')}:${d.id}`}>
                   <EnterpriseTd numeric className="font-mono text-xs">{d.id}</EnterpriseTd>
                   <EnterpriseTd>
                     <div className="font-medium text-sm leading-tight">{d.cliente}</div>
@@ -163,10 +183,10 @@ export function ResumoDuplicatasTable({ duplicatas }: Props) {
             Página {safePage + 1} de {totalPages}
           </p>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage === 0}>
+            <Button aria-label="Página anterior" variant="outline" size="sm" onClick={() => selecionar(safePage - 1)} disabled={safePage === 0}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1}>
+            <Button aria-label="Próxima página" variant="outline" size="sm" onClick={() => selecionar(safePage + 1)} disabled={safePage >= totalPages - 1}>
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>

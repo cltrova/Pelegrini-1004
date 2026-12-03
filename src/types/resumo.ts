@@ -150,6 +150,9 @@ export interface ClienteAnalytics {
   ultimaOperacao: string | null;
 }
 
+export type ClienteRisco = Pick<ClienteAnalytics, 'codCliente' | 'cliente' | 'totalAberto' | 'totalVencido' |
+  'qtdVencidas' | 'atrasoMedioAtual' | 'pontualidadeScore' | 'classificacao'>;
+
 /** Alerta crítico para banner */
 export interface AlertaCritico {
   id: string;

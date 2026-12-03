@@ -18,6 +18,14 @@ import { Badge } from '@/components/ui/badge';
 
 interface Props {
   pedidos: PedidoAberto[];
+  paginaRemota?: {
+    pagina: number;
+    total: number;
+    valor: number;
+    busca: string;
+    selecionar: (pagina: number) => void;
+    buscar: (busca: string) => void;
+  };
 }
 
 const PAGE_SIZE = 15;
@@ -29,38 +37,40 @@ function fmtDate(s: string | null): string {
   return d.toLocaleDateString('pt-BR');
 }
 
-export function PedidosAbertosTable({ pedidos }: Props) {
+export function PedidosAbertosTable({ pedidos, paginaRemota }: Props) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return pedidos;
+    if (paginaRemota || !search.trim()) return pedidos;
     const q = search.toLowerCase();
     return pedidos.filter(
       (p) => p.cliente.toLowerCase().includes(q) || p.codPedido.toLowerCase().includes(q) || p.codCliente.toLowerCase().includes(q),
     );
-  }, [pedidos, search]);
+  }, [pedidos, paginaRemota, search]);
 
-  const sorted = useMemo(() => [...filtered].sort((a, b) => b.diasEmAberto - a.diasEmAberto), [filtered]);
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const visible = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const sorted = useMemo(() => paginaRemota ? filtered : [...filtered].sort((a, b) => b.diasEmAberto - a.diasEmAberto), [filtered, paginaRemota]);
+  const total = paginaRemota?.total ?? sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(paginaRemota?.pagina ?? page, totalPages - 1);
+  const visible = paginaRemota ? pedidos : sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const selecionar = paginaRemota?.selecionar ?? setPage;
 
-  const totalValor = useMemo(() => sorted.reduce((s, p) => s + (p.valor ?? 0), 0), [sorted]);
+  const totalValor = useMemo(() => paginaRemota?.valor ?? sorted.reduce((s, p) => s + (p.valor ?? 0), 0), [paginaRemota, sorted]);
   const temValor = totalValor > 0;
 
   return (
     <EnterpriseDataPanel
       title="Em Aberto (nao faturados)"
-      description={`${formatInteger(sorted.length)} pedidos${temValor ? ` | ${formatCurrency(totalValor)} estimado` : ''}`}
+      description={`${formatInteger(total)} pedidos${temValor ? ` | ${formatCurrency(totalValor)} estimado` : ''}`}
       actions={(
         <>
           <EnterpriseBadge tone="warning"><Package className="h-3 w-3" /> aguardando faturamento</EnterpriseBadge>
           <EnterpriseSearchFilter
             label="Pedido"
-            onChange={(value) => { setSearch(value); setPage(0); }}
+            onChange={(value) => { if (paginaRemota) paginaRemota.buscar(value); else { setSearch(value); setPage(0); } }}
             placeholder="Buscar pedido..."
-            value={search}
+            value={paginaRemota?.busca ?? search}
           />
         </>
       )}
@@ -115,10 +125,10 @@ export function PedidosAbertosTable({ pedidos }: Props) {
         <div className="flex items-center justify-between gap-2 px-4 py-2 border-t bg-muted/20">
           <p className="text-xs text-muted-foreground">Página {safePage + 1} de {totalPages}</p>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage === 0}>
+            <Button aria-label="Página anterior" variant="outline" size="sm" onClick={() => selecionar(safePage - 1)} disabled={safePage === 0}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1}>
+            <Button aria-label="Próxima página" variant="outline" size="sm" onClick={() => selecionar(safePage + 1)} disabled={safePage >= totalPages - 1}>
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>

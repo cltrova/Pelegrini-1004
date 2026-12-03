@@ -1,12 +1,12 @@
 import { Card } from '@/components/ui/card';
-import { ClienteAnalytics } from '@/types/resumo';
+import type { ClienteRisco } from '@/types/resumo';
 import { formatCurrency, formatInteger } from '@/utils/formatters';
 import { ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface Props {
-  clientes: ClienteAnalytics[];
-  onSelect?: (c: ClienteAnalytics) => void;
+  clientes: ClienteRisco[];
+  onSelect?: (c: ClienteRisco) => void;
 }
 
 function scoreClasses(score: number) {
