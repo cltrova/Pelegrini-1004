@@ -353,8 +353,8 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
-            if (usar_preparada and visao in ARQUIVOS and (not vendedores or visao == 'metas') and versao is None
-                    and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
+            if (usar_preparada and visao in ARQUIVOS and (not vendedores or visao == 'metas')
+                    and movimento is None and versao is None and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
                 salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao)
                 if salvo is not None:
                     if vendedores:

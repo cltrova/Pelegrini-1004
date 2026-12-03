@@ -235,7 +235,7 @@ class CarregarFaturadosTest(TestCase):
                 db.execute('CREATE TABLE versao_fatos (id INTEGER PRIMARY KEY, revisao TEXT)')
                 db.execute("INSERT INTO versao_fatos VALUES (1, 'versao-inicial')")
             preparar_carteira(diretorio, '10041', 2, fim_carteira)
-            for visao in ('clientes', 'geografia', 'metas'):
+            for visao in ('dashboard', 'clientes', 'geografia', 'metas'):
                 salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, visao)
                 resposta_cache = consultar(diretorio, '10041', 2, visao=visao,
                                            inicio=INICIO, fim=fim_carteira, agora=agora)
@@ -243,6 +243,12 @@ class CarregarFaturadosTest(TestCase):
                 self.assertEqual(salvo, resposta_cache)
                 self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora, visao))
                 self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61), visao))
+            somente_devolucoes = consultar(diretorio, '10041', 2, visao='dashboard', inicio=INICIO,
+                                          fim=fim_carteira, movimento=1, agora=agora)['dados']
+            self.assertEqual(somente_devolucoes['movimentos_venda'], 0)
+            somente_equipe = consultar(diretorio, '10041', 2, visao='dashboard', inicio=INICIO,
+                                      fim=fim_carteira, vendedores=['99'], agora=agora)['dados']
+            self.assertEqual(somente_equipe['vendedores'], [])
             metas_salvas = consultar(diretorio, '10041', 2, visao='metas', inicio=INICIO,
                                      fim=fim_carteira, vendedores=['99'], agora=agora)['dados']
             metas_totais = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, 'metas')['dados']

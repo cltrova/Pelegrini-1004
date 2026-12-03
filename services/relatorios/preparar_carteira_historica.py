@@ -1,4 +1,4 @@
-"""Prepara na VPS a Carteira, a Geografia e as Metas de todo o histórico."""
+"""Prepara na VPS as consultas comerciais de todo o histórico."""
 from contextlib import closing
 from datetime import date, datetime, timezone
 import json
@@ -14,7 +14,7 @@ from historico import RelatorioVencido, VALIDADE, linhas_json
 
 INICIO = date(1753, 1, 1)
 FUSO = ZoneInfo('America/Sao_Paulo')
-ARQUIVOS = {'clientes': 'carteira', 'geografia': 'geografia', 'metas': 'metas'}
+ARQUIVOS = {'dashboard': 'dashboard', 'clientes': 'carteira', 'geografia': 'geografia', 'metas': 'metas'}
 
 
 def _arquivo(diretorio, empresa, filial, visao):
@@ -50,6 +50,8 @@ def preparar(diretorio, empresa, filial, fim):
     if not estado or not estado['reconciliada'] or estado['proximo'] is not None:
         return
     for visao in ARQUIVOS:
+        if visao == 'dashboard' and empresa != '10041':
+            continue
         _preparar_visao(diretorio, empresa, filial, fim, estado, revisao, visao)
 
 
