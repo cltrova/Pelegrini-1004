@@ -129,13 +129,17 @@ def fonte(empresa, join=''):
 
 
 def preparar(db, empresa):
+    painel_pronto = db.execute(
+        'SELECT count(*) FROM duckdb_tables() WHERE table_name IN (?,?,?)', [FATOS, RESUMO, RANKING],
+    ).fetchone()[0] == 3
     db.execute(f'CREATE TABLE IF NOT EXISTS {FATOS} AS {fonte(empresa)}')
     if empresa == '1004':
         db.execute(f'CREATE TABLE IF NOT EXISTS {CFOP_RECEITA_CT} AS {fonte_cfop_receita()}')
     else:
         db.execute(f'CREATE TABLE IF NOT EXISTS {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
         db.execute(f'CREATE TABLE IF NOT EXISTS {SERVICOS_RECEITA_CCH} AS {fonte_servicos_receita()}')
-    gravar_resumo(db)
+    if not painel_pronto:
+        gravar_resumo(db)
 
 
 def fonte_cfop_receita(join=''):
