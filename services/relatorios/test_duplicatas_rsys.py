@@ -13,14 +13,25 @@ class DuplicatasRsysTest(unittest.TestCase):
         cursor.fetchall.side_effect = [[(Decimal(2), Decimal(2), 1, 91, 12)], [(3, 2, 257, None, 0)]]
         chaves = [(2, 2, n) for n in range(1, 257)] + [(3, 2, 257), (2, 2, 1)]
         self.assertEqual(documentos_vinculados(cursor, '10041', chaves), {(2, 2, 1): (91, 12), (3, 2, 257): (None, 0)})
-        primeiro, ultimo = cursor.execute.call_args_list
-        self.assertEqual(len(primeiro.args[1]), 768)
-        self.assertEqual(ultimo.args[1], (3, 2, 257))
-        self.assertIn('N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle', primeiro.args[0])
+        cursor.execute.assert_called_once()
+        cursor.nextset.assert_called_once_with()
+        sql, parametros = cursor.execute.call_args.args
+        self.assertEqual(len(parametros), 771)
+        self.assertEqual(parametros[-3:], (3, 2, 257))
+        self.assertEqual(sql.count('OPTION (MAXDOP 1)'), 2)
+        self.assertIn('N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle', sql)
         cursor.reset_mock()
         with self.assertRaises(ValueError):
             documentos_vinculados(cursor, '1004', [(2, 2, 1)])
         cursor.execute.assert_not_called()
+
+    def test_recusa_envio_com_conjunto_de_notas_ausente(self):
+        cursor = Mock()
+        cursor.fetchall.return_value = []
+        cursor.nextset.return_value = None
+
+        with self.assertRaisesRegex(ValueError, 'incompleto'):
+            documentos_vinculados(cursor, '1004', [(1, 2, n) for n in range(1, 258)])
 
     def test_retoma_titulos_com_os_tres_campos_da_chave(self):
         cursor = Mock()

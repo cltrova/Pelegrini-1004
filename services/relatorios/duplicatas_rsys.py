@@ -22,6 +22,7 @@ CAMPOS_MOVIMENTO = (
 MAX_LINHAS_LOTE = 2_000
 MAX_ALTERACOES = 10_000
 LOTE_NOTAS = 256
+LOTES_NOTAS_POR_ENVIO = 5
 CHAVES = {'Duplicatas': CHAVE_TITULO, 'MovDuplicata': CHAVE_MOVIMENTO}
 
 
@@ -87,20 +88,28 @@ def documentos_vinculados(cursor, empresa, chaves):
            for filial, tipo, controle in chaves):
         raise ValueError('Documento fora do escopo dos títulos')
     resultado = {}
-    for i in range(0, len(chaves), LOTE_NOTAS):
-        lote = chaves[i:i + LOTE_NOTAS]
-        valores = ','.join('(%s,%s,%s)' for _ in lote)
-        cursor.execute(f'''SELECT N.Empresa,N.TipoControle,N.CodControle,N.CodPedido,N.CodOperacao
-            FROM (VALUES {valores}) AS D(Empresa,TipoControle,CodControle)
-            JOIN dbo.NotasFiscais N ON N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle
-                AND N.CodControle=D.CodControle OPTION (MAXDOP 1)''',
-            tuple(valor for chave in lote for valor in chave))
-        validas = set(lote)
-        for filial, tipo, controle, pedido, operacao in cursor.fetchall():
-            chave = int(filial), int(tipo), int(controle)
-            if chave not in validas or chave in resultado:
-                raise ValueError('Nota repetida ou fora dos títulos consultados')
-            resultado[chave] = (int(pedido) if pedido else None, int(operacao) if operacao is not None else None)
+    limite_envio = LOTE_NOTAS * LOTES_NOTAS_POR_ENVIO
+    for i in range(0, len(chaves), limite_envio):
+        envio = chaves[i:i + limite_envio]
+        lotes = [envio[j:j + LOTE_NOTAS] for j in range(0, len(envio), LOTE_NOTAS)]
+        consultas = []
+        for lote in lotes:
+            valores = ','.join('(%s,%s,%s)' for _ in lote)
+            consultas.append(f'''SELECT N.Empresa,N.TipoControle,N.CodControle,N.CodPedido,N.CodOperacao
+                FROM (VALUES {valores}) AS D(Empresa,TipoControle,CodControle)
+                JOIN dbo.NotasFiscais N ON N.Empresa=D.Empresa AND N.TipoControle=D.TipoControle
+                    AND N.CodControle=D.CodControle OPTION (MAXDOP 1)''')
+        # Mesmos lotes SQL, com menos esperas pela rede entre os resultados.
+        cursor.execute(';\n'.join(consultas), tuple(valor for chave in envio for valor in chave))
+        for posicao, lote in enumerate(lotes):
+            if posicao and not cursor.nextset():
+                raise ValueError('Resultado de notas fiscais incompleto')
+            validas = set(lote)
+            for filial, tipo, controle, pedido, operacao in cursor.fetchall():
+                chave = int(filial), int(tipo), int(controle)
+                if chave not in validas or chave in resultado:
+                    raise ValueError('Nota repetida ou fora dos títulos consultados')
+                resultado[chave] = (int(pedido) if pedido else None, int(operacao) if operacao is not None else None)
     return resultado
 
 

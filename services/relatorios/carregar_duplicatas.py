@@ -8,6 +8,8 @@ from pathlib import Path
 import sqlite3
 from time import sleep
 
+from pymssql import OperationalError
+
 from carregar_estoque import iniciar_leitura
 from duplicatas_rsys import (
     CAMPOS_MOVIMENTO, CAMPOS_TITULO, CHAVES, LOTE_NOTAS, MAX_LINHAS_LOTE, alteracoes,
@@ -126,7 +128,7 @@ def _gravar(destino, tabela, campos, linhas, *, atualizar=False):
 
 @contextmanager
 def _leitura(conectar_fonte, empresa, estado):
-    with closing(conectar_fonte()) as conexao, closing(conexao.cursor()) as cursor:
+    with closing(_abrir_fonte(conectar_fonte)) as conexao, closing(conexao.cursor()) as cursor:
         fonte = iniciar_leitura(cursor, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
         yield cursor, fonte
         cursor.execute('ROLLBACK TRANSACTION')
@@ -268,6 +270,19 @@ def sincronizar(destino, empresa, conectar_fonte):
         destino.execute('UPDATE replica SET watermark=?,origem=?,reconciliada=1 WHERE id=1',
                        (versao, origem.isoformat()))
     return {tabela: tuple(map(len, valores)) for tabela, valores in mudancas.items()}
+
+
+def _abrir_fonte(abrir):
+    try:
+        return abrir()
+    except OperationalError as erro:
+        codigo = erro.args[0] if erro.args else None
+        if isinstance(codigo, tuple):
+            codigo = codigo[0] if codigo else None
+        if codigo not in (20002, 20003, 20017, 20047):
+            raise
+        sleep(2)
+        return abrir()
 
 
 def main():

@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from carregar_duplicatas import _gravar, carregar, main, preparar, sincronizar
+from pymssql import OperationalError
+
+from carregar_duplicatas import _abrir_fonte, _gravar, carregar, main, preparar, sincronizar
 from duplicatas_rsys import CAMPOS_TITULO
 
 
@@ -20,6 +22,14 @@ def titulo(codigo, valor, controle=None, cliente=None):
 
 
 class CarregarDuplicatasTest(unittest.TestCase):
+    def test_reabre_a_conexao_depois_de_falha_transitoria(self):
+        conexao = Mock()
+        abrir = Mock(side_effect=[OperationalError(20017, 'túnel'), conexao])
+        with patch('carregar_duplicatas.sleep') as espera:
+            self.assertIs(_abrir_fonte(abrir), conexao)
+        self.assertEqual(abrir.call_count, 2)
+        espera.assert_called_once_with(2)
+
     def test_atualizacao_agendada_aguarda_a_primeira_conciliacao(self):
         with TemporaryDirectory() as diretorio:
             arquivo = Path(diretorio) / 'duplicatas.sqlite'
