@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cotacoes_conciliar import dimensoes_pendentes, gravar_parametros
 from cotacoes_historico import gravar_periodo
 
 
@@ -31,6 +32,17 @@ class CotacoesPorPeriodo(unittest.TestCase):
                     (3,'2026-12-01 02:00:00','B2','Cliente 2',8,9,NULL,'Externo','33','0.1',NULL,NULL,NULL);
             ''')
             db.execute('INSERT INTO estado VALUES (?, ?, ?, ?)', ('10041', 2, 10, self.agora.isoformat()))
+
+    def test_parametros_preservam_a_validacao_de_bases_antigas_e_alteracoes_reais(self):
+        parametros = '["2026", "0", "1"]'
+        controle = ('dbo.ParamControle',)
+        outra = ('dbo.Vendedores',)
+        with closing(sqlite3.connect(self.arquivo)) as db:
+            self.assertEqual(dimensoes_pendentes(db, [controle], parametros), [controle])
+            with db:
+                gravar_parametros(db, parametros)
+            self.assertEqual(dimensoes_pendentes(db, [controle, outra], parametros), [outra])
+            self.assertEqual(dimensoes_pendentes(db, [controle], '["2026", "1", "1"]'), [controle])
 
     def consultar(self, vendedor=None, cliente='', *, empresa='10041', agora=None):
         corpo = BytesIO()
