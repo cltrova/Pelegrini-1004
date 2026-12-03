@@ -1,4 +1,4 @@
-"""Materializa na VPS a abertura de todo o histórico da Carteira."""
+"""Prepara na VPS a Carteira e a Geografia de todo o histórico."""
 from contextlib import closing
 from datetime import date, datetime, timezone
 import json
@@ -9,15 +9,16 @@ from zoneinfo import ZoneInfo
 
 from carregar_pedidos_faturados import estado_atual
 from estoque_rsys import ESCOPOS
-from historico import RelatorioVencido, VALIDADE
+from historico import RelatorioVencido, VALIDADE, linhas_json
 
 
 INICIO = date(1753, 1, 1)
 FUSO = ZoneInfo('America/Sao_Paulo')
+ARQUIVOS = {'clientes': 'carteira', 'geografia': 'geografia'}
 
 
-def _arquivo(diretorio, empresa, filial):
-    return diretorio / f'carteira-historica-{empresa}-{filial}.json'
+def _arquivo(diretorio, empresa, filial, visao):
+    return diretorio / f'{ARQUIVOS[visao]}-historica-{empresa}-{filial}.json'
 
 
 def _ler(arquivo, fim, identidade):
@@ -31,16 +32,14 @@ def _ler(arquivo, fim, identidade):
     return None
 
 
-def obter(diretorio, empresa, filial, fim, identidade, agora):
-    cache = _ler(_arquivo(diretorio, empresa, filial), fim, identidade)
+def obter(diretorio, empresa, filial, fim, identidade, agora, visao):
+    cache = _ler(_arquivo(diretorio, empresa, filial, visao), fim, identidade)
     if cache and 0 <= (agora - cache['origem']).total_seconds() < VALIDADE.total_seconds():
         return cache
     return None
 
 
 def preparar(diretorio, empresa, filial, fim):
-    from consulta_pedidos_faturados import consultar
-
     origem = diretorio / f'faturados-{empresa}-{filial}.sqlite'
     if not origem.is_file():
         return
@@ -48,9 +47,16 @@ def preparar(diretorio, empresa, filial, fim):
         estado = estado_atual(db)
     if not estado or not estado['reconciliada'] or estado['proximo'] is not None:
         return
+    for visao in ARQUIVOS:
+        _preparar_visao(diretorio, empresa, filial, fim, estado, visao)
+
+
+def _preparar_visao(diretorio, empresa, filial, fim, estado, visao):
+    from consulta_pedidos_faturados import consultar
+
     identidade = estado['identidade']
     versao = f"{identidade}:{estado['watermark']}@{estado['origem']}"
-    arquivo = _arquivo(diretorio, empresa, filial)
+    arquivo = _arquivo(diretorio, empresa, filial, visao)
     cache = _ler(arquivo, fim, identidade)
     if cache and cache['versao'] == versao:
         return
@@ -59,7 +65,7 @@ def preparar(diretorio, empresa, filial, fim):
     else:
         try:
             cache = consultar(diretorio, empresa, filial, inicio=INICIO, fim=fim,
-                              visao='clientes', usar_preparada=False)
+                              visao=visao, usar_preparada=False)
         except RelatorioVencido:
             return
         if not cache['versao'].startswith(f'{identidade}:'):
@@ -68,7 +74,7 @@ def preparar(diretorio, empresa, filial, fim):
     with NamedTemporaryFile('w', encoding='utf-8', dir=diretorio, delete=False) as tmp:
         caminho = Path(tmp.name)
         try:
-            json.dump(cache, tmp, ensure_ascii=False, separators=(',', ':'), default=str)
+            tmp.write(linhas_json(cache))
             tmp.flush()
             caminho.replace(arquivo)
         finally:

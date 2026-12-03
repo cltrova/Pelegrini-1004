@@ -12,7 +12,7 @@ from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, est
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
-from preparar_carteira_historica import FUSO, INICIO, obter as obter_carteira_historica
+from preparar_carteira_historica import ARQUIVOS, FUSO, INICIO, obter as obter_historico
 from vendedores_pelegrini import NOMES_CHEVROLET, normalizar_nome, vendedor_chevrolet, vendedor_forca_p
 
 
@@ -353,9 +353,9 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
-            if (usar_preparada and visao == 'clientes' and not vendedores and versao is None
+            if (usar_preparada and visao in ARQUIVOS and not vendedores and versao is None
                     and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
-                salvo = obter_carteira_historica(diretorio, empresa, filial, fim, estado['identidade'], agora)
+                salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao)
                 if salvo is not None:
                     return salvo
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']

@@ -174,13 +174,14 @@ class CarregarFaturadosTest(TestCase):
             from preparar_carteira_historica import FUSO, INICIO, obter, preparar as preparar_carteira
             fim_carteira = agora.astimezone(FUSO).date()
             preparar_carteira(diretorio, '10041', 2, fim_carteira)
-            salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora)
-            resposta_cache = consultar(diretorio, '10041', 2, visao='clientes',
-                                       inicio=INICIO, fim=fim_carteira, agora=agora)
-            self.assertIsNotNone(salvo)
-            self.assertEqual(salvo, resposta_cache)
-            self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora))
-            self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61)))
+            for visao in ('clientes', 'geografia'):
+                salvo = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, visao)
+                resposta_cache = consultar(diretorio, '10041', 2, visao=visao,
+                                           inicio=INICIO, fim=fim_carteira, agora=agora)
+                self.assertIsNotNone(salvo)
+                self.assertEqual(salvo, resposta_cache)
+                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'outra-origem', agora, visao))
+                self.assertIsNone(obter(diretorio, '10041', 2, fim_carteira, 'origem', agora + timedelta(seconds=61), visao))
             geo = consultar(diretorio, '10041', 2, inicio=DIA, fim=FIM, visao='geografia', agora=agora)['dados']
             total_centavos = int((receita_vendas - devolvido) * 100)
             self.assertEqual(geo['primeiroDia'], DIA.isoformat())
