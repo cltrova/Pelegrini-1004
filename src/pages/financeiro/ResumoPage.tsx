@@ -57,7 +57,8 @@ export default function ResumoPage() {
   const configuracao = import.meta.env.VITE_RESUMO_DETALHES_PREPARADOS;
   const acessoPreparado = Boolean(usuarioId && (isMaster || empresa?.modulo_resumo) && ['1004', '10041'].includes(codigo));
   const detalhesPreparados = acessoPreparado && (configuracao === 'true' || configuracao === codigo);
-  const titulosPreparados = detalhesPreparados || (acessoPreparado && import.meta.env.VITE_RESUMO_TITULOS_PREPARADOS === codigo);
+  const configuracaoTitulos = import.meta.env.VITE_RESUMO_TITULOS_PREPARADOS;
+  const titulosPreparados = detalhesPreparados || (acessoPreparado && (configuracaoTitulos === 'true' || configuracaoTitulos === codigo));
   const [anosDosTitulos, setAnosDosTitulos] = useState<{ escopo: string; anos: string[] }>();
   const escopoDosTitulos = `${usuarioId}:${codigo}:${aplicados.empresa}`;
   const atualizarAnosDosTitulos = useCallback((anos: string[]) => {
