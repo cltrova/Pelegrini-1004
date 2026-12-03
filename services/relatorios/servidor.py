@@ -60,7 +60,7 @@ class CacheEstoque:
         self._resultados = OrderedDict()
         self._limite = BoundedSemaphore(simultaneas)
 
-    def obter(self, chave, calcular, *, renovar=False):
+    def obter(self, chave, calcular, *, renovar=False, ttl=None):
         while True:
             with self._lock:
                 salvo = self._resultados.get(chave)
@@ -87,8 +87,8 @@ class CacheEstoque:
                     raise RelatorioVencido('Consulta de estoque ocupada')
                 resultado = calcular()
                 with self._lock:
-                    sem_filtro = not any(chave[2:])
-                    self._resultados[chave] = (monotonic() + (60 if sem_filtro else 10), resultado)
+                    duracao = ttl if ttl is not None else (10 if any(chave[2:]) else 60)
+                    self._resultados[chave] = (monotonic() + duracao, resultado)
                     self._resultados.move_to_end(chave)
                     while len(self._resultados) > 64:
                         self._resultados.popitem(last=False)
@@ -99,6 +99,14 @@ class CacheEstoque:
                 with self._lock:
                     self._ativos.pop(chave, None)
                     evento.set()
+
+
+def analisar_giro(cache, base, meses, filtros, fontes, *, renovar=False):
+    from giro_chevrolet import primeira_pagina
+
+    chave = (base, 'giro', meses, json.dumps(filtros, sort_keys=True))
+    return cache.obter(chave, lambda: primeira_pagina(base, filtros=filtros, meses=meses,
+        fontes_analise=fontes), renovar=renovar, ttl=45 if renovar else None)
 
 
 def filtros_painel(params):
@@ -180,7 +188,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
-             pedidos_faturados=None, exportacoes_receita=None, giro_compras=None):
+             pedidos_faturados=None, exportacoes_receita=None, giro_compras=None, cache_analise_giro=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -191,7 +199,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     cache_estoque = cache_estoque or CacheEstoque()
     cache_central = CacheEstoque(simultaneas=1) if central is not None else None
     fontes_giro = (central, giro_compras) if central is not None and giro_compras is not None else None
-    cache_analise_giro = CacheEstoque(simultaneas=1) if fontes_giro else None
+    if fontes_giro and cache_analise_giro is None:
+        cache_analise_giro = CacheEstoque(simultaneas=1)
     cache_assistente = CacheEstoque(simultaneas=1) if estoque is not None and fontes_giro else None
     rotas = {ROTA: bases}
     if produtividade is not None:
@@ -498,9 +507,11 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     analise = filtros_giro.get('analise', False)
                     if analise and not fontes_giro:
                         raise RelatorioVencido('A análise do Giro ainda não está disponível')
-                    cache_giro = cache_analise_giro if analise else cache_estoque
-                    resultado = cache_giro.obter((base, 'giro', meses, params.get('recorte','')),
-                        lambda: primeira_pagina(base, filtros=filtros_giro, meses=meses, fontes_analise=fontes_giro))
+                    if analise:
+                        resultado = analisar_giro(cache_analise_giro, base, meses, filtros_giro, fontes_giro)
+                    else:
+                        resultado = cache_estoque.obter((base, 'giro', meses, params.get('recorte','')),
+                            lambda: primeira_pagina(base, filtros=filtros_giro, meses=meses))
                 elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))
@@ -628,6 +639,7 @@ def main():
                                                         abrir_base=abrir_base))
         estoque = None
         cache_estoque = CacheEstoque()
+        cache_analise_giro = CacheEstoque(simultaneas=1)
         if options.estoque_diretorio:
             from sincronizar_estoque_movimentos import executar_atualizacoes_estoque
             from estoque_painel import consultar_visao_geral
@@ -637,6 +649,9 @@ def main():
                 principal = ESCOPOS[base.empresa].filiais[0]
                 cache_estoque.obter((base, (0, principal), '', '', ''),
                     lambda: consultar_visao_geral(base, 0, cod_filial=principal), renovar=True)
+                if base.empresa == '1004' and options.giro_compras_diretorio:
+                    analisar_giro(cache_analise_giro, base, 0, {'analise': True, 'limite': 1},
+                        (options.estoque_central_diretorio, options.giro_compras_diretorio), renovar=True)
 
             estoque = dict.fromkeys(FILIAIS)
             cleanup.enter_context(executar_atualizacoes_estoque(estoque, options.estoque_diretorio,
@@ -649,7 +664,7 @@ def main():
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       produtos=produtos, estoque=estoque, cache_estoque=cache_estoque,
                       central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita,
-                      giro_compras=options.giro_compras_diretorio) as api:
+                      giro_compras=options.giro_compras_diretorio, cache_analise_giro=cache_analise_giro) as api:
             api.serve_forever()
 
 

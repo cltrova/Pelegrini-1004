@@ -575,3 +575,20 @@ A conciliação reaproveitou os pedidos encontrados na captura e leu as mudança
 A versão 2.11.15, revisão `5d9d7439917768afc83af0d828e7c6fab62abfc9`, ligou Vendas Perdidas à VPS nas duas casas e ativou a Central da Chevrolet. No serviço interno da VPS, o histórico da Transmissão retornou 4.932 registros distintos em 175 ms, com 431.320 bytes compactados e 5,28 s de idade. Na Chevrolet, 866 registros distintos retornaram em 22 ms, com 89.745 bytes compactados e 3,42 s de idade. A rota pública exige sessão e mantém a autorização por filial do módulo Comercial.
 
 Na Central da Chevrolet, a captura reconciliada tem 56.548 produtos e 113.096 registros, com 56.548 registros em cada filial física. As chamadas internas levaram 2,47 s no Consolidado e 2,35 s no Detalhado. No Detalhado filtrado, as filiais 2 e 3 responderam em 1,46 e 1,68 s e só trouxeram itens da filial selecionada.
+
+#### Central, Giro e Assistente da Transmissão
+
+O rastreamento sinalizou uma alteração no arredondamento do custo de fornecedor. A definição da visão do RSYS confirmou que o parâmetro só controla esse campo. A VPS recalculou o custo a partir do catálogo de preços já replicado, preservando os demais campos e aplicando as mudanças de produtos e saldos na mesma transação. Em 110 produtos amostrados, os três custos, os dois campos de saldo e as três datas conferiram com o RSYS. O primeiro ciclo de produção conciliou os 59.070 produtos e aplicou as 137 alterações em 11,16 s. A recaptura integral que ainda aguardava na fila foi cancelada.
+
+A versão pública 2.13.5 (`84d18a31d9adab351f2aa6d06e59c8355ac5740a`) ativou a Central, a análise do Giro e o Assistente pela VPS nas duas casas. Antes de antecipar o cálculo do Giro, uma das três aberturas da análise histórica levou 5,47 s. O processo de Estoque passou a preparar a análise sem filtros da Transmissão após a atualização normal da réplica, sem consultas adicionais ao Windows. A validade de 60 s da origem é conferida em cada leitura. Durante a retomada do serviço, uma abertura da Central detalhada expirou. Após a retomada, a sessão autenticada completou três rodadas.
+
+| Tela na Transmissão | Três medições no navegador |
+| --- | --- |
+| Central consolidada | 1,90 / 1,96 / 2,28 s |
+| Central detalhada | 1,83 / 1,97 / 1,94 s |
+| Giro, lista de todo o histórico | 1,10 / 1,51 / 1,04 s |
+| Giro, análise de todo o histórico | 0,98 / 0,87 / 0,88 s |
+| Assistente, primeira página de insights | 1,30 / 1,13 / 1,13 s |
+| Assistente, segunda página de insights | 1,31 / 1,18 / 1,18 s |
+
+A cópia de títulos e baixas do Resumo Financeiro continua em andamento. O aceite completo ainda inclui o Resumo, Comissões, pedidos pendentes e faturados, a composição patrimonial da Variação e a medição de memória no Windows.
