@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useMemo, useCallback, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { isCliente1004 } from '@/config/cliente1004';
@@ -93,6 +93,14 @@ const filtrosIniciais: ComercialFiltersType = {
   status: 'todos',
 };
 
+function AtivarCarteiraParaGeografia({ setAtiva }: { setAtiva: (ativa: boolean) => void }) {
+  useEffect(() => {
+    setAtiva(true);
+    return () => setAtiva(false);
+  }, [setAtiva]);
+  return null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Página                                                              */
 /* ------------------------------------------------------------------ */
@@ -109,6 +117,8 @@ export default function ClientesPage() {
   const activeTab = abasClientes.includes(aba) ? aba : 'ranking';
   const isGeographicTab = activeTab === 'geografica';
   const canViewDetailedGeography = isCliente1004(codEmpresaAtiva) && (isMaster || isGerencial);
+  const [geografiaUsaCarteira, setGeografiaUsaCarteira] = useState(false);
+  const consultarCarteira = !isGeographicTab || !canViewDetailedGeography || geografiaUsaCarteira;
 
   function selectTab(value: string) {
     setSearchParams(params => {
@@ -131,7 +141,7 @@ export default function ClientesPage() {
     isLoading,
     isFetching,
     error,
-  } = useComercialData(appliedFilters);
+  } = useComercialData(appliedFilters, { enabled: consultarCarteira });
 
   const hasChanges = JSON.stringify(pendingFilters) !== JSON.stringify(appliedFilters);
 
@@ -290,7 +300,7 @@ export default function ClientesPage() {
   const companyKey = String(codEmpresaAtiva ?? '').trim();
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = companyKey ? `${companyKey}:${branchKey}` : '';
-  if (!isLoadingEmpresa && companyKey && !isLoading && !isFetching && !error) {
+  if (consultarCarteira && !isLoadingEmpresa && companyKey && !isLoading && !isFetching && !error) {
     resolvedScopeRef.current = dataScopeKey;
   }
   const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
@@ -332,6 +342,14 @@ export default function ClientesPage() {
       periodo={appliedFilters.periodo} filtros={filtrosComerciais} toolbarTarget={geographyActions} filters={appliedFilters}
       carregando={showBlockingLoading || isLoading} erro={!!error && !hasClientData}
       onRetryComercial={retryClientes} />
+  );
+  const renderDetailedGeographyFallback = () => (
+    <>
+      <AtivarCarteiraParaGeografia setAtiva={setGeografiaUsaCarteira} />
+      {geografiaUsaCarteira
+        ? renderCommercialGeography()
+        : <LoadingState message="Carregando a distribuição geográfica" variant="content" className="grow" />}
+    </>
   );
 
   return (
@@ -693,7 +711,7 @@ export default function ClientesPage() {
                 {isLoadingEmpresa ? (
                   <LoadingState message="Carregando a filial" variant="content" className="grow" />
                 ) : canViewDetailedGeography ? (
-                  <GeografiaGerencialPage unavailable={renderCommercialGeography} toolbarTarget={geographyActions} />
+                  <GeografiaGerencialPage unavailable={renderDetailedGeographyFallback} toolbarTarget={geographyActions} />
                 ) : renderCommercialGeography()}
               </Suspense>
             </AppErrorBoundary>

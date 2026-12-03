@@ -33,8 +33,12 @@ vi.mock('@/hooks/useComercialData', () => ({
 }));
 
 const authMock = vi.hoisted(() => ({ isMaster: false, isGerencial: false }));
+const geografiaMock = vi.hoisted(() => ({ indisponivel: false }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authMock }));
-vi.mock('./GeografiaGerencialPage', () => ({ default: () => <div>Painel geográfico gerencial</div> }));
+vi.mock('./GeografiaGerencialPage', () => ({
+  default: ({ unavailable }: { unavailable: () => React.ReactNode }) =>
+    geografiaMock.indisponivel ? unavailable() : <div>Painel geográfico gerencial</div>,
+}));
 vi.mock('@/components/comercial/geografia/GeoMap', () => ({ GeoMap: () => <div>Mapa por estado</div> }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
@@ -157,6 +161,7 @@ describe('ClientesPage compacta', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMock.isGerencial = false;
+    geografiaMock.indisponivel = false;
     empresaAtivaMock.current = { codEmpresaAtiva: '1004', isLoading: false };
     filialAtivaMock.current = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     mockClientesData();
@@ -479,10 +484,22 @@ describe('ClientesPage compacta', () => {
 
     const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
     expect(panel).toContainElement(await screen.findByText('Painel geográfico gerencial'));
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toEqual({ enabled: false });
     expect(screen.queryByRole('searchbox', { name: 'Buscar clientes' })).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Ranking' }), { button: 0, ctrlKey: false });
     expect(screen.getByLabelText('URL da subaba')).toBeEmptyDOMElement();
     expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toEqual({ enabled: true });
+  });
+
+  it('carrega a carteira quando a fonte gerencial está indisponível', async () => {
+    authMock.isGerencial = true;
+    geografiaMock.indisponivel = true;
+    renderClientesPage('/comercial/clientes?aba=geografica');
+
+    expect(await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' })).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls[0][1]).toEqual({ enabled: false });
+    expect(vi.mocked(useComercialData).mock.calls.map(([, opcoes]) => opcoes)).toContainEqual({ enabled: true });
   });
 
   it('mostra a distribuição comercial na subaba sem abrir o painel gerencial para outros perfis', async () => {
