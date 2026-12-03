@@ -22,10 +22,11 @@ import { VisaoGeralRapida1004 } from '@/components/comercial/VisaoGeralRapida100
 import { ReceitaDetalheDialog } from '@/components/comercial/ReceitaDetalheDialog';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { useComercialTotaisIdeal } from '@/hooks/useComercialTotais';
-import { paramsReceitaPreparada } from '@/hooks/useProdutosPreparados';
+import { dadosProdutosAtuais, paramsReceitaPreparada, useDashboardProdutosPreparados } from '@/hooks/useProdutosPreparados';
 import {
   aplicarEquipeContextualPelegrini1004AoFiltro,
   criarFiltroTotalizadores1004,
+  EQUIPE_PRINCIPAL_1004_CODES,
   isContextoChevrolet10041,
   incluirVendedoresSemReceita1004,
   montarVendedoresFiltroReceita1004,
@@ -252,6 +253,16 @@ export default function MetasVendedoresPage() {
   const periodoFiltros = useMemo(() => {
     return getPeriodoReferencia(appliedFilters, periodoDisponivel, hoje);
   }, [appliedFilters, hoje, periodoDisponivel]);
+  const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
+  const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
+    activeTab === 'visao-geral' && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
+  const { data: painelProdutos } = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico);
+  const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
+  const vendedoresSelecionados = filtrosTotalizadores1004?.vendedores;
+  const usarContagensPreparadas = !isEmpresa10041Page && vendedoresSelecionados?.length
+    && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
+  const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
+  const precisaItensVisuais = !painelAtual || Boolean(vendedorDetalhe);
 
   const periodoCampanhas = useMemo(() => {
     if (appliedFilters?.periodo?.inicio && appliedFilters?.periodo?.fim) {
@@ -455,6 +466,7 @@ export default function MetasVendedoresPage() {
 
   const pedidosFonteFinal = useMemo(() => {
     if (!isPelegriniPage) return pedidos;
+    if (!precisaItensVisuais) return [];
     return (produtos1004 || []).map((item) => ({
       ...item,
       vendedor_codigo: item.vendedor_codigo,
@@ -469,7 +481,7 @@ export default function MetasVendedoresPage() {
       valor_desconto: Number(item.valor_desconto ?? 0),
       valor_devolucao_real: Number(item.valor_devolucao_item ?? 0),
     }));
-  }, [isPelegriniPage, pedidos, produtos1004]);
+  }, [isPelegriniPage, pedidos, precisaItensVisuais, produtos1004]);
 
   // KPIs gerais consolidados
   const kpisGerais = useMemo(() => {
@@ -524,9 +536,9 @@ export default function MetasVendedoresPage() {
     const quantidadeVendidaOficial10041 = Number(pedidosTotalizadorOficial?.quantidade_pedidos || 0)
       || Number(produtosTotalizadorOficial?.quantidade_total_vendida || 0);
     const contagemPelegrini = resolverContagemTotalizadorPelegrini({
-      produtosQuantidade: produtos1004Totalizadores.length,
-      produtosClientes: new Set(produtos1004Totalizadores.map(p => p.cliente_codigo)).size,
-      produtosPedidosDistintos: pedidos1004DistintosGeral,
+      produtosQuantidade: contagensPreparadas?.itens ?? produtos1004Totalizadores.length,
+      produtosClientes: contagensPreparadas?.clientes ?? new Set(produtos1004Totalizadores.map(p => p.cliente_codigo)).size,
+      produtosPedidosDistintos: contagensPreparadas?.pedidos ?? pedidos1004DistintosGeral,
       fallbackClientes: kpis.qtdClientes,
       fallbackPedidos: kpis.qtdPedidos,
       fallbackLinhas: pedidos.length,
@@ -571,7 +583,7 @@ export default function MetasVendedoresPage() {
       participacoes,
       fatVsPed: totalPedidos > 0 ? (totalFaturado / totalPedidos) * 100 : 0,
     };
-  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage]);
+  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage, contagensPreparadas]);
 
 
   // Se empresa não possui metas de vendedor, renderiza layout alternativo
@@ -620,7 +632,7 @@ export default function MetasVendedoresPage() {
       hasChanges={hasChanges}
       anos={ANOS_DISPONIVEIS}
       vendedores={vendedoresParaFiltro1004}
-      resultCount={pedidosFonteFinal.length}
+      resultCount={painelAtual?.indicadores.itens ?? pedidosFonteFinal.length}
       showVendedorFilter
       useNativeControls
       isOpen={filtersOpen}
@@ -673,6 +685,8 @@ export default function MetasVendedoresPage() {
               vendedoresGrafico={vendedoresGraficoVisaoGeral1004}
               kpisGerais={kpisGerais}
               pedidos={pedidosFonteFinal}
+              serieDiaria={painelAtual?.serie_diaria}
+              totalItens={painelAtual?.indicadores.itens}
               periodoFiltros={periodoFiltros}
               periodoAplicado={appliedFilters?.periodo}
               diasUteisNoMes={diasUteisNoMes}

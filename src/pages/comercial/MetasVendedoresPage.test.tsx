@@ -19,6 +19,8 @@ const {
   fetchingState,
   insightsQueryState,
   dailyInsightsState,
+  dashboardState,
+  visaoGeralProps,
   produtosState,
   produtosTotalizadoresState,
   produtosFiltroState,
@@ -48,6 +50,8 @@ const {
     periodo: { inicio: string; fim: string };
     insights: { tipo: string; titulo: string; descricao: string }[];
   } | null },
+  dashboardState: { value: undefined as unknown },
+  visaoGeralProps: vi.fn(),
   produtosState: {
     value: {
       produtos: [],
@@ -72,7 +76,11 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   return {
     ...actual,
     useIsFetching: vi.fn(),
-    useQuery: vi.fn(({ queryKey }) => queryKey[0] === 'analises-comerciais-diarias' ? dailyInsightsState : insightsQueryState.value),
+    useQuery: vi.fn(({ queryKey }) => {
+      if (queryKey[0] === 'analises-comerciais-diarias') return dailyInsightsState;
+      if (queryKey[0] === 'dashboard-produtos-preparados') return { data: dashboardState.value };
+      return insightsQueryState.value;
+    }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   };
 });
@@ -97,7 +105,10 @@ vi.mock('@/contexts/FilialSelecionadaContext', () => ({
   useFilialSelecionada: () => filialState.value,
 }));
 vi.mock('@/components/comercial/VisaoGeralRapida1004', () => ({
-  VisaoGeralRapida1004: () => <section aria-label="Indicadores do dashboard comercial" className="commercial-metric-strip">Conteudo preservado</section>,
+  VisaoGeralRapida1004: (props: unknown) => {
+    visaoGeralProps(props);
+    return <section aria-label="Indicadores do dashboard comercial" className="commercial-metric-strip">Conteudo preservado</section>;
+  },
 }));
 vi.mock('@/components/comercial/ReceitaDetalheDialog', () => ({ ReceitaDetalheDialog: () => null }));
 vi.mock('@/components/comercial/VendedorDetailsDialog', () => ({ VendedorDetailsDialog: () => null }));
@@ -142,6 +153,7 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       isLoading: false,
     };
     fetchingState.value = 0;
+    dashboardState.value = undefined;
     produtosState.value = {
       produtos: [],
       receitaTotalizada: 0,
@@ -174,6 +186,54 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     expect(screen.getByLabelText('Indicadores do dashboard comercial')).toHaveClass('commercial-metric-strip');
     expect(screen.queryByText('Visão comercial')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Análises' })).not.toBeInTheDocument();
+  });
+
+  it('usa a série preparada da Chevrolet e preserva os contadores oficiais de pedidos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    try {
+      empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true }, codEmpresaAtiva: '10041', isLoading: false };
+      filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+      const dia = getDefaultFiltersForEmpresa('10041').periodo!.inicio;
+      dashboardState.value = {
+        origem: new Date().toISOString(), versao: 'produtos-v1',
+        indicadores: { itens: 812, pedidos: 406, clientes: 391 },
+        serie_diaria: [{ dia, codigo: '47', nome: 'Vendedor', realizado: 45678 }],
+      };
+      vi.mocked(useComercialData).mockReturnValue({
+        ...comercialData, kpis: { ...comercialData.kpis, qtdClientes: 297, qtdPedidos: 510 },
+      } as ReturnType<typeof useComercialData>);
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        pedidos: [],
+        serieDiaria: [{ dia, codigo: '47', nome: 'Vendedor', realizado: 45678 }],
+        totalItens: 812,
+        kpisGerais: expect.objectContaining({ clientesAtendidos: 297, qtdPedidos: 510 }),
+      }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-produtos-preparados', 'user-1', expect.stringContaining('cod_empresa_bi=10041'),
+      ] }));
+    } finally {
+      vi.unstubAllEnvs();
+      filialState.value = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
+    }
+  });
+
+  it('usa as contagens preparadas para a equipe padrão da Transmissão', async () => {
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    try {
+      dashboardState.value = {
+        origem: new Date().toISOString(), versao: 'produtos-v1',
+        indicadores: { itens: 208, pedidos: 67, clientes: 49 }, serie_diaria: [],
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        pedidos: [], totalItens: 208, kpisGerais: expect.objectContaining({ clientesAtendidos: 49, qtdPedidos: 67 }),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('abre o filtro ao lado das abas e aplica sem desmontar a visão geral', async () => {

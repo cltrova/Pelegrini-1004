@@ -93,6 +93,39 @@ function paramsDaConsulta(empresa: string | undefined, filtros: ComercialFilters
 
 export type ReceitaLinha = Partial<ProdutoItem> & Pick<ProdutoItem, 'id' | 'tipo' | 'descricao'>;
 
+export type PontoDiarioDashboard = { dia: string; codigo: string | null; nome: string | null; realizado: number };
+
+type DashboardProdutos = {
+  indicadores: { itens: number; clientes: number; pedidos: number };
+  serie_diaria: PontoDiarioDashboard[];
+};
+
+export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undefined,
+  filtros: ComercialFilters | undefined, mes?: string) {
+  const { user } = useAuth();
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  params.set('painel', 'dashboard');
+  if (mes) params.set('mes_grafico', mes);
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  const consulta = params.toString();
+  const habilitado = !!empresa && !!user && !!filtros?.periodo?.inicio && !!filtros.periodo.fim;
+  return useQuery({
+    queryKey: ['dashboard-produtos-preparados', user?.id, consulta],
+    queryFn: async ({ signal }) => {
+      const painel = await carregar<DashboardProdutos>(`${rota}?${consulta}`, user!.id, signal);
+      if (!painel.indicadores || !Array.isArray(painel.serie_diaria) ||
+        ![painel.indicadores.itens, painel.indicadores.clientes, painel.indicadores.pedidos].every(Number.isSafeInteger)) {
+        throw new ConsultaProdutosErro(503);
+      }
+      return painel;
+    },
+    enabled: habilitado,
+    staleTime: 5_000,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
 type ReceitaPagina = {
   linhas: ReceitaLinha[];
   total: number;
