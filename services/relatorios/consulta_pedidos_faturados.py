@@ -8,7 +8,7 @@ from functools import lru_cache
 import json
 import sqlite3
 
-from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, estado_atual, ler_metas_locais
+from carregar_pedidos_faturados import ESCALA_FATOS, VERSAO_FATOS_DASHBOARD, estado_atual, ler_metas_locais, revisao_conteudo
 from estoque_rsys import ESCOPOS
 from historico import RelatorioVencido, VALIDADE, VersaoTrocada
 from pedidos_faturados import Somatorio, _metas_por_vendedor, _registros
@@ -84,9 +84,16 @@ def _fatos_dashboard(db, chevrolet, params, projetados, *, completo=False):
     return sql, params
 
 
+def _cobre_periodo(db, inicio, fim):
+    primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
+        (SELECT MAX(data) FROM fatos_dashboard)''').fetchone()
+    return primeira is not None and inicio <= primeira and fim > ultima
+
+
 def _dashboard(db, empresa, filial, params, projetados):
     chevrolet = empresa == '10041'
-    sql, params = _fatos_dashboard(db, chevrolet, params, projetados)
+    completo = projetados and _cobre_periodo(db, params['inicio'], params['fim'])
+    sql, params = _fatos_dashboard(db, chevrolet, params, projetados, completo=completo)
     db.execute('PRAGMA temp.cache_size=-32768')
     db.execute('CREATE TEMP TABLE recorte_dashboard AS ' + sql + '''
         SELECT tipo,meta,MAX(mes) mes,pedido,cliente,codigo_origem,codigo,nome,
@@ -121,7 +128,7 @@ def _dashboard(db, empresa, filial, params, projetados):
                 pedidos_distintos=distintos, vendedores=vendedores)
 
 
-def _clientes(db, empresa, filial, params, projetados):
+def _clientes(db, empresa, filial, params, projetados, vendedores=None):
     chevrolet = empresa == '10041'
     if not chevrolet:
         @lru_cache(maxsize=1024)
@@ -130,12 +137,9 @@ def _clientes(db, empresa, filial, params, projetados):
 
         db.create_function('vendedor_ct_carteira', 2, elegivel, deterministic=True)
     filtro_equipe = '' if chevrolet else 'WHERE vendedor_ct_carteira(codigo,nome)'
-    completo = False
-    if projetados:
-        primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
-            (SELECT MAX(data) FROM fatos_dashboard)''').fetchone()
-        completo = primeira is not None and params['inicio'] <= primeira and params['fim'] > ultima
-    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'vendedores': '[]'}, projetados, completo=completo)
+    completo = projetados and _cobre_periodo(db, params['inicio'], params['fim'])
+    recorte = params if vendedores is not None else {**params, 'vendedores': '[]'}
+    sql, argumentos = _fatos_dashboard(db, chevrolet, recorte, projetados, completo=completo)
     db.execute('PRAGMA temp.cache_size=-32768')
     db.execute('CREATE TEMP TABLE recorte_clientes AS ' + sql + f''', notas AS (
         SELECT grupo,tipo,cliente,codigo,nome,pedido,MIN(data) data,
@@ -149,13 +153,14 @@ def _clientes(db, empresa, filial, params, projetados):
         CASE WHEN tipo=2 THEN coalesce(nullif(abs(venda),0),abs(liquido),0) ELSE 0 END vendas,
         CASE WHEN tipo=1 THEN abs(liquido) ELSE 0 END devolucoes
     FROM notas''', argumentos)
-    vendedores = [
-        {'codigo': codigo, 'nome': (NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}'}
-        for codigo, nome in db.execute('SELECT codigo,MIN(nullif(trim(nome),\'\')) FROM recorte_clientes'
-                                       ' WHERE codigo<>\'\' GROUP BY codigo ORDER BY 2,1')
-    ]
-    if params['vendedores'] != '[]':
-        db.execute('DELETE FROM recorte_clientes WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
+    if vendedores is None:
+        vendedores = [
+            {'codigo': codigo, 'nome': (NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}'}
+            for codigo, nome in db.execute('SELECT codigo,MIN(nullif(trim(nome),\'\')) FROM recorte_clientes'
+                                           ' WHERE codigo<>\'\' GROUP BY codigo ORDER BY 2,1')
+        ]
+        if params['vendedores'] != '[]':
+            db.execute('DELETE FROM recorte_clientes WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
     db.execute('CREATE INDEX recorte_clientes_data ON recorte_clientes(cliente,data)')
     ufs = [uf for uf, in db.execute("SELECT DISTINCT uf FROM recorte_clientes WHERE uf<>'' ORDER BY uf")]
     clientes = [
@@ -254,18 +259,16 @@ def _ano_anterior(dia):
     return date(ano, dia.month, min(dia.day, monthrange(ano, dia.month)[1]))
 
 
-def _historico_geografico(db, empresa, filial, params, inicio, fim, projetados=False):
+def _historico_geografico(db, empresa, filial, params, inicio, fim, projetados=False, vendedores=None):
     anterior_inicio, anterior_fim = _ano_anterior(inicio), _ano_anterior(fim)
     historico_inicio = min(anterior_inicio, fim - timedelta(days=181)).isoformat()
     chevrolet = empresa == '10041'
     # A data vem da mesma nota fiscal em todas as linhas de cada fato.
-    completo = False
-    if projetados:
-        primeira, ultima = db.execute('''SELECT (SELECT MIN(data) FROM fatos_dashboard),
-            (SELECT MAX(data) FROM fatos_dashboard)''').fetchone()
-        completo = primeira is not None and historico_inicio <= primeira and params['fim'] > ultima
-    sql, argumentos = _fatos_dashboard(db, chevrolet, {**params, 'inicio': historico_inicio, 'vendedores': '[]'},
-                                       projetados, completo=completo)
+    completo = projetados and _cobre_periodo(db, historico_inicio, params['fim'])
+    recorte = {**params, 'inicio': historico_inicio}
+    if vendedores is None:
+        recorte['vendedores'] = '[]'
+    sql, argumentos = _fatos_dashboard(db, chevrolet, recorte, projetados, completo=completo)
     db.execute('PRAGMA temp.cache_size=-32768')
     db.execute('CREATE TEMP TABLE recorte_geografico AS ' + sql + ''', movimentos AS (
         SELECT grupo,tipo,cliente,codigo,nome,pedido,codigo_origem,substr(MAX(fim),1,10) dia,
@@ -295,13 +298,14 @@ def _historico_geografico(db, empresa, filial, params, inicio, fim, projetados=F
         bloqueados = [(codigo, nome) for codigo, nome in db.execute(
             'SELECT DISTINCT codigo,nome FROM recorte_geografico') if vendedor_forca_p(codigo, normalizar_nome(nome))]
         db.executemany('DELETE FROM recorte_geografico WHERE codigo=? AND nome IS ?', bloqueados)
-    vendedores = [
-        dict(codigo=codigo, nome=(NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}')
-        for codigo, nome in db.execute('''SELECT codigo, MIN(nullif(trim(nome),''))
-            FROM recorte_geografico WHERE codigo<>'' AND data_pedido IS NOT NULL GROUP BY codigo ORDER BY 2,1''')
-    ]
-    if params['vendedores'] != '[]':
-        db.execute('DELETE FROM recorte_geografico WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
+    if vendedores is None:
+        vendedores = [
+            dict(codigo=codigo, nome=(NOMES_CHEVROLET.get(codigo) if chevrolet else None) or nome or f'Vendedor {codigo}')
+            for codigo, nome in db.execute('''SELECT codigo, MIN(nullif(trim(nome),''))
+                FROM recorte_geografico WHERE codigo<>'' AND data_pedido IS NOT NULL GROUP BY codigo ORDER BY 2,1''')
+        ]
+        if params['vendedores'] != '[]':
+            db.execute('DELETE FROM recorte_geografico WHERE codigo NOT IN (SELECT value FROM json_each(:vendedores))', params)
     valores = dict(inicio=inicio.isoformat(), anterior_inicio=anterior_inicio.isoformat(), anterior_fim=anterior_fim.isoformat())
     meses = db.execute('''SELECT substr(dia,1,7),cidade,uf,
           coalesce(SUM(centavos) FILTER (WHERE dia>=:inicio),0),
@@ -353,27 +357,35 @@ def consultar(diretorio, empresa, filial, *, inicio=None, fim=None, limite=50, o
             revisao = f"{estado['identidade']}:{estado['watermark']}@{estado['origem']}"
             if versao is not None and versao != revisao:
                 raise VersaoTrocada('A versão dos faturados mudou')
-            if (usar_preparada and visao in ARQUIVOS and (not vendedores or visao == 'metas')
+            opcoes_vendedores = None
+            if (usar_preparada and visao in ARQUIVOS
                     and movimento is None and versao is None and inicio == INICIO and fim == agora.astimezone(FUSO).date()):
                 salvo = obter_historico(diretorio, empresa, filial, fim, estado['identidade'], agora, visao)
                 if salvo is not None:
-                    if vendedores:
+                    if not vendedores:
+                        return salvo
+                    if visao == 'metas':
                         selecionados = set(vendedores)
                         dados = salvo['dados']
                         salvo['dados'] = {**dados, 'vendedores': [v for v in dados['vendedores']
                                                                  if v['codigo'] in selecionados]}
-                    return salvo
+                        return salvo
+                    if visao in ('clientes', 'geografia'):
+                        revisao_salva = salvo.get('revisao_conteudo')
+                        if salvo['versao'] == revisao or (revisao_salva and revisao_salva == revisao_conteudo(db)):
+                            opcoes_vendedores = salvo['dados']['vendedoresDisponiveis']
             primeiro = min(_ano_anterior(inicio), fim - timedelta(days=181)).isoformat() if visao == 'geografia' else params['inicio']
             _multiplicadores(db, primeiro, params['fim'])
             if visao == 'geografia':
                 return dict(dados=_historico_geografico(db, empresa, filial, params, inicio, fim,
-                                                        versao_schema == VERSAO_FATOS_DASHBOARD),
+                                                        versao_schema == VERSAO_FATOS_DASHBOARD, opcoes_vendedores),
                             origem=origem, versao=revisao)
             if visao == 'dashboard':
                 return dict(dados=_dashboard(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
                             origem=origem, versao=revisao)
             if visao == 'clientes':
-                return dict(dados=_clientes(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD),
+                return dict(dados=_clientes(db, empresa, filial, params, versao_schema == VERSAO_FATOS_DASHBOARD,
+                                            opcoes_vendedores),
                             origem=origem, versao=revisao)
             if visao == 'metas':
                 return dict(dados=_metas_diarias(db, empresa, filial, params), origem=origem, versao=revisao)

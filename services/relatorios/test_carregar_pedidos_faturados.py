@@ -249,6 +249,11 @@ class CarregarFaturadosTest(TestCase):
             somente_equipe = consultar(diretorio, '10041', 2, visao='dashboard', inicio=INICIO,
                                       fim=fim_carteira, vendedores=['99'], agora=agora)['dados']
             self.assertEqual(somente_equipe['vendedores'], [])
+            for visao in ('clientes', 'geografia'):
+                for vendedores in (['11'], ['99']):
+                    recorte = dict(visao=visao, inicio=INICIO, fim=fim_carteira, vendedores=vendedores, agora=agora)
+                    esperado = consultar(diretorio, '10041', 2, **recorte, usar_preparada=False)
+                    self.assertEqual(consultar(diretorio, '10041', 2, **recorte), esperado)
             metas_salvas = consultar(diretorio, '10041', 2, visao='metas', inicio=INICIO,
                                      fim=fim_carteira, vendedores=['99'], agora=agora)['dados']
             metas_totais = obter(diretorio, '10041', 2, fim_carteira, 'origem', agora, 'metas')['dados']

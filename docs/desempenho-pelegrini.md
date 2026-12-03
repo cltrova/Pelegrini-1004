@@ -774,6 +774,10 @@ A VPS passou a guardar os totais de todo o histórico da Chevrolet que alimentam
 
 O limite de cache do coletor na VPS passou a 768 MiB quando a cópia chegou a janeiro de 2019. O processo continuou com o mesmo PID e nenhum reinício. A leitura do RSYS manteve uma conexão, páginas de até 5.000 linhas e oito segundos de pausa entre os lotes.
 
+Os históricos de Carteira e Geografia aplicam a seleção de vendedor antes de agrupar os movimentos quando já existe uma lista de vendedores da mesma versão dos fatos. O Dashboard escolhe a leitura sequencial da cópia local quando o recorte cobre o arquivo inteiro. Em uma cópia da Chevrolet até abril de 2021, as respostas coincidiram nos seis ensaios com um ou três vendedores. O Dashboard passou de 9,825 e 1,221 s para 0,865 e 1,072 s. A Carteira passou de 4,394 e 4,193 s para 0,935 e 2,973 s. A Geografia passou de 4,611 e 4,723 s para 1,142 e 2,452 s. Passaram os 15 testes. A medição do recorte final no navegador aguarda a carga.
+
+Após a troca no servidor, o navegador Master da Transmissão voltou a abrir todo o histórico na Carteira em 2,323 s, no Dashboard em 2,532 s, em Metas em 0,996 s, na Geografia comercial em 1,255 s e em Comparativos em 2,032 s. As cinco consultas novas retornaram HTTP 200.
+
 #### Produtos em produção com todo o histórico
 
 Na versão 2.14.7, o navegador Master confirmou cinco abas das duas casas. Cada medição exigiu HTTP 200 da rota preparada, sem restrição de datas, e conteúdo da aba visível.
