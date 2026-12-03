@@ -592,3 +592,9 @@ A versão pública 2.13.5 (`84d18a31d9adab351f2aa6d06e59c8355ac5740a`) ativou a 
 | Assistente, segunda página de insights | 1,31 / 1,18 / 1,18 s |
 
 A cópia de títulos e baixas do Resumo Financeiro continua em andamento. O aceite completo ainda inclui o Resumo, Comissões, pedidos pendentes e faturados, a composição patrimonial da Variação e a medição de memória no Windows.
+
+A captura histórica de Duplicatas reaproveita a conexão entre lotes, com cada snapshot encerrado antes da pausa de oito segundos. O teste simulou a queda da conexão após a primeira gravação e confirmou que o lote interrompido voltou pelo mesmo marcador. Na Transmissão, a mediana dos lotes de 2.000 títulos caiu de 13,25 s para 11,75 s depois da instalação. Para MovDuplicata, a leitura de 5.000 linhas coincidiu nas primeiras 2.000 chaves com a leitura menor. Ela levou 3,71 s na Transmissão e 2,89 s na Chevrolet, contra 2,81 s e 1,81 s no lote de 2.000, incluindo a ativação do snapshot. O limite maior foi instalado somente para os movimentos de baixa. A cadência, o limite de um núcleo no SQL Server e o tamanho dos lotes de títulos continuam iguais.
+
+Vendas Perdidas, na sessão Master da versão pública 2.13.5, exibiu os resultados e liberou a exportação para o período de 01/01/1900 a 03/12/2026 em 1,77 s na Chevrolet e 2,96 s na Transmissão. A medição foi por casa, da aplicação dos filtros à lista disponível para exportação.
+
+As 29 linhas configuráveis da Variação usam o agrupamento padrão nas duas casas. Nenhuma conta do arquivo de demonstração coincidiu simultaneamente em código e descrição com o plano de contas das réplicas. A tabela temporária de fluxo do RSYS estava vazia nas duas casas e guarda apenas vencimento, valor, usuário e pedido de compra. O cálculo patrimonial precisa de uma DFC oficial com o vínculo das contas e os saldos de abertura e fechamento de cada casa.

@@ -1,12 +1,12 @@
 """Copia títulos e baixas para a VPS e reconcilia a cópia com Change Tracking."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import date
 from decimal import Decimal
 import json
 from pathlib import Path
 import sqlite3
-from time import sleep
+from time import perf_counter, sleep
 
 from pymssql import OperationalError
 
@@ -17,6 +17,7 @@ from duplicatas_rsys import (
 )
 from estoque_rsys import ESCOPOS
 from pedidos_abertos_rsys import referencias, referencias_alteradas
+from sessao_sql import SessaoLeitura
 
 
 FONTES = (
@@ -27,6 +28,7 @@ PROJECAO = 'duplicatas-rsys-v1'
 DEPENDENCIAS = (*CHAVES, 'NotasFiscais', 'Entidades')
 POSICAO_DOCUMENTO = tuple(CAMPOS_TITULO.index(c) for c in ('Empresa', 'TipoControle', 'CodControle'))
 POSICAO_CLIENTE = CAMPOS_TITULO.index('CodEntidade')
+ERROS_TRANSITORIOS = (20002, 20003, 20017, 20047)
 
 
 def preparar(destino):
@@ -127,8 +129,9 @@ def _gravar(destino, tabela, campos, linhas, *, atualizar=False):
 
 
 @contextmanager
-def _leitura(conectar_fonte, empresa, estado):
-    with closing(_abrir_fonte(conectar_fonte)) as conexao, closing(conexao.cursor()) as cursor:
+def _leitura(conectar_fonte, empresa, estado, *, sessao=None):
+    fonte = nullcontext(sessao.abrir()) if sessao else closing(_abrir_fonte(conectar_fonte))
+    with fonte as conexao, closing(conexao.cursor()) as cursor:
         fonte = iniciar_leitura(cursor, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
         yield cursor, fonte
         cursor.execute('ROLLBACK TRANSACTION')
@@ -171,8 +174,9 @@ def _completar_clientes(destino, empresa, conectar_fonte, estado):
         destino.execute('PRAGMA user_version=2')
 
 
-def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa=8, max_lotes=None):
-    if not 1 <= tamanho <= MAX_LINHAS_LOTE or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1):
+def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lotes=None):
+    if ((tamanho is not None and not 1 <= tamanho <= min(MAX_LINHAS_LOTE.values()))
+            or not 1 <= pausa <= 60 or (max_lotes is not None and max_lotes < 1)):
         raise ValueError('Cadência de duplicatas inválida')
     preparar(destino)
     estado = _estado(destino)
@@ -187,16 +191,44 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa
         raise ValueError('A réplica é de outra empresa')
     if estado['reconciliada']:
         return
-    lotes = 0
-    for tabela, campos, ler in FONTES:
-        while True:
-            marcador, concluida = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
-            if concluida:
-                break
-            if lotes:
-                sleep(pausa)
-            depois = tuple(json.loads(marcador)) if marcador else None
-            with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
+    with closing(SessaoLeitura(conectar_fonte)) as sessao:
+        lotes = 0
+        for tabela, campos, ler in FONTES:
+            limite = MAX_LINHAS_LOTE[tabela] if tamanho is None else tamanho
+            while True:
+                marcador, concluida = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
+                if concluida:
+                    break
+                if lotes:
+                    sleep(pausa)
+                depois = tuple(json.loads(marcador)) if marcador else None
+                linhas, chaves, documentos, clientes, nomes = _ler_lote(
+                    destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, limite)
+                destino.execute('BEGIN IMMEDIATE')
+                with destino:
+                    progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
+                    if progresso != (marcador, 0) or _estado(destino) != estado:
+                        raise ValueError('A réplica de duplicatas avançou enquanto o lote era lido')
+                    _gravar(destino, tabela, campos, linhas)
+                    _gravar_documentos(destino, chaves, documentos)
+                    _gravar_clientes(destino, clientes, nomes)
+                    if linhas:
+                        chave = CHAVES[tabela]
+                        ultima = [_valor(c, v) for c, v in zip(chave, linhas[-1][:len(chave)], strict=True)]
+                        destino.execute('UPDATE carga SET ultima=? WHERE tabela=?', (json.dumps(ultima), tabela))
+                    else:
+                        destino.execute('UPDATE carga SET concluida=1 WHERE tabela=?', (tabela,))
+                lotes += 1
+                print(empresa, tabela, len(linhas), flush=True)
+                if max_lotes is not None and lotes >= max_lotes:
+                    return
+
+
+def _ler_lote(destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, tamanho):
+    for tentativa in range(2):
+        inicio = perf_counter()
+        try:
+            with _leitura(conectar_fonte, empresa, estado, sessao=sessao) as (cursor, _):
                 linhas = ler(cursor, empresa, depois=depois, tamanho=tamanho)
                 chaves = _chaves_documentos(linhas) if tabela == 'Duplicatas' else set()
                 documentos = documentos_vinculados(cursor, empresa, chaves) if chaves else {}
@@ -206,24 +238,14 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=MAX_LINHAS_LOTE, pausa
                         FROM clientes_duplicatas WHERE codigo IN (SELECT value FROM json_each(?))''',
                         (json.dumps(sorted(clientes)),)))
                 nomes = _nomes_clientes(cursor, clientes) if clientes else {}
-            destino.execute('BEGIN IMMEDIATE')
-            with destino:
-                progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
-                if progresso != (marcador, 0) or _estado(destino) != estado:
-                    raise ValueError('A réplica de duplicatas avançou enquanto o lote era lido')
-                _gravar(destino, tabela, campos, linhas)
-                _gravar_documentos(destino, chaves, documentos)
-                _gravar_clientes(destino, clientes, nomes)
-                if linhas:
-                    chave = CHAVES[tabela]
-                    ultima = [_valor(c, v) for c, v in zip(chave, linhas[-1][:len(chave)], strict=True)]
-                    destino.execute('UPDATE carga SET ultima=? WHERE tabela=?', (json.dumps(ultima), tabela))
-                else:
-                    destino.execute('UPDATE carga SET concluida=1 WHERE tabela=?', (tabela,))
-            lotes += 1
-            print(empresa, tabela, len(linhas), flush=True)
-            if max_lotes is not None and lotes >= max_lotes:
-                return
+            if perf_counter() - inicio >= 30:
+                sessao.close()
+            return linhas, chaves, documentos, clientes, nomes
+        except OperationalError as erro:
+            sessao.close()
+            if tentativa or _codigo_sql(erro) not in ERROS_TRANSITORIOS:
+                raise
+            sleep(2)
 
 
 def sincronizar(destino, empresa, conectar_fonte):
@@ -272,14 +294,16 @@ def sincronizar(destino, empresa, conectar_fonte):
     return {tabela: tuple(map(len, valores)) for tabela, valores in mudancas.items()}
 
 
+def _codigo_sql(erro):
+    codigo = erro.args[0] if erro.args else None
+    return (codigo[0] if codigo else None) if isinstance(codigo, tuple) else codigo
+
+
 def _abrir_fonte(abrir):
     try:
         return abrir()
     except OperationalError as erro:
-        codigo = erro.args[0] if erro.args else None
-        if isinstance(codigo, tuple):
-            codigo = codigo[0] if codigo else None
-        if codigo not in (20002, 20003, 20017, 20047):
+        if _codigo_sql(erro) not in ERROS_TRANSITORIOS:
             raise
         sleep(2)
         return abrir()

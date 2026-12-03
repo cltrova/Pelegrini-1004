@@ -19,7 +19,7 @@ CAMPOS_MOVIMENTO = (
     'CodDepartamento', 'TipoControle', 'CodControle', 'FlagTransformado',
     'StatusTransacao', 'CodOperacaoDup', 'Complemento', 'Observacao',
 )
-MAX_LINHAS_LOTE = 2_000
+MAX_LINHAS_LOTE = {'Duplicatas': 2_000, 'MovDuplicata': 5_000}
 MAX_ALTERACOES = 10_000
 LOTE_NOTAS = 256
 LOTES_NOTAS_POR_ENVIO = 5
@@ -39,7 +39,7 @@ def movimentos(cursor, empresa, *, depois=None, tamanho=500):
 
 def _pagina(cursor, empresa, tabela, campos, chave, campo_filial, depois, tamanho):
     escopo = ESCOPOS.get(empresa)
-    if not escopo or type(tamanho) is not int or not 1 <= tamanho <= MAX_LINHAS_LOTE:
+    if not escopo or type(tamanho) is not int or not 1 <= tamanho <= MAX_LINHAS_LOTE[tabela]:
         raise ValueError('Escopo ou tamanho de lote de duplicatas inválido')
 
     filiais = ','.join('%s' for _ in escopo.filiais)

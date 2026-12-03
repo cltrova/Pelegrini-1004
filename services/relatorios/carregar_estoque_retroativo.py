@@ -17,6 +17,7 @@ from estoque_retroativo_rsys import MAX_CHAVES, cadastro, dimensoes, limites_mov
 from estoque_retroativo_saldos import preparar_saldos
 from estoque_rsys import ESCOPOS
 from giro_compras import preparar_compras
+from sessao_sql import SessaoLeitura
 from sincronizar_produtos import conectar
 
 
@@ -83,22 +84,6 @@ def gravar_lote(destino, inicio, fim, linhas):
         if atualizado != 1:
             raise ValueError('O marcador da captura mudou durante a leitura')
         destino.executemany(INSERIR, _serializar(linhas))
-
-
-class SessaoLeitura:
-    def __init__(self, conectar):
-        self.conectar = conectar
-        self.conexao = None
-
-    def abrir(self):
-        if self.conexao is None:
-            self.conexao = self.conectar()
-        return self.conexao
-
-    def close(self):
-        conexao, self.conexao = self.conexao, None
-        if conexao is not None:
-            conexao.close()
 
 
 def _codigo_sql(erro):

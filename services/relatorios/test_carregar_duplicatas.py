@@ -30,6 +30,35 @@ class CarregarDuplicatasTest(unittest.TestCase):
         self.assertEqual(abrir.call_count, 2)
         espera.assert_called_once_with(2)
 
+    def test_reutiliza_sessao_e_repete_lote_interrompido(self):
+        primeira, segunda = Mock(), Mock()
+        abrir = Mock(side_effect=[primeira, segunda])
+        cursor_1, cursor_2 = primeira.cursor.return_value, segunda.cursor.return_value
+        cursor_1.fetchall.side_effect = [[titulo('A', '10')], OperationalError(20017, 'túnel')]
+        cursor_2.fetchall.return_value = [titulo('B', '20')]
+        origem = datetime(2026, 12, 2, tzinfo=timezone.utc)
+
+        with (
+            closing(sqlite3.connect(':memory:')) as db,
+            patch('carregar_duplicatas.iniciar_leitura', return_value=('id-origem', 161, origem)),
+            patch('carregar_duplicatas.sleep') as esperar,
+            patch('builtins.print'),
+        ):
+            preparar(db)
+            with db:
+                db.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', ('10041', 'id-origem', 161, origem.isoformat()))
+                db.executemany('INSERT INTO carga(tabela) VALUES (?)', [('Duplicatas',), ('MovDuplicata',)])
+            carregar(db, '10041', abrir, tamanho=1, max_lotes=2)
+            self.assertEqual(db.execute('SELECT CodDuplicata FROM Duplicatas ORDER BY 1').fetchall(), [('A',), ('B',)])
+
+        self.assertEqual(abrir.call_count, 2)
+        self.assertEqual(cursor_1.fetchall.call_count, 2)
+        self.assertEqual(cursor_1.execute.call_args_list[2].args[1][-1], 'A')
+        self.assertEqual(cursor_2.execute.call_args_list[0].args[1][-1], 'A')
+        primeira.close.assert_called_once()
+        segunda.close.assert_called_once()
+        self.assertEqual([chamada.args[0] for chamada in esperar.call_args_list], [8, 2])
+
     def test_atualizacao_agendada_aguarda_a_primeira_conciliacao(self):
         with TemporaryDirectory() as diretorio:
             arquivo = Path(diretorio) / 'duplicatas.sqlite'
@@ -60,7 +89,7 @@ class CarregarDuplicatasTest(unittest.TestCase):
         origem = datetime(2026, 12, 2, tzinfo=timezone.utc)
 
         @contextmanager
-        def ler(_conectar, _empresa, estado):
+        def ler(_conectar, _empresa, estado, *, sessao=None):
             if estado:
                 self.assertLessEqual(estado['watermark'], versao)
             yield cursor, ('id-origem', versao, origem)

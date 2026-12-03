@@ -55,7 +55,7 @@ class DuplicatasRsysTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             movimentos(cursor, '1004')
         with self.assertRaises(ValueError):
-            movimentos(cursor, '10041', tamanho=2001)
+            movimentos(cursor, '10041', tamanho=5001)
 
     def test_rastreamento_remove_movimento_que_mudou_de_filial_do_titulo(self):
         cursor = Mock()
