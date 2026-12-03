@@ -327,8 +327,10 @@ if __name__ == '__main__':
             estado = estado_atual(destino)
             if estado is None or not estado['reconciliada']:
                 raise SystemExit(0)
-            if destino.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
-                preparar(destino)
-        else:
+        if destino.execute('PRAGMA journal_mode=WAL').fetchone() != ('wal',):
+            raise RuntimeError('Não foi possível ativar WAL para a réplica de faturados')
+        if not args.se_pronta:
             carregar(destino, args.empresa, args.filial, abrir_origem, pausa=args.pausa)
+        elif destino.execute('PRAGMA user_version').fetchone()[0] < VERSAO_FATOS_DASHBOARD:
+            preparar(destino)
         print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, abrir_origem), flush=True)
