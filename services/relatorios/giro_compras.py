@@ -44,23 +44,29 @@ def preparar_compras(db):
             END''')
 
 
+def estado_compras(db, empresa, instante):
+    estado = db.execute('''SELECT M.origem,D.registros,M.watermark FROM captura M
+        JOIN captura_catalogo C ON C.id=M.id AND C.empresa=M.empresa
+            AND C.origem=M.origem AND C.watermark=M.watermark AND C.concluido=1
+        JOIN conciliacao K ON K.id=M.id AND K.watermark=M.watermark
+        JOIN dimensoes D ON D.tabela='tipos_operacoes'
+        WHERE M.empresa=? AND M.proximo=M.fim''', (empresa,)).fetchone()
+    if not estado:
+        raise RelatorioVencido('A base de compras ainda não foi reconciliada')
+    origem = datetime.fromisoformat(estado[0])
+    if not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
+        raise RelatorioVencido('A base de compras está desatualizada')
+    operacoes = {int(codigo): tipo for codigo, tipo in json.loads(estado[1])}
+    return estado[2], origem, operacoes
+
+
 def consultar_compras(diretorio, empresa, produtos_filiais, inicio, fim, instante):
     caminho = (diretorio / f'movimentos-{empresa}.sqlite').resolve()
     try:
         with closing(sqlite3.connect(caminho.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
             db.execute('BEGIN')
-            estado = db.execute('''SELECT M.origem,D.registros FROM captura M
-                JOIN captura_catalogo C ON C.id=M.id AND C.empresa=M.empresa
-                    AND C.origem=M.origem AND C.watermark=M.watermark AND C.concluido=1
-                JOIN conciliacao K ON K.id=M.id AND K.watermark=M.watermark
-                JOIN dimensoes D ON D.tabela='tipos_operacoes'
-                WHERE M.empresa=? AND M.proximo=M.fim''', (empresa,)).fetchone()
-            if not estado:
-                raise RelatorioVencido('A base de compras ainda não foi reconciliada')
-            origem = datetime.fromisoformat(estado[0])
-            if not 0 <= (instante - origem).total_seconds() < VALIDADE.total_seconds():
-                raise RelatorioVencido('A base de compras está desatualizada')
-            compras = [(codigo,) for codigo, tipo in json.loads(estado[1]) if tipo == 0]
+            _, origem, operacoes = estado_compras(db, empresa, instante)
+            compras = [(codigo,) for codigo, tipo in operacoes.items() if tipo == 0]
             db.execute('CREATE TEMP TABLE operacoes_compra (codigo INTEGER PRIMARY KEY)')
             db.executemany('INSERT INTO operacoes_compra VALUES (?)', compras)
             db.execute('CREATE TEMP TABLE itens_compra (filial INTEGER,produto INTEGER,PRIMARY KEY(filial,produto)) WITHOUT ROWID')

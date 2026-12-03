@@ -400,7 +400,10 @@ export function useEstoqueData(
   const usaAnaliseGiroPreparada = usaGiroPreparado &&
     (configuracaoAnaliseGiro === 'true' || configuracaoAnaliseGiro === String(estoqueCompanyCode));
   const mesesGiroPreparado = isCT || usaAnaliseGiroPreparada ? periodMonths : 3;
-  const carregarBase = !usaGiroPreparado || giroCompleto;
+  const configuracaoAssistente = import.meta.env.VITE_ESTOQUE_ASSISTENTE_PREPARADO;
+  const usaAssistentePreparado = isPelegriniVps && activeTab === 'assistente' &&
+    (configuracaoAssistente === 'true' || configuracaoAssistente === String(estoqueCompanyCode));
+  const carregarBase = !usaAssistentePreparado && (!usaGiroPreparado || giroCompleto);
   const paginaGiro = useQuery({
     queryKey: ['estoque-giro-pagina', estoqueCompanyCode, usuarioId, mesesGiroPreparado, recorteGiro],
     queryFn: ({ signal }) => fetchPreparedGiro(usuarioId!, signal, recorteGiro, isCT ? '1004' : '10041', mesesGiroPreparado),
@@ -651,7 +654,7 @@ export function useEstoqueData(
   return {
     periodMonths,
     activeCompanyCode: String(estoqueCompanyCode ?? ''),
-    usaGiroPreparado, giroAtual,
+    usaGiroPreparado, giroAtual, usaAssistentePreparado,
     usaAnaliseGiroPreparada, analiseGiroAtual,
     erroAnaliseGiro: analiseGiro.error || (analiseGiro.data && !analiseVigente ? new PreparedStockError(503) : null),
     refetchAnaliseGiro: analiseGiro.refetch,

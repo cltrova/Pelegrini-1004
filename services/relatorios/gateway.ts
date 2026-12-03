@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { authorizePortal, type PortalModule } from '../ia/portal-auth.ts';
 
 import { createStockModuleLookup } from './estoque-matriz.ts';
+import { criarFonteAssistenteEstoque } from './assistente-estoque.ts';
 
 const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
@@ -48,6 +49,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     throw new Error('Configuração inválida do gateway de relatórios');
   }
 
+  const consultarAssistente = criarFonteAssistenteEstoque(stockPort, token);
   return createServer(async (incoming, outgoing) => {
     outgoing.setHeader('Cache-Control', 'private, no-store');
     outgoing.setHeader('X-Content-Type-Options', 'nosniff');
@@ -71,6 +73,16 @@ export function createReportsGateway(token: string, port: number, env = process.
     const company = companies[0];
     const branch = company === '1004' || company === '10041' ? branchByCompany.get(company) : undefined;
     if (!branch || companies.length !== 1) return fail(422, 'INVALID_FILTER');
+
+    const assistenteEstoque = route.upstream === '/interno/relatorios/estoque'
+      && target.searchParams.getAll('painel').includes('assistente');
+    const paginaAssistente = Number(target.searchParams.get('pagina') ?? 1);
+    if (assistenteEstoque && (target.searchParams.getAll('painel').length !== 1 ||
+        target.searchParams.getAll('pagina').length > 1 ||
+        [...target.searchParams.keys()].some(nome => !['cod_empresa_bi', 'painel', 'pagina'].includes(nome)) ||
+        !Number.isSafeInteger(paginaAssistente) || paginaAssistente < 1 || paginaAssistente > 2_147_483_647)) {
+      return fail(422, 'INVALID_FILTER');
+    }
 
     const quotes = route.upstream === '/interno/relatorios/cotacoes-abertas' ||
       route.upstream === '/interno/relatorios/vendas-perdidas';
@@ -101,6 +113,29 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
+
+    if (assistenteEstoque) {
+      try {
+        const preparado = await consultarAssistente(company!);
+        if (client.signal.aborted) return;
+        const tamanho = 50;
+        const total = preparado.insights.length;
+        const pagina = Math.min(paginaAssistente, Math.max(1, Math.ceil(total / tamanho)));
+        const inicio = (pagina - 1) * tamanho;
+        outgoing.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Data-As-Of': preparado.origem,
+          'X-Data-Version': preparado.versao,
+        });
+        outgoing.end(JSON.stringify({
+          cod_empresa_bi: Number(company), contexto: preparado.contexto, pagina, tamanho, total,
+          itens: preparado.insights.slice(inicio, inicio + tamanho),
+        }));
+      } catch {
+        fail(503, 'DATA_UNAVAILABLE');
+      }
+      return;
+    }
 
     const destination = produtos ? productsPort : quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : invoicedOrders ? invoicedOrdersPort : commissions ? commissionsPort : resumo ? resumoPort

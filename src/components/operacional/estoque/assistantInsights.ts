@@ -19,9 +19,20 @@ export interface StockActionInsight {
   recommendedAction: string;
 }
 
+export type StockInsightProduct = Pick<EstoqueRecord, 'cod_empresa_bi' | 'cod_empresa' | 'cod_produto' | 'produto'
+  | 'quantidade_estoque' | 'valor_estoque' | 'tipo_relatorio' | 'data_ultima_venda' | 'data_ultima_compra' | 'data_ultima_movimentacao'>;
+export type StockInsightMovement = Pick<GiroRecord, 'cod_empresa_bi' | 'cod_empresa' | 'cod_produto' | 'data_movimento'
+  | 'saida_venda' | 'saida_transferencia' | 'saida_devolucao' | 'entrada_compra' | 'entrada_transferencia' | 'entrada_devolucao'>
+  & Partial<Pick<GiroRecord, 'saida_outras' | 'entrada_outras'>>;
+
 const DAY_MS = 86_400_000;
 const ANALYSIS_DAYS = 90;
 const EXCESS_COVERAGE_DAYS = 180;
+const formatos = {
+  data: new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }),
+  numero: new Intl.NumberFormat('pt-BR'),
+  nome: new Intl.Collator('pt-BR'),
+};
 
 export interface StrictDateValue {
   timestamp: number;
@@ -52,17 +63,17 @@ function currentCivilTimestamp(now: Date): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-function movementQuantity(row: GiroRecord): number {
+function movementQuantity(row: StockInsightMovement): number {
   return [row.saida_venda, row.saida_transferencia, row.saida_outras, row.saida_devolucao,
     row.entrada_compra, row.entrada_transferencia, row.entrada_outras, row.entrada_devolucao]
     .reduce((total, value) => total + Math.abs(value || 0), 0);
 }
 
 function formatDate(timestamp: number): string {
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(timestamp));
+  return formatos.data.format(timestamp);
 }
 
-function insightBase(product: EstoqueRecord) {
+function insightBase(product: StockInsightProduct) {
   return { productCode: String(product.cod_produto), productName: product.produto };
 }
 
@@ -74,24 +85,28 @@ function detailedProductKey(record: Pick<EstoqueRecord | GiroRecord, 'cod_empres
   return `${record.cod_empresa_bi}:${record.cod_empresa}:${record.cod_produto}`;
 }
 
-function isConsolidatedStock(record: EstoqueRecord): boolean {
+function isConsolidatedStock(record: StockInsightProduct): boolean {
   return record.tipo_relatorio.trim().toUpperCase().includes('CONSOLID');
 }
 
-export function buildStockActionInsights(stock: EstoqueRecord[], giro: GiroRecord[], now = new Date()): StockActionInsight[] {
+export function buildStockActionInsights(stock: StockInsightProduct[], giro: StockInsightMovement[], now = new Date()): StockActionInsight[] {
   if (stock.length === 0) return [];
   const currentDay = currentCivilTimestamp(now);
   const periodStart = currentDay - ANALYSIS_DAYS * DAY_MS;
-  const consolidatedMovements = new Map<string, GiroRecord[]>();
-  const detailedMovements = new Map<string, GiroRecord[]>();
+  const consolidatedMovements = new Map<string, StockInsightMovement[]>();
+  const detailedMovements = new Map<string, StockInsightMovement[]>();
 
   giro.forEach((row) => {
     const timestamp = civilTimestamp(row.data_movimento);
     if (timestamp === null || timestamp > currentDay) return;
     const consolidatedKey = consolidatedProductKey(row);
     const detailedKey = detailedProductKey(row);
-    consolidatedMovements.set(consolidatedKey, [...(consolidatedMovements.get(consolidatedKey) ?? []), row]);
-    detailedMovements.set(detailedKey, [...(detailedMovements.get(detailedKey) ?? []), row]);
+    const consolidated = consolidatedMovements.get(consolidatedKey);
+    if (consolidated) consolidated.push(row);
+    else consolidatedMovements.set(consolidatedKey, [row]);
+    const detailed = detailedMovements.get(detailedKey);
+    if (detailed) detailed.push(row);
+    else detailedMovements.set(detailedKey, [row]);
   });
 
   const insights: StockActionInsight[] = [];
@@ -109,7 +124,7 @@ export function buildStockActionInsights(stock: EstoqueRecord[], giro: GiroRecor
     if (product.quantidade_estoque <= 0 && recentSales > 0) {
       insights.push({ ...insightBase(product), kind: 'rupture-risk', severity: 'critical',
         sourceLabel: 'Estoque e movimentacoes', periodLabel: commonPeriod,
-        reason: `Saldo zerado com ${recentSales.toLocaleString('pt-BR')} unidade(s) vendida(s) no periodo.`,
+        reason: `Saldo zerado com ${formatos.numero.format(recentSales)} unidade(s) vendida(s) no periodo.`,
         recommendedAction: 'Revisar reposicao e pedidos de compra em aberto.' });
     }
 
@@ -136,7 +151,7 @@ export function buildStockActionInsights(stock: EstoqueRecord[], giro: GiroRecor
       if (daysWithoutSale > 90) {
         insights.push({ ...insightBase(product), kind: 'no-sale-90-days', severity: 'warning',
           sourceLabel: 'Cadastro de estoque e movimentacoes', periodLabel: `Ultima venda valida em ${formatDate(lastSale)}`,
-          reason: `${daysWithoutSale.toLocaleString('pt-BR')} dias sem venda registrada.`,
+          reason: `${formatos.numero.format(daysWithoutSale)} dias sem venda registrada.`,
           recommendedAction: 'Revisar aplicacao, demanda e possibilidade de transferencia ou promocao.' });
       }
     }
@@ -146,7 +161,9 @@ export function buildStockActionInsights(stock: EstoqueRecord[], giro: GiroRecor
       .filter((timestamp): timestamp is number => timestamp !== null && timestamp <= currentDay);
     const lastPurchase = purchaseDates.length ? Math.max(...purchaseDates) : null;
     if (lastPurchase !== null) {
-      const hasLaterMovement = movements.some((row) => {
+      const lastKnownMovement = civilTimestamp(product.data_ultima_movimentacao);
+      const hasLaterMovement = (lastKnownMovement !== null && lastKnownMovement > lastPurchase && lastKnownMovement <= currentDay)
+        || movements.some((row) => {
         const timestamp = civilTimestamp(row.data_movimento);
         return timestamp !== null && timestamp > lastPurchase && timestamp <= currentDay && movementQuantity(row) > 0;
       });
@@ -160,5 +177,5 @@ export function buildStockActionInsights(stock: EstoqueRecord[], giro: GiroRecor
   });
 
   const order: Record<StockActionInsightSeverity, number> = { critical: 0, warning: 1, info: 2 };
-  return insights.sort((a, b) => order[a.severity] - order[b.severity] || a.productName.localeCompare(b.productName, 'pt-BR'));
+  return insights.sort((a, b) => order[a.severity] - order[b.severity] || formatos.nome.compare(a.productName, b.productName));
 }

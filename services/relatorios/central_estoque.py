@@ -2,7 +2,7 @@
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from heapq import nsmallest
@@ -326,16 +326,21 @@ def consultar_central(base, diretorio, filtros, *, instante=None):
         raise RelatorioVencido('Catálogo da Central indisponível') from erro
 
 
+def estado_catalogo(catalogo, empresa, instante):
+    estado = catalogo.execute('SELECT identidade,watermark,origem,carregado,reconciliado FROM estado WHERE empresa=?',
+                              (empresa,)).fetchone()
+    if not estado or not (estado[3] and estado[4]):
+        raise RelatorioVencido('O catálogo da Central ainda não foi reconciliado')
+    origem = datetime.fromisoformat(estado[2])
+    if not timedelta(0) <= instante - origem < VALIDADE:
+        raise RelatorioVencido('O catálogo da Central venceu')
+    return estado[1], origem
+
+
 def _consultar_arquivos(base, arquivo, filtros, instante, hoje):
     with closing(sqlite3.connect(arquivo.as_uri() + '?mode=ro', uri=True, timeout=2)) as catalogo:
         catalogo.execute('BEGIN')
-        estado = catalogo.execute('SELECT identidade,watermark,origem,carregado,reconciliado FROM estado WHERE empresa=?',
-                                  (base.empresa,)).fetchone()
-        if not estado or not (estado[3] and estado[4]):
-            raise RelatorioVencido('O catálogo da Central ainda não foi reconciliado')
-        origem_catalogo = datetime.fromisoformat(estado[2])
-        if not 0 <= (instante - origem_catalogo).total_seconds() < VALIDADE.total_seconds():
-            raise RelatorioVencido('O catálogo da Central venceu')
+        versao_catalogo, origem_catalogo = estado_catalogo(catalogo, base.empresa, instante)
         with closing(base._db.cursor()) as db:
             db.begin()
             origem_movimentos, versao_movimentos = origem_reconciliada(db, instante)
@@ -344,4 +349,4 @@ def _consultar_arquivos(base, arquivo, filtros, instante, hoje):
         origem = min(origem_catalogo, origem_movimentos)
         dados = consultar_catalogo(catalogo, base.empresa, filtros, consumos, hoje)
     dados.update(origem_dados=origem.isoformat(), atualizado_em=origem.isoformat(), consulta_em=instante.isoformat())
-    return {'dados': dados, 'origem': origem, 'versao': f'{estado[1]}:{versao_movimentos}'}
+    return {'dados': dados, 'origem': origem, 'versao': f'{versao_catalogo}:{versao_movimentos}'}

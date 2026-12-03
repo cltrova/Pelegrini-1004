@@ -109,7 +109,7 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
   if (giroFilters.filialFisica) recorteGiro.filial = giroFilters.filialFisica;
   if (giroFilters.statusFilter.length) recorteGiro.status = giroFilters.statusFilter;
   if (giroFilters.searchTerm) recorteGiro.busca = giroFilters.searchTerm;
-  const { periodMonths, usaGiroPreparado, giroAtual, giroCompletoCarregado, giroCompletoErro,
+  const { periodMonths, usaGiroPreparado, giroAtual, usaAssistentePreparado, giroCompletoCarregado, giroCompletoErro,
     usaAnaliseGiroPreparada, analiseGiroAtual, erroAnaliseGiro, refetchAnaliseGiro,
     activeCompanyCode, consolidadoData, detalhadoData, giroData, overviewData, overviewError, overviewStatus,
     overviewLastUpdated, isLoading, isInitialLoading, empresa, sourceErrors, sourceStatus, sourceLastUpdated,
@@ -512,7 +512,8 @@ export function EstoqueProdutosPage({ initialTab = 'overview' }: EstoquePageProp
 
         <TabsContent className="m-0 min-h-0 flex-1 overflow-hidden data-[state=active]:flex data-[state=active]:flex-col" aria-labelledby="pelegrini-tab-assistente" id="pelegrini-tabpanel-assistente" value="assistente">
           <Suspense fallback={<EstoqueTabFallback />}>
-            <LazyEstoqueAssistantTab giroData={giroData} estoqueData={estoqueData} onProductAction={openProductFromAssistant} />
+            <LazyEstoqueAssistantTab key={activeCompanyCode} preparada={usaAssistentePreparado}
+              giroData={giroData} estoqueData={estoqueData} onProductAction={openProductFromAssistant} />
           </Suspense>
         </TabsContent>
           </>

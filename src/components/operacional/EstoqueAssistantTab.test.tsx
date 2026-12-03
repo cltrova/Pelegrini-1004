@@ -1,8 +1,15 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EstoqueAssistantTab } from './EstoqueAssistantTab';
 import { EstoqueInsights } from './EstoqueInsights';
 import { estoqueFixture, giroFixture } from './estoque/estoqueFixtures';
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderTesting(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
 
 const { activeCompany, activeBranch, queriedCompanies, mockMaybeSingle, mockRpc } = vi.hoisted(() => ({
   activeCompany: { value: '' },
@@ -13,7 +20,7 @@ const { activeCompany, activeBranch, queriedCompanies, mockMaybeSingle, mockRpc 
 }));
 
 vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => ({ codEmpresaAtiva: activeCompany.value, empresa: { cod_empresa_bi: activeCompany.value || '1004' } }),
+  useEmpresaAtiva: () => ({ codEmpresaAtiva: activeCompany.value, usuarioId: 'usuario-estoque', empresa: { cod_empresa_bi: activeCompany.value || '1004' } }),
 }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
@@ -22,7 +29,7 @@ vi.mock('@/contexts/FilialSelecionadaContext', () => ({
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    auth: { getSession: vi.fn(async () => ({ data: { session: { access_token: 'portal-token' } } })) },
+    auth: { getSession: vi.fn(async () => ({ data: { session: { access_token: 'portal-token', user: { id: 'usuario-estoque' } } } })) },
     from: vi.fn(() => ({
       select: vi.fn(() => ({ eq: vi.fn((_column: string, value: string) => {
         queriedCompanies.push(value);
@@ -41,6 +48,27 @@ describe('EstoqueAssistantTab', () => {
     queriedCompanies.length = 0;
     mockMaybeSingle.mockResolvedValue({ data: null });
     mockRpc.mockResolvedValue({ data: null });
+  });
+
+  it('usa o contexto e os insights paginados preparados para a empresa ativa', async () => {
+    const item = { kind: 'rupture-risk', severity: 'critical', productCode: '101', productName: 'Produto VPS',
+      sourceLabel: 'Réplica de estoque', periodLabel: '90 dias', reason: 'Saldo zerado', recommendedAction: 'Repor' };
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('/api/operacional/preparado/estoque?')) {
+        return new Response(JSON.stringify({ cod_empresa_bi: 1004, contexto: 'Contexto preparado', pagina: 1,
+          tamanho: 50, total: 1, itens: [item] }), { headers: { 'X-Data-As-Of': new Date().toISOString() } });
+      }
+      return Response.json({ response: 'Resposta com dados preparados' });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(<EstoqueAssistantTab estoqueData={[]} giroData={[]} preparada />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Insights' }));
+    expect(await screen.findByRole('list', { name: 'Insights de estoque' })).toHaveTextContent('Produto VPS');
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+    fireEvent.change(screen.getByPlaceholderText('Pergunte sobre seu estoque...'), { target: { value: 'Analise a ruptura' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar pergunta' }));
+    expect(await screen.findByText('Resposta com dados preparados')).toBeInTheDocument();
+    expect(fetcher.mock.calls.map(([url]) => url).every(url => url.startsWith('/api/'))).toBe(true);
   });
 
   it('expoe a raiz visual da aba do assistente', () => {

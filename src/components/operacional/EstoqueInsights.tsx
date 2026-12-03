@@ -9,6 +9,7 @@ interface Props {
   data: EstoqueRecord[];
   giroData?: GiroRecord[];
   now?: Date;
+  insightsPreparados?: StockActionInsight[];
   onProductAction?: (productCode: string) => void;
 }
 
@@ -26,8 +27,8 @@ const STYLES = {
   info: 'border-sky-500/35 bg-sky-500/[0.04]',
 };
 
-export function EstoqueInsights({ data, giroData = [], now, onProductAction }: Props) {
-  const insights = useMemo(() => buildStockActionInsights(data, giroData, now), [data, giroData, now]);
+export function EstoqueInsights({ data, giroData = [], now, insightsPreparados, onProductAction }: Props) {
+  const insights = useMemo(() => insightsPreparados ?? buildStockActionInsights(data, giroData, now), [data, giroData, now, insightsPreparados]);
 
   if (insights.length === 0) {
     return (
@@ -38,7 +39,7 @@ export function EstoqueInsights({ data, giroData = [], now, onProductAction }: P
   }
 
   return (
-    <div className="divide-y divide-border border-y border-border" aria-label="Insights locais de estoque" role="list">
+    <div className="divide-y divide-border border-y border-border" aria-label={insightsPreparados ? 'Insights de estoque' : 'Insights locais de estoque'} role="list">
       {insights.map((insight, index) => {
         const Icon = ICONS[insight.severity];
         return (

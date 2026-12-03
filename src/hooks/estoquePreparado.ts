@@ -109,3 +109,32 @@ export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, re
   ].every(Array.isArray))) throw new PreparedStockError(503);
   return { ...data, origem_dados: origem };
 }
+
+export type PreparedStockAssistant = {
+  cod_empresa_bi: number;
+  contexto: string;
+  total: number;
+  pagina: number;
+  tamanho: number;
+  itens: import('@/components/operacional/estoque/assistantInsights').StockActionInsight[];
+  origem_dados: string;
+};
+
+export async function fetchPreparedStockAssistant(empresa: string, usuario: string, pagina: number, signal: AbortSignal): Promise<PreparedStockAssistant> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new PreparedStockError(401);
+  const params = new URLSearchParams({ cod_empresa_bi: empresa, painel: 'assistente', pagina: String(pagina) });
+  const response = await fetch(`/api/operacional/preparado/estoque?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (!response.ok) throw new PreparedStockError(response.status);
+  const data = await response.json() as PreparedStockAssistant;
+  const origem = response.headers.get('X-Data-As-Of');
+  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== Number(empresa) ||
+      typeof data.contexto !== 'string' || data.tamanho !== 50 || !Number.isSafeInteger(data.total) ||
+      data.total < 0 || data.pagina !== Math.min(pagina, Math.max(1, Math.ceil(data.total / data.tamanho))) ||
+      !Array.isArray(data.itens) || data.itens.length !== Math.min(data.total - (data.pagina - 1) * data.tamanho, data.tamanho)) {
+    throw new PreparedStockError(503);
+  }
+  return { ...data, origem_dados: origem };
+}

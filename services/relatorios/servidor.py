@@ -21,6 +21,7 @@ from exportacoes_receita import ExportacoesReceita
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
 ROTA_EXPORTACOES_RECEITA = '/interno/relatorios/exportacoes-receita'
+ROTA_ESTOQUE_ASSISTENTE = '/interno/relatorios/estoque-assistente'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
 ROTA_ESTOQUE_RETROATIVO = '/interno/relatorios/estoque-retroativo'
 ROTA_DRE = '/interno/relatorios/dre'
@@ -191,6 +192,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
     cache_central = CacheEstoque(simultaneas=1) if central is not None else None
     fontes_giro = (central, giro_compras) if central is not None and giro_compras is not None else None
     cache_analise_giro = CacheEstoque(simultaneas=1) if fontes_giro else None
+    cache_assistente = CacheEstoque(simultaneas=1) if estoque is not None and fontes_giro else None
     rotas = {ROTA: bases}
     if produtividade is not None:
         rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
@@ -198,6 +200,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PRODUTOS] = produtos
     if estoque is not None:
         rotas[ROTA_ESTOQUE] = estoque
+        if cache_assistente is not None:
+            rotas[ROTA_ESTOQUE_ASSISTENTE] = estoque
     if any(base is not None for base in (retroativo, dre, pedidos_abertos, comissoes, resumo, pedidos_faturados)):
         from estoque_rsys import ESCOPOS
     if retroativo is not None:
@@ -347,7 +351,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                            FILTROS_PRODUTIVIDADE if url.path == ROTA_PRODUTIVIDADE else FILTROS_ESTOQUE if url.path == ROTA_ESTOQUE else
                            FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else
                            FILTROS_DRE if url.path in (ROTA_DRE, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC) else
-                           PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else PARAMETROS)
+                           PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else
+                           {'cod_empresa_bi'} if url.path == ROTA_ESTOQUE_ASSISTENTE else PARAMETROS)
                 aceita_central = url.path == ROTA_ESTOQUE and central is not None
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=256 if aceita_central else len(filtros))
                 pagina_central = aceita_central and pares.get('painel') == ['central']
@@ -479,6 +484,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                             ordem=params.get('ordem', 'documento'), direcao=params.get('direcao', 'desc'),
                             cliente=params.get('cliente', ''), gatilhos=(params['gatilhos'].split(',') if params['gatilhos'] else ())
                                 if 'gatilhos' in params else GATILHOS)
+                elif url.path == ROTA_ESTOQUE_ASSISTENTE:
+                    from estoque_assistente import consultar as consultar_assistente
+                    resultado = cache_assistente.obter((base, 'assistente'),
+                        lambda: consultar_assistente(base, *fontes_giro))
                 elif pagina_central:
                     from central_estoque import consultar_central, ler_filtros
                     filtros_central = ler_filtros(pares, empresa)
@@ -510,7 +519,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
                 self.enviar(200, resultado['dados'] if url.path in (
-                            ROTA_ESTOQUE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
+                            ROTA_ESTOQUE, ROTA_ESTOQUE_ASSISTENTE, ROTA_ESTOQUE_RETROATIVO, ROTA_PRODUTIVIDADE, ROTA_DRE,
                             ROTA_PEDIDOS_ABERTOS, ROTA_PEDIDOS_FATURADOS, ROTA_COMISSOES, ROTA_RESULTADO_DFC,
                             ROTA_PATRIMONIO_DFC, ROTA_RESUMO) else resultado,
                             origem=resultado['origem'], versao=resultado['versao'], tempo=elapsed)

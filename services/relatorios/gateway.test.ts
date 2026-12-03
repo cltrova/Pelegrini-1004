@@ -327,3 +327,33 @@ test('a matriz confirma somente o módulo do gerente Chevrolet já autorizado na
   assert.equal(lookups, 2);
   assert.equal(forwarded, 2);
 });
+
+test('o Assistente calcula contexto e pagina os insights sem expor o catálogo bruto', async t => {
+  let consultas = 0;
+  const origem = new Date().toISOString();
+  const fonte = await listen(t, createServer((req, res) => {
+    consultas++;
+    assert.equal(req.url, '/interno/relatorios/estoque-assistente?cod_empresa_bi=10041');
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    res.writeHead(200, { 'X-Data-As-Of': origem, 'X-Data-Version': '5:9:10' }).end(JSON.stringify({
+      estoque: [[2, 10, 'Chevrolet', 'Rolamento', 'GM', 'Grupo', '1', 'A', 0, 0, 25, null, null, null]],
+      giro: [[2, 10, new Date(Date.now() - 86_400_000).toISOString(), 3, 75, 0, 0, 0]],
+    }));
+  }));
+  const port = await listen(t, createReportsGateway(shared, fonte, env, portal('master')));
+  const endpoint = `http://127.0.0.1:${port}/api/operacional/preparado/estoque?cod_empresa_bi=10041&painel=assistente`;
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint + '&pagina=1&pagina=2', { headers: { authorization: jwt } })).status, 422);
+  assert.equal(consultas, 0);
+  const resposta = await fetch(endpoint + '&pagina=2', { headers: { authorization: jwt } });
+  assert.equal(resposta.status, 200);
+  assert.equal(resposta.headers.get('x-data-as-of'), origem);
+  const dados = await resposta.json();
+  assert.equal(dados.pagina, 1);
+  assert.equal(dados.total, 1);
+  assert.match(dados.contexto, /Últimos 90 dias: 3 unidades, R\$ 75\.00/);
+  assert.match(dados.itens[0].reason, /3 unidade/);
+  assert.ok(!('estoque' in dados) && !('giro' in dados));
+  assert.equal((await fetch(endpoint, { headers: { authorization: jwt } })).status, 200);
+  assert.equal(consultas, 1);
+});
