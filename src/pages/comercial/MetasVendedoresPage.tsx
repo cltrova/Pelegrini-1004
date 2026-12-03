@@ -674,6 +674,7 @@ export default function MetasVendedoresPage() {
       hasChanges={hasChanges}
       anos={ANOS_DISPONIVEIS}
       vendedores={vendedoresParaFiltro1004}
+      showFullHistory={usarPedidosPreparados}
       resultCount={painelAtual?.indicadores.itens ?? pedidosFonteFinal.length}
       showVendedorFilter
       useNativeControls

@@ -296,6 +296,13 @@ describe('MetasVendedoresPage commercial dashboard', () => {
         })],
         kpisGerais: expect.objectContaining({ totalMeta: 24000, clientesAtendidos: 30, qtdPedidos: 75 }),
       }));
+      fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Todo o histórico' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', '1004', 1, '1753-01-01', periodo.fim, expect.arrayContaining(['63']),
+      ] }));
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
     } finally {
       vi.unstubAllEnvs();
     }

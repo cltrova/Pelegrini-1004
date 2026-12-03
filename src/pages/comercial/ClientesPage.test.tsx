@@ -194,6 +194,17 @@ describe('ClientesPage compacta', () => {
     expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(
       { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: expect.any(String) }), [],
     );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
+    const historico = screen.getByRole('button', { name: 'Todo o histórico' });
+    fireEvent.click(historico);
+    expect(historico).toHaveAttribute('aria-pressed', 'true');
+    expect(carteiraPreparadaMock.mock.calls.at(-1)?.[2]?.inicio).not.toBe('1753-01-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: '1753-01-01' }), [],
+    );
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toMatchObject({ enabled: false });
   });
 
   it('compoe o shell compacto com busca visivel e indicadores da carteira', () => {

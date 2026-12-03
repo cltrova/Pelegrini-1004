@@ -350,6 +350,7 @@ export default function ClientesPage() {
       hasChanges={hasChanges}
       anos={ANOS_DISPONIVEIS}
       vendedores={vendedoresDisponiveis}
+      showFullHistory={usarCarteiraPreparada}
       showVendedorFilter
       useNativeControls
       presentation="popover"
