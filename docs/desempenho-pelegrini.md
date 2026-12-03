@@ -789,3 +789,9 @@ Na versão 2.14.7, o navegador Master confirmou cinco abas das duas casas. Cada 
 | Categorias | 0,587 s | 0,577 s |
 | Sem Giro | 0,582 s | 0,577 s |
 | Resumo NF | 0,591 s | 0,713 s |
+
+#### Memória medida no Windows da Pelegrini
+
+Em 12 amostras do Windows às 07h40–07h42 de 03/12/2026, o processo `api_sql_server.exe` ficou ausente e o uso total de RAM foi de aproximadamente 97%. A consulta no servidor confirmou `ApiSqlServer` parado. O portal manteve os relatórios já migrados na VPS e a captura de Pedidos Faturados da Chevrolet continuou pelo túnel SQL. O log dos encaminhamentos monitorados ao executável permaneceu sem novas chamadas de relatório após 01h25.
+
+O próprio SQL Server reportou 25.003 MiB de memória física em uso, dos quais 24.534 MiB estavam em páginas bloqueadas. Na mesma medição, o Windows tinha 1.026 MiB livres de 32.767 MiB. Esses números são do servidor da loja. A configuração de memória do SQL Server permaneceu como estava.
