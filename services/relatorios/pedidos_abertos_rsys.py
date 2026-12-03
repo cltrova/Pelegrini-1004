@@ -14,7 +14,7 @@ REFERENCIAS = {
     'Cidades': ('Codigo', 'Nome', 'CodEstado', 'Regiao'),
     'Vendedores': ('Codigo', 'Nome'),
 }
-MAX_CHAVES = 5_000
+LOTE_PENDENTES = 500
 MAX_ALTERACOES = 10_000
 MAX_PEDIDO = 999_999_999
 INDICES_PENDENTES = {'1004': 'IDX_N_Pedidos_006', '10041': 'Pedidos2'}
@@ -41,15 +41,18 @@ def limites(cursor, empresa, filial):
 def lote(cursor, empresa, filial, inicio, fim):
     _validar_filial(empresa, filial)
     if (type(inicio) is not int or type(fim) is not int
-            or not -MAX_PEDIDO <= inicio < fim <= MAX_PEDIDO + 1 or fim - inicio > MAX_CHAVES):
+            or not -MAX_PEDIDO <= inicio < fim <= MAX_PEDIDO + 1):
         raise ValueError('Intervalo de chaves de pedidos inválido')
-    cursor.execute(f'''SELECT {','.join(CAMPOS)}
-        FROM dbo.Pedidos WITH (INDEX(PK_Pedidos), FORCESEEK)
+    indice = INDICES_PENDENTES[empresa]
+    cursor.execute(f'''SELECT TOP ({LOTE_PENDENTES}) {','.join(CAMPOS)}
+        FROM dbo.Pedidos WITH (INDEX({indice}), FORCESEEK)
         WHERE Empresa=%s AND CodPedido>=%s AND CodPedido<%s
           AND DataFaturamento IS NULL AND TipoPedido=0 AND DataMovimento IS NOT NULL
         ORDER BY CodPedido OPTION (MAXDOP 1, RECOMPILE)''', (filial, inicio, fim))
     linhas = cursor.fetchall()
-    if any(empresa_origem != filial or not inicio <= pedido < fim for empresa_origem, pedido, *_ in linhas):
+    if (len(linhas) > LOTE_PENDENTES
+            or any(origem != filial or not inicio <= pedido < fim for origem, pedido, *_ in linhas)
+            or any(a[1] >= b[1] for a, b in zip(linhas, linhas[1:]))):
         raise ValueError('Pedido retornado fora do lote solicitado')
     return linhas
 

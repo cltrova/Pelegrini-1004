@@ -19,7 +19,8 @@ CAMPOS_MOVIMENTO = (
     'CodDepartamento', 'TipoControle', 'CodControle', 'FlagTransformado',
     'StatusTransacao', 'CodOperacaoDup', 'Complemento', 'Observacao',
 )
-MAX_LINHAS_LOTE = {'Duplicatas': 2_000, 'MovDuplicata': 5_000}
+MAX_LINHAS_LOTE = {'Duplicatas': 5_000, 'MovDuplicata': 5_000}
+LOTE_TITULOS_PADRAO = 2_000
 MAX_ALTERACOES = 10_000
 LOTE_NOTAS = 256
 LOTES_NOTAS_POR_ENVIO = 5

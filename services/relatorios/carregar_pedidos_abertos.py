@@ -8,11 +8,13 @@ from pathlib import Path
 import sqlite3
 from time import sleep
 
+from pymssql import OperationalError
+
 from carregar_estoque import iniciar_leitura
 from estoque_rsys import ESCOPOS
 from pedidos_abertos import em_aberto
 from pedidos_abertos_rsys import (
-    CAMPOS, MAX_CHAVES, REFERENCIAS, alteracoes, limites, lote, referencias, referencias_alteradas,
+    CAMPOS, LOTE_PENDENTES, REFERENCIAS, alteracoes, limites, lote, referencias, referencias_alteradas,
 )
 
 
@@ -74,7 +76,17 @@ def _gravar(destino, linhas):
 
 @contextmanager
 def _leitura(conectar_fonte, empresa, estado):
-    with closing(conectar_fonte()) as conexao, closing(conexao.cursor()) as cursor:
+    try:
+        conexao = conectar_fonte()
+    except OperationalError as erro:
+        codigo = erro.args[0] if erro.args else None
+        if isinstance(codigo, tuple):
+            codigo = codigo[0] if codigo else None
+        if codigo not in (20002, 20003, 20017, 20047):
+            raise
+        sleep(2)
+        conexao = conectar_fonte()
+    with closing(conexao), closing(conexao.cursor()) as cursor:
         fonte = iniciar_leitura(cursor, empresa, estado, dependencias=DEPENDENCIAS, projecao=PROJECAO)
         yield cursor, fonte
         cursor.execute('ROLLBACK TRANSACTION')
@@ -98,16 +110,16 @@ def carregar(destino, empresa, filial, conectar_fonte, *, pausa=8, max_lotes=Non
     lotes = 0
     while estado['proximo'] is not None:
         inicio = estado['proximo']
-        fim = min(inicio + MAX_CHAVES, estado['ultimo'] + 1)
+        ultimo = estado['ultimo']
         with _leitura(conectar_fonte, empresa, estado) as (cursor, _):
-            linhas = lote(cursor, empresa, filial, inicio, fim)
+            linhas = lote(cursor, empresa, filial, inicio, ultimo + 1)
+        proximo = int(linhas[-1][1]) + 1 if len(linhas) == LOTE_PENDENTES and linhas[-1][1] < ultimo else None
         destino.execute('BEGIN IMMEDIATE')
         with destino:
             if estado_atual(destino) != estado:
                 raise ValueError('Outro processo já avançou a carga de pedidos')
             _gravar(destino, linhas)
-            destino.execute('UPDATE estado SET proximo=? WHERE id=1',
-                            (fim if fim <= estado['ultimo'] else None,))
+            destino.execute('UPDATE estado SET proximo=? WHERE id=1', (proximo,))
         lotes += 1
         print(empresa, filial, 'lote', lotes, 'linhas brutas', len(linhas), flush=True)
         if max_lotes is not None and lotes >= max_lotes:
@@ -190,14 +202,15 @@ def main():
     with closing(sqlite3.connect(args.arquivo.resolve().as_uri() + f'?mode={modo}', uri=True)) as destino:
         if args.carga:
             carregar(destino, args.empresa, args.filial, conectar_fonte, max_lotes=args.max_lotes)
+            if args.max_lotes is not None or estado_atual(destino)['reconciliada']:
+                return
         if args.se_pronta:
             if not destino.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='estado'").fetchone():
                 return
             estado = estado_atual(destino)
             if not estado or not estado['reconciliada']:
                 return
-        if args.max_lotes is None:
-            print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, conectar_fonte), flush=True)
+        print(args.empresa, args.filial, sincronizar(destino, args.empresa, args.filial, conectar_fonte), flush=True)
 
 
 if __name__ == '__main__':

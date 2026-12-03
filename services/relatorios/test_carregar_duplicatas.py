@@ -63,6 +63,24 @@ class CarregarDuplicatasTest(unittest.TestCase):
         self.assertEqual(abrir.call_count, 2)
         espera.assert_called_once_with(2)
 
+    def test_reduz_o_lote_grande_sem_avancar_o_marcador_em_falha_transitoria(self):
+        origem = datetime(2026, 12, 2, tzinfo=timezone.utc)
+        with (
+            closing(sqlite3.connect(':memory:')) as db,
+            patch('carregar_duplicatas._ler_lote', side_effect=[
+                OperationalError(20003, 'túnel'), ([titulo('B', '20')], set(), {}, set(), {})
+            ]) as ler,
+            patch('carregar_duplicatas.sleep') as esperar,
+        ):
+            preparar(db)
+            with db:
+                db.execute('INSERT INTO replica VALUES (1,?,?,?,?,0)', ('10041', 'origem', 161, origem.isoformat()))
+                db.execute('INSERT INTO carga(tabela,ultima) VALUES (?,?)', ('Duplicatas', '["A",2,2]'))
+            carregar(db, '10041', Mock(), somente_titulos=True, tamanho=5000, max_lotes=1)
+            self.assertEqual([c.args[-2:] for c in ler.call_args_list], [(('A', 2, 2), 5000), (('A', 2, 2), 2000)])
+            self.assertEqual(db.execute('SELECT ultima FROM carga').fetchone(), ('["B", 2, 2]',))
+            esperar.assert_called_once_with(8)
+
     def test_reutiliza_sessao_e_repete_lote_interrompido(self):
         primeira, segunda = Mock(), Mock()
         abrir = Mock(side_effect=[primeira, segunda])
@@ -115,6 +133,18 @@ class CarregarDuplicatasTest(unittest.TestCase):
                         db.execute('UPDATE replica SET reconciliada=1')
                 main()
                 atualizar.assert_called_once()
+
+    def test_carga_retomada_pula_a_conciliacao_que_ja_foi_concluida(self):
+        with TemporaryDirectory() as diretorio:
+            arquivo = Path(diretorio) / 'duplicatas.sqlite'
+            with closing(sqlite3.connect(arquivo)) as db, db:
+                preparar(db)
+                db.execute("INSERT INTO replica VALUES(1,'1004','origem',1,'2026-12-02',1)")
+            argumentos = ['carregar_duplicatas.py', '1004', str(arquivo), '--sql', 'sql.json',
+                          '--tunel', '15007', '--carga']
+            with patch('sys.argv', argumentos), patch('carregar_duplicatas.sincronizar') as atualizar:
+                main()
+            atualizar.assert_not_called()
 
     def test_retoma_carga_e_fecha_alteracoes_na_mesma_transacao(self):
         cursor = Mock()

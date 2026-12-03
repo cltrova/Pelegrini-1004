@@ -38,12 +38,19 @@ class PedidosAbertosTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             lote(cursor, '10041', 1, 100, 500)
         with self.assertRaises(ValueError):
-            lote(cursor, '10041', 2, 100, 5101)
+            lote(cursor, '10041', 2, 100, 100)
         primeiro = pedido(110)
         cursor.fetchall.return_value = [(109, None), (110, *primeiro)]
         self.assertEqual(alteracoes(cursor, '10041', 2, 20, 21), ([109], [primeiro]))
         self.assertIn('DataFaturamento IS NULL', cursor.execute.call_args.args[0])
         self.assertEqual(cursor.execute.call_args.args[1], (20, 21, 2))
+        cursor.fetchall.return_value = [primeiro]
+        self.assertEqual(lote(cursor, '10041', 2, 100, 500_000), [primeiro])
+        self.assertIn('INDEX(Pedidos2)', cursor.execute.call_args.args[0])
+        self.assertIn('TOP (500)', cursor.execute.call_args.args[0])
+        cursor.fetchall.return_value = [pedido(111), primeiro]
+        with self.assertRaises(ValueError):
+            lote(cursor, '10041', 2, 100, 500_000)
 
     def test_retoma_lotes_atualiza_cadastro_e_so_le_replica_vigente(self):
         cursor = Mock()
@@ -65,6 +72,7 @@ class PedidosAbertosTest(unittest.TestCase):
                 patch('carregar_pedidos_abertos._leitura', ler),
                 patch('carregar_pedidos_abertos.limites', return_value=(1, 5020)),
                 patch('carregar_pedidos_abertos.lote', side_effect=[[primeiro], [segundo]]) as ler_lote,
+                patch('carregar_pedidos_abertos.LOTE_PENDENTES', 1),
                 patch('carregar_pedidos_abertos.referencias', side_effect=lambda _, tabela, ids: {
                     k: v for k, v in cadastros[tabela].items() if k in ids
                 }),
@@ -72,7 +80,7 @@ class PedidosAbertosTest(unittest.TestCase):
             ):
                 carregar(db, '10041', 2, Mock(), max_lotes=1)
                 carregar(db, '10041', 2, Mock(), max_lotes=1)
-                self.assertEqual([c.args[-2:] for c in ler_lote.call_args_list], [(1, 5001), (5001, 5021)])
+                self.assertEqual([c.args[-2:] for c in ler_lote.call_args_list], [(1, 5021), (12, 5021)])
                 inicio, fim = date(2026, 11, 28), date(2026, 11, 29)
                 with self.assertRaises(RelatorioVencido):
                     pagina(arquivo, '10041', 2, inicio, fim, agora=agora)

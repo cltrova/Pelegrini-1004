@@ -12,7 +12,7 @@ from pymssql import OperationalError
 
 from carregar_estoque import iniciar_leitura
 from duplicatas_rsys import (
-    CAMPOS_MOVIMENTO, CAMPOS_TITULO, CHAVES, LOTE_NOTAS, MAX_LINHAS_LOTE, alteracoes,
+    CAMPOS_MOVIMENTO, CAMPOS_TITULO, CHAVES, LOTE_NOTAS, LOTE_TITULOS_PADRAO, MAX_LINHAS_LOTE, alteracoes,
     documentos_alterados, documentos_vinculados, movimentos, referencias_fluxo, titulos,
 )
 from estoque_rsys import ESCOPOS
@@ -215,7 +215,8 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lot
     with closing(SessaoLeitura(conectar_fonte)) as sessao:
         lotes = 0
         for tabela, campos, ler in fontes:
-            limite = MAX_LINHAS_LOTE[tabela] if tamanho is None else tamanho
+            padrao = LOTE_TITULOS_PADRAO if tabela == 'Duplicatas' else MAX_LINHAS_LOTE[tabela]
+            limite = padrao if tamanho is None else tamanho
             while True:
                 marcador, concluida = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
                 if concluida:
@@ -223,8 +224,18 @@ def carregar(destino, empresa, conectar_fonte, *, tamanho=None, pausa=8, max_lot
                 if lotes:
                     sleep(pausa)
                 depois = tuple(json.loads(marcador)) if marcador else None
-                linhas, chaves, documentos, clientes, nomes = _ler_lote(
-                    destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, limite, **escopo)
+                try:
+                    linhas, chaves, documentos, clientes, nomes = _ler_lote(
+                        destino, empresa, conectar_fonte, estado, sessao, tabela, ler, depois, limite, **escopo)
+                except OperationalError as erro:
+                    if (tabela != 'Duplicatas' or limite <= padrao
+                            or _codigo_sql(erro) not in ERROS_TRANSITORIOS):
+                        raise
+                    limite = padrao
+                    print(empresa, 'Duplicatas: retomando com lote de', limite, flush=True)
+                    if not lotes:
+                        sleep(pausa)
+                    continue
                 destino.execute('BEGIN IMMEDIATE')
                 with destino:
                     progresso = destino.execute('SELECT ultima,concluida FROM carga WHERE tabela=?', (tabela,)).fetchone()
@@ -264,7 +275,8 @@ def _ler_lote(destino, empresa, conectar_fonte, estado, sessao, tabela, ler, dep
             return linhas, chaves, documentos, clientes, nomes
         except OperationalError as erro:
             sessao.close()
-            if tentativa or _codigo_sql(erro) not in ERROS_TRANSITORIOS:
+            if (tentativa or _codigo_sql(erro) not in ERROS_TRANSITORIOS
+                    or (tabela == 'Duplicatas' and tamanho > LOTE_TITULOS_PADRAO)):
                 raise
             sleep(2)
 
@@ -349,10 +361,13 @@ def main():
     modo_execucao.add_argument('--carga', action='store_true')
     modo_execucao.add_argument('--se-pronta', action='store_true')
     parser.add_argument('--max-lotes', type=int)
+    parser.add_argument('--lote-titulos', type=int)
     parser.add_argument('--somente-titulos', action='store_true', help='captura só as fontes que o Resumo Financeiro lê')
     args = parser.parse_args()
     if args.max_lotes is not None and not args.carga:
         parser.error('--max-lotes exige --carga')
+    if args.lote_titulos is not None and not (args.carga and args.somente_titulos):
+        parser.error('--lote-titulos exige --carga e --somente-titulos')
     umask(0o077)
     if args.se_pronta and not args.arquivo.is_file():
         return
@@ -369,8 +384,9 @@ def main():
             if not estado or not estado['reconciliada']:
                 return
         if args.carga:
-            carregar(destino, args.empresa, conectar_fonte, max_lotes=args.max_lotes, somente_titulos=args.somente_titulos)
-            if args.max_lotes is not None:
+            carregar(destino, args.empresa, conectar_fonte, tamanho=args.lote_titulos,
+                     max_lotes=args.max_lotes, somente_titulos=args.somente_titulos)
+            if args.max_lotes is not None or _estado(destino)['reconciliada']:
                 return
         escopo = {'somente_titulos': True} if args.somente_titulos else {}
         print(args.empresa, sincronizar(destino, args.empresa, conectar_fonte, **escopo), flush=True)
