@@ -11,7 +11,7 @@ import type { AgingFaixa, AlertaCritico, ClassificacaoCliente, ClienteAnalytics,
 
 const FILIAIS = { 1: 'Casa da Transmissão', 2: 'Chevrolet — filial 2', 3: 'Chevrolet — filial 3' } as const;
 const ORDEM = { cliente: 'cliente', dataVencimento: 'vencimento', valor: 'valor', situacao: 'situacao' } as const;
-type Visao = 'duplicatas' | 'titulos' | 'pedidos';
+type Visao = 'titulos' | 'lista-pedidos';
 type Ordem = keyof typeof ORDEM;
 export type FontePerfilFinanceiro = { empresa: string; usuario: string };
 export const TITULOS_POR_PERFIL = 25;
@@ -43,7 +43,7 @@ interface Linha {
 
 const TOTAIS_TITULOS = ['titulos', 'saldo_aberto_centavos', 'recebido_centavos'] as const;
 const TOTAIS_PEDIDOS = ['pedidos_abertos', 'pedidos_centavos'] as const;
-type Totais = Record<typeof TOTAIS_TITULOS[number], number> & Partial<Record<typeof TOTAIS_PEDIDOS[number], number>>;
+type Totais = Partial<Record<typeof TOTAIS_TITULOS[number] | typeof TOTAIS_PEDIDOS[number], number>>;
 
 interface Diagnostico {
   kpis: ResumoKPIs;
@@ -97,7 +97,9 @@ async function solicitar(consulta: URLSearchParams, usuario: string, versao: str
 async function carregar(consulta: URLSearchParams, usuario: string, pagina: number, versao: string | undefined,
     signal: AbortSignal): Promise<Resposta> {
   const { body, permitidas, origem, versaoAtual } = await solicitar(consulta, usuario, versao, signal);
-  const campos = consulta.get('visao') === 'titulos' ? TOTAIS_TITULOS : [...TOTAIS_TITULOS, ...TOTAIS_PEDIDOS];
+  const visao = consulta.get('visao');
+  const campos = visao === 'titulos' ? TOTAIS_TITULOS : visao === 'lista-pedidos' ? TOTAIS_PEDIDOS
+    : [...TOTAIS_TITULOS, ...TOTAIS_PEDIDOS];
   if (!titulosValidos(body.itens, permitidas) ||
       !campos.every(campo => Number.isSafeInteger(body.totais?.[campo]) && body.totais[campo] >= 0)) {
     throw new Error('O Resumo Financeiro ainda não está disponível para esta filial.');
@@ -280,7 +282,7 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
   const [busca, setBusca] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [versao, setVersao] = useState<string>();
-  const duplicatas = visao !== 'pedidos';
+  const duplicatas = visao === 'titulos';
   const limite = duplicatas ? 25 : 15;
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -338,7 +340,7 @@ export function ResumoDetalhesPreparados({ visao, empresa, usuario, filtros, atu
   if (duplicatas) {
     const linhas = dados.itens.map(item => tituloDaCarteira(item, hoje));
     return <div aria-busy={consulta.isFetching}><ResumoDuplicatasTable duplicatas={linhas} paginaRemota={{
-      pagina: dados.pagina, total: dados.totais.titulos, aberto: centavos(dados.totais.saldo_aberto_centavos),
+      pagina: dados.pagina, total: dados.totais.titulos ?? 0, aberto: centavos(dados.totais.saldo_aberto_centavos),
       recebido: centavos(dados.totais.recebido_centavos), ordem, direcao, selecionar,
       ordenar: (chave, sentido) => { setOrdem(chave); setDirecao(sentido); setPagina(0); setVersao(undefined); },
     }} /></div>;

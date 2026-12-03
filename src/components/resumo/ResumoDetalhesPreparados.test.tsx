@@ -53,13 +53,13 @@ it('consulta filtros na VPS e mantém o total do recorte ao trocar de página', 
   vi.stubGlobal('fetch', fetcher);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tela = render(<QueryClientProvider client={client}><ResumoDetalhesPreparados
-    visao="duplicatas" empresa="10041" usuario="usuario" filtros={filtros} />
+    visao="titulos" empresa="10041" usuario="usuario" filtros={filtros} />
   </QueryClientProvider>);
   expect(await screen.findByText('Fatura 01')).toBeInTheDocument();
   expect(screen.getByText(/26 duplicatas/)).toHaveTextContent('384,50');
   const [url, opcoes] = fetcher.mock.calls[0];
   const params = new URL(String(url), 'https://portal.test').searchParams;
-  expect(Object.fromEntries(params)).toEqual({ cod_empresa_bi: '10041', cod_empresa: '2', visao: 'duplicatas',
+  expect(Object.fromEntries(params)).toEqual({ cod_empresa_bi: '10041', cod_empresa: '2', visao: 'titulos',
     offset: '0', limit: '25', ordem: 'vencimento', direcao: 'asc', busca: 'Metal', status: 'vencida',
     venc_inicio: '2026-11-01', venc_fim: '2026-11-30', anos: '2026', meses: '11' });
   expect(opcoes.headers.Authorization).toBe('Bearer sessao');
