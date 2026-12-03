@@ -65,6 +65,8 @@ def _comparar(valor):
 
 @lru_cache(maxsize=4096)
 def _ordenar_texto(valor):
+    if valor.isascii():
+        return (valor, valor)
     decomposto = normalize('NFD', valor)
     return (''.join(c for c in decomposto if not combining(c)), decomposto)
 
@@ -134,11 +136,13 @@ def _chaves(catalogo, filtros):
     seletores = {nome: valores for nome, valores in listas.items() if nome != 'situacao'}
     campos_datas = tuple(f'data_{nome}' for nome, limites in zip(DATAS, filtros.datas, strict=True) if any(limites))
     filtra_custo = any(v is not None for v in filtros.numeros[2])
+    ordem_por_descricao = filtros.ordem == 'grupo_marca_produto'
     for produto, filial, fonte in catalogo.execute('SELECT produto,filial,registro FROM itens'):
         linha = json.loads(fonte)
-        grupo, marca, linha_nome, localizacao = (_texto(linha.get(nome)) for nome in
-                                                ('grupo', 'marca', 'linha', 'localizacao_produto'))
-        nome_filial = _texto(linha.get('empresa'))
+        grupo = _texto(linha.get('grupo'))
+        marca = _texto(linha.get('marca'))
+        linha_nome = _texto(linha.get('linha'))
+        localizacao = _texto(linha.get('localizacao_produto'))
         if grupo:
             opcoes['grupos'].add(grupo)
         if marca and ('grupo' not in listas or _comparar(grupo) in listas['grupo']):
@@ -147,7 +151,7 @@ def _chaves(catalogo, filtros):
             opcoes['linhas'].add(linha_nome)
         if localizacao:
             opcoes['localizacoes'].add(localizacao)
-        filiais[filial] = nome_filial
+        filiais[filial] = _texto(linha.get('empresa'))
         if filtros.cod_empresa is not None and filial != filtros.cod_empresa:
             continue
         if seletores:
@@ -166,8 +170,9 @@ def _chaves(catalogo, filtros):
         quantidade = Decimal(linha['quantidade_estoque'])
         if (filtros.estoque == 'com' and quantidade <= 0) or (filtros.estoque == 'sem' and quantidade > 0):
             continue
-        ordem_texto = tuple(_comparar(v) for v in (grupo, marca, linha.get('produto'), localizacao))
-        datas = tuple((linha.get(nome) or '')[:10] for nome in campos_datas)
+        local = _comparar(localizacao)
+        ordem_texto = (_comparar(grupo), _comparar(marca), _comparar(linha.get('produto')), local) if ordem_por_descricao else ('', '', '', local)
+        datas = tuple((linha.get(nome) or '')[:10] for nome in campos_datas) if campos_datas else ()
         chave = Chave(produto, filial, ordem_texto, quantidade, Decimal(linha['valor_estoque']),
                       Decimal(linha['custo_medio']) if filtra_custo else None, datas)
         candidatas[(filial, produto) if filtros.detalhado else (produto,)].append(chave)
@@ -215,18 +220,22 @@ def consultar_catalogo(catalogo, empresa, filtros, consumos, hoje):
     estados = filtros.listas.get('situacao')
     datas = tuple(limites for limites in filtros.datas if any(limites))
     limites_quantidade, limites_valor, limites_custo = filtros.numeros
+    filtra_quantidade = limites_quantidade != (None, None)
+    filtra_valor = limites_valor != (None, None)
+    filtra_custo = limites_custo != (None, None)
     for grupo, linhas in candidatas.items():
         quantidade = sum(linha.quantidade for linha in linhas)
         valor = sum(linha.valor for linha in linhas)
-        if not (_entre(quantidade, *limites_quantidade) and _entre(valor, *limites_valor)):
+        if (filtra_quantidade and not _entre(quantidade, *limites_quantidade)
+                or filtra_valor and not _entre(valor, *limites_valor)):
             continue
-        if limites_custo != (None, None):
+        if filtra_custo:
             custo = (max(linha.custo for linha in linhas) if filtros.detalhado else
                      valor / quantidade if quantidade else None)
             if not _entre(custo, *limites_custo):
                 continue
-        if not all(_data_confere(max(linha.datas[i] for linha in linhas), *limites)
-                   for i, limites in enumerate(datas)):
+        if datas and not all(_data_confere(max(linha.datas[i] for linha in linhas), *limites)
+                             for i, limites in enumerate(datas)):
             continue
         produto = grupo[-1]
         if estados:
