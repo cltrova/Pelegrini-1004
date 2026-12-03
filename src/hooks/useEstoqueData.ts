@@ -393,11 +393,13 @@ export function useEstoqueData(
   const periodMonths = requestedMonths ?? (activeTab === 'overview' && overviewPreparado ? 0 : 3);
   const overviewBranch = overviewPreparado
     ? (isCT ? '1' : overviewFilters.branch === '3' ? '3' : '2') : overviewFilters.branch;
-  const usaGiroPreparado = overviewPreparado && !isCT && activeTab === 'giro';
+  const usaGiroPreparado = overviewPreparado && activeTab === 'giro' &&
+    (!isCT || import.meta.env.VITE_GIRO_PREPARADO_CT === 'true');
+  const mesesGiroPreparado = isCT ? periodMonths : 3;
   const carregarBase = !usaGiroPreparado || giroCompleto;
   const paginaGiro = useQuery({
-    queryKey: ['giro-chevrolet-pagina', estoqueCompanyCode, usuarioId, recorteGiro],
-    queryFn: ({ signal }) => fetchPreparedGiro(usuarioId!, signal, recorteGiro),
+    queryKey: ['estoque-giro-pagina', estoqueCompanyCode, usuarioId, mesesGiroPreparado, recorteGiro],
+    queryFn: ({ signal }) => fetchPreparedGiro(usuarioId!, signal, recorteGiro, isCT ? '1004' : '10041', mesesGiroPreparado),
     enabled: usaGiroPreparado && !!usuarioId && !!empresa?.modulo_operacional,
     staleTime: 5_000, refetchInterval: 20_000, retry: false,
   });

@@ -71,10 +71,11 @@ export interface GiroRecorte {
   marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string;
   ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number;
 }
-export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {}): Promise<PreparedGiro> {
+export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {},
+  empresa: '1004' | '10041' = '10041', meses = 3): Promise<PreparedGiro> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session || session.user.id !== usuario) throw new PreparedStockError(401);
-  const params = new URLSearchParams({ cod_empresa_bi: '10041', periodo_meses: '3', painel: 'giro' });
+  const params = new URLSearchParams({ cod_empresa_bi: empresa, periodo_meses: String(meses), painel: 'giro' });
   if (Object.keys(recorte).length) params.set('recorte', JSON.stringify(recorte));
   const res = await fetch('/api/operacional/preparado/estoque?' + params,
     { cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` } });
@@ -83,11 +84,12 @@ export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, re
   const data = await res.json() as PreparedGiro;
   const limite = recorte.limite ?? 50;
   const offset = Math.min(recorte.offset ?? 0, Math.floor((Math.max(data?.total ?? 0, 1) - 1) / limite) * limite);
-  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== 10041 ||
-      !Array.isArray(data.cod_empresas) || data.cod_empresas.join(',') !== '2,3' ||
+  const filiais = empresa === '1004' ? [1] : [2, 3];
+  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== Number(empresa) ||
+      !Array.isArray(data.cod_empresas) || data.cod_empresas.join(',') !== filiais.join(',') ||
       !Array.isArray(data.itens) || !Number.isSafeInteger(data.total) || data.total < 0 ||
       (data.offset ?? 0) !== offset || data.itens.length !== Math.min(data.total - offset, limite) || !data.resumo?.counts ||
       !Array.isArray(data.opcoes?.grupos) || !Array.isArray(data.opcoes?.marcas) ||
-      data.itens.some(r => r.cod_empresa_bi !== 10041 || ![2,3].includes(r.cod_empresa))) throw new PreparedStockError(503);
+      data.itens.some(r => r.cod_empresa_bi !== Number(empresa) || !filiais.includes(r.cod_empresa))) throw new PreparedStockError(503);
   return { ...data, origem_dados: origem };
 }

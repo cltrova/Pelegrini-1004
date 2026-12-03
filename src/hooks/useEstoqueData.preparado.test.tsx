@@ -122,7 +122,29 @@ it('usa o Giro preparado para o perfil operacional da Chevrolet e respeita a rec
   await waitFor(() => expect(result.current.giroAtual?.cod_empresa_bi).toBe(10041));
   fetcher.mockImplementation(async () => new Response(null, { status: 403 }));
   await act(async () => { await result.current.refetch(); });
-  expect(result.current.giroAtual).toBeUndefined();
+  await waitFor(() => expect(result.current.giroAtual).toBeUndefined());
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
     '/api/operacional/preparado/estoque?cod_empresa_bi=10041&periodo_meses=3&painel=giro'));
+});
+
+it('envia o período do Giro da Transmissão à réplica e recusa o resultado da Chevrolet', async () => {
+  vi.stubEnv('VITE_GIRO_PREPARADO_CT', 'true');
+  const respostaGiro = (codigo: number, filiais: number[]) => new Response(JSON.stringify({
+    cod_empresa_bi: codigo, cod_empresas: filiais, itens: [], total: 0,
+    resumo: { counts: {} }, opcoes: { grupos: [], marcas: [] },
+  }), { headers: { 'X-Data-As-Of': new Date().toISOString() } });
+  const fetcher = vi.fn<(url: string) => Promise<Response>>()
+    .mockResolvedValueOnce(respostaGiro(10041, [2, 3]))
+    .mockResolvedValueOnce(respostaGiro(1004, [1]));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useEstoqueData(6, 'giro'), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(result.current.sourceStatus.giro).toBe('error'));
+  expect(result.current.giroAtual).toBeUndefined();
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.giroAtual?.cod_empresas).toEqual([1]));
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
+    '/api/operacional/preparado/estoque?cod_empresa_bi=1004&periodo_meses=6&painel=giro'));
 });

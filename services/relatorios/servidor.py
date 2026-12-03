@@ -354,8 +354,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 params = {key: value[0] for key, value in pares.items()}
                 meses = int(params.get('periodo_meses', 3))
                 giro = url.path == ROTA_ESTOQUE and 'painel' in params and not pagina_central
-                if giro and (params['painel'] != 'giro' or params.get('cod_empresa_bi') != '10041'
-                        or meses != 3 or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
+                periodos_giro = {'1004': (0, 3, 6, 12), '10041': (3,)}
+                if giro and (params['painel'] != 'giro'
+                        or meses not in periodos_giro.get(params.get('cod_empresa_bi'), ())
+                        or set(params) - {'cod_empresa_bi','painel','periodo_meses','recorte'}):
                     raise ValueError('Recorte de Giro inválido')
                 if 'recorte' in params and (not giro or len(params['recorte'])>8192):
                     raise ValueError('Recorte inválido')
@@ -482,7 +484,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     resultado = cache_central.obter(chave, lambda: consultar_central(base, central, filtros_central))
                 elif giro:
                     from giro_chevrolet import primeira_pagina
-                    resultado = cache_estoque.obter((base, 'giro', params.get('recorte','')), lambda: primeira_pagina(base, filtros=filtros_giro))
+                    resultado = cache_estoque.obter((base, 'giro', meses, params.get('recorte','')),
+                        lambda: primeira_pagina(base, filtros=filtros_giro, meses=meses))
                 elif url.path == ROTA_ESTOQUE:
                     from estoque_painel import consultar_visao_geral
                     marca, grupo, filial = (params.get(k, '') for k in ('marca', 'grupo', 'filial'))

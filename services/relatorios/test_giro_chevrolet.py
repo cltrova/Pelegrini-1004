@@ -10,6 +10,32 @@ from historico import RelatorioVencido
 
 
 class GiroChevroletTest(unittest.TestCase):
+    def test_transmissao_consulta_meses_e_historico_sem_alterar_o_saldo_atual(self):
+        agora = datetime.now(timezone.utc)
+        recente = (agora - timedelta(days=2)).replace(tzinfo=None)
+        antigo = (agora - timedelta(days=600)).replace(tzinfo=None)
+        with TemporaryDirectory() as tmp, closing(CapturaEstoque(Path(tmp), '1004')) as base:
+            base.iniciar('ct', 1, agora-timedelta(seconds=3), {1: (1,3)})
+            base.gravar_lote(1, 1, 4, [
+                (1,1,1,10,antigo,14,2,5,100,8,10001),
+                (1,2,1,10,recente,62,2,6,120,10,10001),
+                (1,3,1,10,recente,78,1,2,40,10,10001),
+            ])
+            base.iniciar_catalogo('ct', 2, agora-timedelta(seconds=2))
+            base.gravar_saldos(base.estado_catalogo(), [(1,10,'Produto CT','A',10001,12,10,2,'AGRALE','Grupo','1',1)])
+            base.gravar_saldos(base.estado_catalogo(), [])
+            base.aplicar(base.estado(), agora, 3, set(), set(), [], [], catalogo=base.estado_catalogo(),
+                         marcas={},filiais={1:'Casa da Transmissão'},operacoes_venda={14,62},linhas_ultimas=[])
+            periodo = primeira_pagina(base, meses=12)['dados']
+            completo = primeira_pagina(base, meses=0)['dados']
+            self.assertEqual(periodo['cod_empresas'], [1])
+            self.assertEqual(periodo['itens'][0]['quantidade_estoque'], 24)
+            self.assertEqual(periodo['itens'][0]['total_vendas'], 8)
+            self.assertEqual(periodo['itens'][0]['total_saida_venda'], 120)
+            self.assertEqual(completo['itens'][0]['quantidade_estoque'], 24)
+            self.assertEqual(completo['itens'][0]['total_vendas'], 18)
+            self.assertEqual(completo['itens'][0]['total_saida_venda'], 200)
+
     def test_saldo_de_duas_filiais_devolucao_produto_sem_venda_e_fonte_vencida(self):
         agora = datetime.now(timezone.utc)
         with TemporaryDirectory() as tmp, closing(CapturaEstoque(Path(tmp), '10041')) as base:
