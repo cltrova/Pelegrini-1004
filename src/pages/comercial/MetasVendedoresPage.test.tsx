@@ -79,7 +79,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     useQuery: vi.fn(({ queryKey }) => {
       if (queryKey[0] === 'analises-comerciais-diarias') return dailyInsightsState;
       if (queryKey[0] === 'dashboard-produtos-preparados') return { data: dashboardState.value };
-      return insightsQueryState.value;
+      return { data: undefined, isError: false, isFetching: false };
     }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   };
