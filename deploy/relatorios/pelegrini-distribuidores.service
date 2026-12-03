@@ -1,0 +1,30 @@
+[Unit]
+Description=Consulta privada de Distribuidores da Pelegrini
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-distribuidores
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+ExecStart=/usr/bin/python3 services/relatorios/servidor.py --porta 8360 --diretorio %S/pelegrini-produtos-vps/distribuidores --token-file %d/relatorios-token --distribuidores-estoque %S/pelegrini-produtos-vps/distribuidores/estoque-mensal.sqlite --distribuidores-movimentos %S/pelegrini-produtos-vps/distribuidores/movimentos.sqlite --distribuidores-fontes-estoque %S/pelegrini-central-estoque/central-1004.sqlite %S/pelegrini-estoque-retroativo-carga/movimentos-1004.sqlite
+Restart=on-failure
+RestartSec=8s
+MemoryMax=384M
+CPUQuota=100%
+TasksMax=20
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pelegrini-produtos-vps/distribuidores /var/lib/pelegrini-central-estoque /var/lib/pelegrini-estoque-retroativo-carga
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

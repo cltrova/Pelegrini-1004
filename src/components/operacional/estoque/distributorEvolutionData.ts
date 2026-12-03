@@ -159,6 +159,13 @@ export function buildClosedMonthsRange(now = new Date()): { dataInicio: string; 
 }
 
 export function normalizeDistributorRows(payload: unknown): DistributorEvolutionRow[] {
+  const envelope = payload as { colunas?: unknown[]; linhas?: unknown[] } | null;
+  if (Array.isArray(envelope?.colunas) && Array.isArray(envelope.linhas)) {
+    const colunas = envelope.colunas.map(String);
+    return normalizeDistributorRows(envelope.linhas.map((linha) => Array.isArray(linha)
+      ? Object.fromEntries(colunas.map((coluna, index) => [coluna, linha[index]]))
+      : null));
+  }
   const source = Array.isArray(payload)
     ? payload
     : payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
@@ -235,38 +242,46 @@ export function calculateVariation(current: number | null | undefined, previous:
   return (current - previous) / previous;
 }
 
+function groupRows(rows: DistributorEvolutionRow[], keyOf: (row: DistributorEvolutionRow) => string) {
+  const groups = new Map<string, DistributorEvolutionRow[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
+
+function summarizeMonths(rows: DistributorEvolutionRow[], marca: DistributorBrand) {
+  const byMonth = groupRows(rows, (row) => row.mes);
+  const chronologically = [...byMonth].sort(([first], [second]) => first.localeCompare(second));
+  return withVariation(chronologically.map(([mes, group]) => aggregateRows(group, mes, marca)));
+}
+
 export function buildDistributorEvolution(rows: DistributorEvolutionRow[]): DistributorEvolutionResult {
-  const months = [...new Set(rows.map((row) => row.mes))].sort();
+  const byBrand = groupRows(rows, (row) => row.marca);
+  const byMonth = groupRows(rows, (row) => row.mes);
+  const months = [...byMonth.keys()].sort();
   const brands = DISTRIBUTOR_BRANDS.flatMap((marca) => {
-    const brandRows = rows.filter((row) => row.marca === marca);
-    if (!brandRows.length) return [];
-    const brandMonths = withVariation(months.flatMap((mes) => {
-      const matching = brandRows.filter((row) => row.mes === mes);
-      return matching.length ? [aggregateRows(matching, mes, marca)] : [];
+    const brandRows = byBrand.get(marca);
+    if (!brandRows) return [];
+    const byGroup = groupRows(brandRows, (row) => `${row.cod_grupo}|${row.grupo}`);
+    const groups = Array.from(byGroup, ([key, groupRows]) => ({
+      key: `${marca}:${key}`,
+      cod_grupo: groupRows[0].cod_grupo,
+      grupo: groupRows[0].grupo,
+      months: summarizeMonths(groupRows, marca),
     }));
-    const groupKeys = [...new Set(brandRows.map((row) => `${row.cod_grupo}|${row.grupo}`))];
-    const groups = groupKeys.map((key) => {
-      const [cod_grupo, grupo] = key.split('|');
-      const groupRows = brandRows.filter((row) => row.cod_grupo === cod_grupo && row.grupo === grupo);
-      return {
-        key: `${marca}:${key}`,
-        cod_grupo,
-        grupo,
-        months: withVariation(months.flatMap((mes) => {
-          const matching = groupRows.filter((row) => row.mes === mes);
-          return matching.length ? [aggregateRows(matching, mes, marca)] : [];
-        })),
-      };
-    });
-    return [{ marca, months: brandMonths, groups }];
+    return [{ marca, months: summarizeMonths(brandRows, marca), groups }];
   });
   const latestMonth = months.at(-1) ?? '';
-  const latestRows = rows.filter((row) => row.mes === latestMonth);
+  const latestRows = byMonth.get(latestMonth) ?? [];
   const summary = aggregateRows(latestRows, latestMonth, latestRows[0]?.marca ?? 'MWM');
-  const previousMonth = months.at(-2);
-  const previousRows = rows.filter((row) => row.mes === previousMonth);
-  const previousValue = previousRows.length
-    ? aggregateRows(previousRows, previousMonth ?? '', previousRows[0]?.marca ?? 'MWM').valor_estoque
+  const previousMonth = months.at(-2) ?? '';
+  const previousRows = byMonth.get(previousMonth);
+  const previousValue = previousRows
+    ? aggregateRows(previousRows, previousMonth, previousRows[0].marca).valor_estoque
     : null;
   summary.variacao_valor_estoque = calculateVariation(summary.valor_estoque, previousValue);
   return { months, brands, summary };

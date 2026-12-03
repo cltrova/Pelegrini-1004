@@ -61,30 +61,80 @@ export interface PreparedGiro {
   origem_dados: string;
   itens: import('@/types/estoque').GiroProductSummary[];
   total: number;
+  offset?: number;
   resumo: Pick<import('@/components/operacional/estoque/giroIntelligence').GiroManagementSummary,
     'counts' | 'idleCapital' | 'knownCoverageCount' | 'averageKnownCoverageMonths'>;
   opcoes: { marcas: string[]; grupos: string[] };
+  analise?: GiroPreparedAnalysis;
+}
+
+export interface GiroPreparedAnalysis extends Pick<import('@/components/operacional/estoque/giroIntelligence').GiroManagementSummary,
+  'stockVersusSales' | 'noSaleBuckets' | 'idleCapitalRanking' | 'abcValueDistribution'> {
+  topGiro: { fullName: string; giro: number }[];
+  topParados: { fullName: string; dias: number }[];
+  vendasMensais: { mes: string; vendas: number }[];
+  comprasMensais: { mes: string; compras: number }[];
+  alertas: import('@/utils/salesTrendAnalysis').ProductTrend[];
 }
 
 export interface GiroRecorte {
-  marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string;
-  ordem?: string; dir?: 'asc' | 'desc'; limite?: number;
+  marcas?: string[]; grupos?: string[]; empresas?: string[]; status?: string[]; busca?: string; filial?: number;
+  ordem?: string; dir?: 'asc' | 'desc'; limite?: number; offset?: number; analise?: boolean;
 }
-export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {}): Promise<PreparedGiro> {
+export async function fetchPreparedGiro(usuario: string, signal: AbortSignal, recorte: GiroRecorte = {},
+  empresa: '1004' | '10041' = '10041', meses = 3): Promise<PreparedGiro> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session || session.user.id !== usuario) throw new PreparedStockError(401);
-  const params = new URLSearchParams({ cod_empresa_bi: '10041', periodo_meses: '3', painel: 'giro' });
+  const params = new URLSearchParams({ cod_empresa_bi: empresa, periodo_meses: String(meses), painel: 'giro' });
   if (Object.keys(recorte).length) params.set('recorte', JSON.stringify(recorte));
   const res = await fetch('/api/operacional/preparado/estoque?' + params,
     { cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` } });
   if (!res.ok) throw new PreparedStockError(res.status);
   const origem = res.headers.get('X-Data-As-Of');
   const data = await res.json() as PreparedGiro;
-  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== 10041 ||
-      !Array.isArray(data.cod_empresas) || data.cod_empresas.join(',') !== '2,3' ||
+  const limite = recorte.limite ?? 50;
+  const offset = Math.min(recorte.offset ?? 0, Math.floor((Math.max(data?.total ?? 0, 1) - 1) / limite) * limite);
+  const filiais = empresa === '1004' ? [1] : [2, 3];
+  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== Number(empresa) ||
+      !Array.isArray(data.cod_empresas) || data.cod_empresas.join(',') !== filiais.join(',') ||
       !Array.isArray(data.itens) || !Number.isSafeInteger(data.total) || data.total < 0 ||
-      data.itens.length !== Math.min(data.total, recorte.limite ?? 50) || !data.resumo?.counts ||
+      (data.offset ?? 0) !== offset || data.itens.length !== Math.min(data.total - offset, limite) || !data.resumo?.counts ||
       !Array.isArray(data.opcoes?.grupos) || !Array.isArray(data.opcoes?.marcas) ||
-      data.itens.some(r => r.cod_empresa_bi !== 10041 || ![2,3].includes(r.cod_empresa))) throw new PreparedStockError(503);
+      data.itens.some(r => r.cod_empresa_bi !== Number(empresa) || !filiais.includes(r.cod_empresa)
+        || (recorte.filial !== undefined && r.cod_empresa !== recorte.filial))) throw new PreparedStockError(503);
+  if (recorte.analise && (!data.analise || ![
+    data.analise.stockVersusSales, data.analise.noSaleBuckets, data.analise.idleCapitalRanking,
+    data.analise.abcValueDistribution, data.analise.topGiro, data.analise.topParados,
+    data.analise.vendasMensais, data.analise.comprasMensais, data.analise.alertas,
+  ].every(Array.isArray))) throw new PreparedStockError(503);
+  return { ...data, origem_dados: origem };
+}
+
+export type PreparedStockAssistant = {
+  cod_empresa_bi: number;
+  contexto: string;
+  total: number;
+  pagina: number;
+  tamanho: number;
+  itens: import('@/components/operacional/estoque/assistantInsights').StockActionInsight[];
+  origem_dados: string;
+};
+
+export async function fetchPreparedStockAssistant(empresa: string, usuario: string, pagina: number, signal: AbortSignal): Promise<PreparedStockAssistant> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== usuario) throw new PreparedStockError(401);
+  const params = new URLSearchParams({ cod_empresa_bi: empresa, painel: 'assistente', pagina: String(pagina) });
+  const response = await fetch(`/api/operacional/preparado/estoque?${params}`, {
+    cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (!response.ok) throw new PreparedStockError(response.status);
+  const data = await response.json() as PreparedStockAssistant;
+  const origem = response.headers.get('X-Data-As-Of');
+  if (!origem || !stockDataIsCurrent(origem) || data?.cod_empresa_bi !== Number(empresa) ||
+      typeof data.contexto !== 'string' || data.tamanho !== 50 || !Number.isSafeInteger(data.total) ||
+      data.total < 0 || data.pagina !== Math.min(pagina, Math.max(1, Math.ceil(data.total / data.tamanho))) ||
+      !Array.isArray(data.itens) || data.itens.length !== Math.min(data.total - (data.pagina - 1) * data.tamanho, data.tamanho)) {
+    throw new PreparedStockError(503);
+  }
   return { ...data, origem_dados: origem };
 }

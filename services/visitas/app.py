@@ -1,6 +1,7 @@
 """API de relatórios de visitas com contas internas no SQL Server."""
 import json
 import logging
+import sqlite3
 from contextlib import closing
 from datetime import date
 from typing import Annotated, Literal
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from auth import Empresa, Filial, Identity, chave_filial, identity, router
 from database import DatabaseError, connect
+from exclusoes import filtrar_excluidos, registrar_exclusao
 from oficinas import FiltroSituacao, PaginaOficinas, carregar_catalogo, catalogo_cobre, pagina_oficinas
 from geografia_api import router as geografia_router
 from visitadores import router as visitadores_router
@@ -112,9 +114,11 @@ def filtro_gerencia(user: Identity, company: Empresa | None, branch: Filial | No
         return ["filial_id = %s", "cod_empresa_bi IN ('1004', '10041')"], [branch]
     return ["filial_id = %s", "cod_empresa_bi = %s"], [branch, company]
 
+CAMPOS_ENDERECO = ("cep", "logradouro", "numero", "complemento", "bairro")
+CHAVE_ENDERECO = "_endereco"
+
 COLUNAS = (
     "cod_empresa_bi", "filial_id", "nome_cliente", "data_visita", "cnpj", "cidade",
-    "cep", "logradouro", "numero", "complemento", "bairro",
     "segmento", "diesel", "responsaveis_compras", "funcao", "avaliacoes",
 )
 
@@ -125,6 +129,9 @@ def criar(relatorio: Visita, user: CurrentUser):
         raise HTTPException(403, "Perfil de visitador obrigatório.")
     check_branch(user, relatorio.cod_empresa_bi, relatorio.filial_id)
     dados = relatorio.model_dump(mode="json")
+    endereco = {campo: dados[campo] for campo in CAMPOS_ENDERECO}
+    if any(endereco.values()):
+        dados["avaliacoes"][CHAVE_ENDERECO] = endereco
     dados["avaliacoes"] = json.dumps(dados["avaliacoes"], ensure_ascii=False)
     try:
         with closing(connect()) as db:
@@ -173,33 +180,35 @@ def listar(
         if day:
             conditions.append(f"data_visita {op} %s")
             params.append(day)
-    where = " WHERE " + " AND ".join(conditions)
     try:
         with closing(connect()) as db:
             cur = db.cursor()
-            cur.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-            cur.execute("SELECT COUNT_BIG(*) FROM dbo.RelatoriosVisitas" + where, tuple(params))
-            total, = cur.fetchone()
+            filtrar_excluidos(cur, conditions)
+            where = " WHERE " + " AND ".join(conditions)
             columns = ("id", "visitador_nome", *COLUNAS)
-            rows = []
-            if total > offset:
-                cur.execute(
-                    "SELECT " + ", ".join(columns) + " FROM dbo.RelatoriosVisitas" + where
-                    + " ORDER BY data_visita DESC, id DESC OFFSET %s ROWS FETCH NEXT %s ROWS ONLY",
-                    (*params, offset, limit),
-                )
-                rows = cur.fetchall()
+            cur.execute(
+                "SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;"
+                "SELECT COUNT_BIG(*) FROM dbo.RelatoriosVisitas" + where + ";"
+                "SELECT " + ", ".join(columns) + " FROM dbo.RelatoriosVisitas" + where
+                + " ORDER BY data_visita DESC, id DESC OFFSET %s ROWS FETCH NEXT %s ROWS ONLY",
+                (*params, *params, offset, limit),
+            )
+            total, = cur.fetchone()
+            if not cur.nextset():
+                raise DatabaseError("A página de relatórios não foi retornada.")
+            rows = cur.fetchall()
             db.commit()
-    except DatabaseError:
-        logging.getLogger(__name__).error("Falha ao consultar relatórios de visitas no SQL Server.")
+    except (DatabaseError, sqlite3.Error):
+        logging.getLogger(__name__).error("Falha ao consultar relatórios de visitas.")
         raise HTTPException(503, "Não foi possível consultar os relatórios.") from None
     reports = []
     for row in rows:
         report = dict(zip(columns, row))
-        for campo in ("cep", "logradouro", "numero", "complemento", "bairro"):
-            report[campo] = report[campo] or ""
+        avaliacoes = json.loads(report["avaliacoes"])
+        endereco = avaliacoes.pop(CHAVE_ENDERECO, {})
+        report.update({campo: endereco.get(campo, "") for campo in CAMPOS_ENDERECO})
         report.update(id=str(report["id"]), data_visita=report["data_visita"].isoformat(),
-                      avaliacoes=json.loads(report["avaliacoes"]))
+                      avaliacoes=avaliacoes)
         reports.append(report)
     return {"relatorios": reports, "total": total}
 
@@ -211,17 +220,14 @@ def excluir(relatorio_id: Annotated[int, Path(ge=1, le=9223372036854775807)], us
     try:
         with closing(connect()) as db:
             cursor = db.cursor()
-            cursor.execute(
-                "DELETE FROM dbo.RelatoriosVisitas OUTPUT DELETED.id WHERE id = %s AND visitador_id = %s",
-                (relatorio_id, user.id),
-            )
-            removido = cursor.fetchone()
-            db.commit()
-    except DatabaseError:
-        logging.getLogger(__name__).error("Falha ao excluir relatório de visita no SQL Server.")
+            cursor.execute("SELECT id FROM dbo.RelatoriosVisitas WHERE id = %s AND visitador_id = %s",
+                           (relatorio_id, user.id))
+            if not cursor.fetchone():
+                raise HTTPException(404, "Relatório não encontrado.")
+        registrar_exclusao(relatorio_id, user.id)
+    except (DatabaseError, sqlite3.Error):
+        logging.getLogger(__name__).error("Falha ao registrar exclusão de relatório de visita.")
         raise HTTPException(503, "Não foi possível excluir o relatório.") from None
-    if not removido:
-        raise HTTPException(404, "Relatório não encontrado.")
     return Response(status_code=204)
 
 
@@ -250,10 +256,11 @@ def listar_oficinas(
     try:
         with closing(connect()) as db:
             cur = db.cursor()
+            filtrar_excluidos(cur, conditions)
             cur.execute("SELECT id, cnpj, nome_cliente, cidade, data_visita FROM dbo.RelatoriosVisitas WHERE "
                         + " AND ".join(conditions), tuple(params))
             rows = cur.fetchall()
-    except DatabaseError:
+    except (DatabaseError, sqlite3.Error):
         logging.getLogger(__name__).error("Falha ao cruzar oficinas com o histórico de visitas.")
         raise HTTPException(503, "Não foi possível consultar o histórico das oficinas.") from None
 

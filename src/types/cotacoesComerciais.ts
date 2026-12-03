@@ -1,4 +1,4 @@
-export type CotacaoStatus = 'aberta' | 'cancelada' | 'recusada' | 'vencida' | 'venda_perdida';
+export type CotacaoStatus = 'aberta' | 'cancelada' | 'recusada' | 'vencida';
 export type CotacaoOrigem = 'abertas' | 'perdidas';
 
 export interface CotacaoComercial {

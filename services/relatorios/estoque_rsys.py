@@ -116,14 +116,14 @@ def movimentos(cursor, empresa, filial, *, inicio, fim):
     return cursor.fetchall()
 
 
-def alteracoes(cursor, empresa, anterior, atual):
+def alteracoes(cursor, empresa, anterior, atual, *, central=False):
     """Obtém as chaves alteradas no mesmo snapshot usado para reler os registros."""
     escopo = ESCOPOS.get(empresa)
     if not escopo or type(anterior) is not int or type(atual) is not int or not 0 <= anterior <= atual:
         raise ValueError('Versões de Change Tracking inválidas')
     filiais = ','.join(str(codigo) for codigo in escopo.filiais)
     respostas = {}
-    for tabela, colunas, filtro in (
+    tabelas = (
         ('MovEstoque', 'Empresa, NumLancamento', f' AND T.Empresa IN ({filiais})'),
         ('Produtos', 'Codigo', ''),
         ('Grupos', 'Codigo', ''),
@@ -131,7 +131,15 @@ def alteracoes(cursor, empresa, anterior, atual):
         ('ItemListaPreco', 'CodProduto, Empresa', f' AND T.Empresa IN ({filiais})'),
         ('Marcas', 'Codigo', ''),
         ('Empresas', 'Codigo', f' AND T.Codigo IN ({filiais})'),
-    ):
+    )
+    if central:
+        tabelas += (
+            ('Linhas', 'Codigo', ''),
+            ('Moedas', 'Codigo', ''),
+            ('Operacoes', 'Codigo', ''),
+            ('ParamControle', 'Empresa', f' AND T.Empresa IN ({filiais})'),
+        )
+    for tabela, colunas, filtro in tabelas:
         cursor.execute(f'''DECLARE @anterior bigint=%s, @atual bigint=%s;
             SELECT TOP ({MAX_ALTERACOES + 1}) {colunas}
             FROM CHANGETABLE(CHANGES dbo.[{tabela}], @anterior) T
@@ -139,7 +147,7 @@ def alteracoes(cursor, empresa, anterior, atual):
         linhas = cursor.fetchall()
         if len(linhas) > MAX_ALTERACOES:
             raise ValueError(f'Volume de mudanças em {tabela} exige nova captura')
-        respostas[tabela] = [tuple(str(valor).strip() if tabela == 'Marcas' else int(valor)
+        respostas[tabela] = [tuple(str(valor).strip() if tabela in ('Marcas', 'Moedas') else int(valor)
                                    for valor in linha) for linha in linhas]
     return respostas
 

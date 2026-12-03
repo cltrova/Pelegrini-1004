@@ -3,6 +3,7 @@ import os
 import unittest
 from contextlib import closing
 from datetime import date
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -32,6 +33,18 @@ CATALOGO_OFICINAS = {
         {"cnpj": "01012345000128", "nome_fantasia": "Oficina Sol", "razao_social": "Pôr do Sol Veículos", "bairro": "Tabajaras"},
     ],
 }
+
+
+def setUpModule():
+    from pathlib import Path
+    from exclusoes import inicializar
+
+    pasta = TemporaryDirectory()
+    unittest.addModuleCleanup(pasta.cleanup)
+    env = patch.dict(os.environ, {"VISITAS_EXCLUSOES_DB": str(Path(pasta.name) / "exclusoes.sqlite3")})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    inicializar()
 
 
 class PortalManagerTest(unittest.TestCase):
@@ -329,19 +342,6 @@ class ApiTest(unittest.TestCase):
         invalid = {**BODY, "avaliacoes": {**BODY["avaliacoes"], "Prazo": ["incompleto"]}}
         self.assertEqual(self.client.post(PATH, json=invalid).status_code, 422)
 
-    def test_delete_checks_report_author_and_reports_missing(self):
-        with patch("app.connect") as connect:
-            cursor = connect.return_value.cursor.return_value
-            cursor.fetchone.return_value = (123,)
-            response = self.client.delete(PATH + "/123")
-            self.assertEqual(response.status_code, 204, response.text)
-            sql, params = cursor.execute.call_args.args
-            self.assertIn("visitador_id", sql)
-            self.assertEqual(params, (123, self.user.id))
-            connect.return_value.commit.assert_called_once()
-            cursor.fetchone.return_value = None
-            self.assertEqual(self.client.delete(PATH + "/124").status_code, 404)
-
     def test_manager_cannot_delete_a_visit_report(self):
         from app import Identity
         self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
@@ -355,25 +355,77 @@ class ApiTest(unittest.TestCase):
 
         payload = {**BODY, "cep": "01001-000", "logradouro": "Praça da Sé",
                    "numero": "10", "complemento": "Sala 2", "bairro": "Sé", "cidade": "São Paulo - SP"}
-        row_data = {**payload, "data_visita": date(2026, 11, 24),
-                    "avaliacoes": json.dumps(payload["avaliacoes"], ensure_ascii=False)}
-        row = (123, self.user.name, *(row_data[column] for column in COLUNAS))
+        address = {key: payload[key] for key in ("cep", "logradouro", "numero", "complemento", "bairro")}
         with patch("app.connect") as connect:
             cursor = connect.return_value.cursor.return_value
             cursor.fetchone.return_value = (123,)
             response = self.client.post(PATH, json=payload)
             self.assertEqual(response.status_code, 201, response.text)
-            inserted = cursor.execute.call_args.args[1]
-            self.assertEqual(inserted[2 + COLUNAS.index("bairro")], "Sé")
+            sql, inserted = cursor.execute.call_args.args
+            self.assertNotIn("bairro", sql)
+            self.assertEqual(json.loads(inserted[-1]), {**payload["avaliacoes"], "_endereco": address})
+            row_data = dict(zip(COLUNAS, inserted[2:]))
+            row_data["data_visita"] = date(2026, 11, 24)
+            row = (123, self.user.name, *(row_data[column] for column in COLUNAS))
             cursor.fetchone.return_value = (1,)
             cursor.fetchall.return_value = [row]
             visitor = self.client.get(PATH, params={"escopo": "meus"})
             self.assertEqual(visitor.status_code, 200, visitor.text)
-            self.assertEqual(visitor.json()["relatorios"][0]["logradouro"], "Praça da Sé")
+            self.assertEqual(visitor.json()["relatorios"][0], {**payload, "id": "123", "visitador_nome": self.user.name})
             self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
             manager = self.client.get(PATH, params={**CHEVROLET, "escopo": "gerencia"})
             self.assertEqual(manager.status_code, 200, manager.text)
-            self.assertEqual(manager.json()["relatorios"][0]["cep"], "01001-000")
+            self.assertEqual(manager.json(), visitor.json())
+
+    def test_exclusao_logica_e_restrita_ao_autor_e_filtra_as_consultas(self):
+        from contextlib import closing
+        from exclusoes import conectar
+
+        with patch("app.connect") as connect:
+            cursor = connect.return_value.cursor.return_value
+            cursor.fetchone.return_value = None
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 404)
+            self.assertEqual(cursor.execute.call_args.args[1], (123, self.user.id))
+            with closing(conectar()) as store:
+                self.assertEqual(store.execute("SELECT COUNT(*) FROM exclusoes").fetchone(), (0,))
+
+            cursor.fetchone.return_value = (123,)
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
+            self.assertEqual(self.client.delete(PATH + "/123").status_code, 204)
+            connect.return_value.commit.assert_not_called()
+            with closing(conectar()) as store:
+                self.assertEqual(store.execute("SELECT relatorio_id, visitador_id FROM exclusoes").fetchall(),
+                                 [(123, self.user.id)])
+                store.execute("DELETE FROM exclusoes WHERE relatorio_id=123")
+                store.commit()
+
+    def test_consultas_excluem_marcados_antes_da_paginacao(self):
+        from contextlib import closing
+        from exclusoes import conectar, registrar_exclusao
+        from app import Identity
+
+        registrar_exclusao(123, self.user.id)
+        try:
+            with patch("app.connect") as connect, patch("app.carregar_catalogo", return_value=CATALOGO_OFICINAS):
+                cursor = connect.return_value.cursor.return_value
+                cursor.fetchone.return_value = (1,)
+                cursor.fetchall.return_value = []
+                for scope in ("meus", "gerencia"):
+                    if scope == "gerencia":
+                        self.user = Identity("gerente-1", "Gerente", {"gerencial"}, "1004", {"chevrolet"}, commercial=True)
+                        self.assertEqual(self.client.delete(PATH + "/123").status_code, 403)
+                    response = self.client.get(PATH, params={**CHEVROLET, "escopo": scope})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    sql, _ = cursor.execute.call_args.args
+                    self.assertEqual(sql.count("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)"), 2)
+                    self.assertIn("OFFSET", sql)
+                    self.assertIn("SELECT COUNT_BIG", sql)
+                    self.assertEqual(cursor.executemany.call_args.args[1], [(123,)])
+                self.assertEqual(self.client.get(OFICINAS, params=CHEVROLET).status_code, 200)
+                self.assertIn("id NOT IN (SELECT relatorio_id FROM #VisitasExcluidas)", cursor.execute.call_args.args[0])
+        finally:
+            with closing(conectar()) as store, store:
+                store.execute("DELETE FROM exclusoes WHERE relatorio_id=123")
 
     def test_previous_reports_return_empty_address_fields(self):
         import json
@@ -381,8 +433,6 @@ class ApiTest(unittest.TestCase):
 
         row_data = {**BODY, "data_visita": date(2026, 11, 24),
                     "avaliacoes": json.dumps(BODY["avaliacoes"])}
-        for field in ("cep", "logradouro", "numero", "complemento", "bairro"):
-            row_data[field] = None
         with patch("app.connect") as connect:
             cursor = connect.return_value.cursor.return_value
             cursor.fetchone.return_value = (1,)

@@ -4,7 +4,7 @@ import { getDefaultFilters } from '@/components/comercial/comercialFiltersLogic'
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import type { ComercialFilters } from '@/types/comercial';
-import type { CategoriaAgg, MarcaAgg, ProdutoSemGiro, ResumoVendaLinha, TopProdutoAgg } from '@/types/comercialProdutos';
+import type { CategoriaAgg, MarcaAgg, ProdutoItem, ProdutoSemGiro, ResumoVendaLinha, TopProdutoAgg } from '@/types/comercialProdutos';
 import { getFiltroVendedoresChevrolet10041 } from '@/utils/vendedores1004';
 
 const rota = '/api/comercial/preparado/produtos';
@@ -91,6 +91,148 @@ function paramsDaConsulta(empresa: string | undefined, filtros: ComercialFilters
   return params;
 }
 
+export type ReceitaLinha = Partial<ProdutoItem> & Pick<ProdutoItem, 'id' | 'tipo' | 'descricao'>;
+
+export type PontoDiarioDashboard = { dia: string; codigo: string | null; nome: string | null; realizado: number; itens?: number };
+export type AjustesReceitaPelegrini = {
+  cfop_6933: { codigo: string; valor: number }[];
+  detalhes: { codigo: string; nome: string; total: number; devolucoes: number; qtdFat: number; corrigido: number }[];
+};
+export type VendedorReceitaPreparado = { codigo: string; pedidos: number; devolucoes: number };
+
+export type DetalheVendedorPreparado = {
+  qtdPedidos: number;
+  qtdDevolucoes: number;
+  qtdClientes: number;
+  diasAtivos: number;
+  totalDevolucoes: number;
+  topClientes: { nome: string; uf?: string; valor: number; pedidos: number }[];
+  topUFs: { uf: string; valor: number }[];
+  melhorDia: [string, number] | null;
+};
+
+export function useDetalheVendedorPreparado(empresa: '1004' | '10041' | undefined,
+  filtros: ComercialFilters | undefined, codigo: string | undefined) {
+  const { user } = useAuth();
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  params.set('painel', 'dashboard-vendedor');
+  if (codigo) params.set('codigo', codigo);
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  const consulta = params.toString();
+  return useQuery({
+    queryKey: ['dashboard-detalhe-vendedor', user?.id, consulta],
+    queryFn: ({ signal }) => carregar<DetalheVendedorPreparado>(`${rota}?${consulta}`, user!.id, signal),
+    enabled: !!empresa && !!user && !!codigo,
+    staleTime: 5_000,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+type DashboardProdutos = {
+  indicadores: { itens: number; clientes: number; pedidos: number };
+  serie_diaria: PontoDiarioDashboard[];
+  ajustes_receita: AjustesReceitaPelegrini;
+  vendedores_receita: VendedorReceitaPreparado[];
+};
+
+export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undefined,
+  filtros: ComercialFilters | undefined, mes?: string, detalhes = false) {
+  const { user } = useAuth();
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  params.set('painel', detalhes ? 'dashboard-detalhes' : 'dashboard');
+  if (mes) params.set('mes_grafico', mes);
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  const consulta = params.toString();
+  const habilitado = !!empresa && !!user && !!filtros?.periodo?.inicio && !!filtros.periodo.fim;
+  return useQuery({
+    queryKey: ['dashboard-produtos-preparados', user?.id, consulta],
+    queryFn: async ({ signal }) => {
+      const painel = await carregar<DashboardProdutos>(`${rota}?${consulta}`, user!.id, signal);
+      if (!painel.indicadores || !Array.isArray(painel.serie_diaria) ||
+        (detalhes && !painel.serie_diaria.every(ponto => Number.isSafeInteger(ponto.itens) && (ponto.itens ?? 0) > 0)) ||
+        !Array.isArray(painel.ajustes_receita?.cfop_6933) || !Array.isArray(painel.ajustes_receita?.detalhes) ||
+        !Array.isArray(painel.vendedores_receita) || !painel.vendedores_receita.every(linha =>
+          typeof linha.codigo === 'string' && Number.isSafeInteger(linha.pedidos) && Number.isFinite(linha.devolucoes)) ||
+        ![painel.indicadores.itens, painel.indicadores.clientes, painel.indicadores.pedidos].every(Number.isSafeInteger)) {
+        throw new ConsultaProdutosErro(503);
+      }
+      return painel;
+    },
+    enabled: habilitado,
+    staleTime: 5_000,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+type ReceitaPagina = {
+  linhas: ReceitaLinha[];
+  total: number;
+  todos: number;
+  pedidos: number;
+  devolucoes: number;
+  receita: number;
+};
+
+export function paramsReceitaPreparada(empresa: '1004' | '10041', filtros: ComercialFilters | undefined) {
+  const params = paramsDaConsulta(empresa, filtros ?? {});
+  const tipoBase = params.get('movimento');
+  if (tipoBase) {
+    params.set('tipo_base', tipoBase);
+    params.delete('movimento');
+  }
+  if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
+  params.set('painel', 'receita');
+  return params.toString();
+}
+
+export async function carregarReceitaPreparada(consulta: string, signal: AbortSignal) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const usuario = session?.user.id;
+  if (!usuario) throw new ConsultaProdutosErro(401);
+  const pagina = await carregar<ReceitaPagina>(`${rota}?${consulta}`, usuario, signal);
+  if (!Number.isSafeInteger(pagina.total) || pagina.total < 0 || !Array.isArray(pagina.linhas)) {
+    throw new ConsultaProdutosErro(503);
+  }
+  return { ...pagina, usuario, receita: Number(pagina.receita),
+    linhas: pagina.linhas.map(linha => ({ ...linha, valor_total: Number(linha.valor_total ?? 0) })) };
+}
+
+export async function exportarReceitaPreparada(consulta: string, versao: string, usuario: string, cancelamento: AbortSignal) {
+  const signal = AbortSignal.any([cancelamento, AbortSignal.timeout(10 * 60_000)]);
+  const requisitar = async (params: URLSearchParams, method = 'GET') => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user.id !== usuario) throw new ConsultaProdutosErro(401);
+    const response = await fetch(`${rota}?${params}`, {
+      method, cache: 'no-store', headers: { Authorization: `Bearer ${session.access_token}` }, signal,
+    });
+    if (!response.ok) throw new ConsultaProdutosErro(response.status);
+    return response;
+  };
+  const filtros = new URLSearchParams(consulta);
+  filtros.set('versao', versao);
+  filtros.set('exportacao', 'iniciar');
+  const primeira = await requisitar(filtros, 'POST');
+  const tarefa = await primeira.json() as { id?: string; estado?: string };
+  const empresa = filtros.get('cod_empresa_bi');
+  if (!tarefa.id || !empresa) throw new ConsultaProdutosErro(503);
+  const consultaTarefa = new URLSearchParams({ cod_empresa_bi: empresa, exportacao: tarefa.id });
+  let estado = tarefa.estado;
+  while (estado === 'gerando') {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    const resposta = await requisitar(consultaTarefa);
+    estado = (await resposta.json()).estado;
+  }
+  if (estado !== 'pronta') throw new ConsultaProdutosErro(estado === 'versao_alterada' ? 409 : 503);
+  consultaTarefa.set('baixar', '1');
+  const download = await requisitar(consultaTarefa);
+  if (download.headers.get('Content-Type') !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    throw new ConsultaProdutosErro(503);
+  }
+  return download.blob();
+}
+
 function consultaVisao(usuario: string | undefined, consulta: string) {
   return queryOptions({
     queryKey: ['produtos-preparados', usuario, consulta, 'marcas'],
@@ -120,6 +262,18 @@ type Parametros = {
   paginaRanking: number;
   buscaRanking: string;
 };
+
+export function useFiltrosProdutosPreparados(empresa: string | undefined,
+  usuario: string | undefined, habilitar: boolean, versao?: string) {
+  return useQuery({
+    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao],
+    queryFn: ({ signal }) => carregar<Abas['filtros']>(
+      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal),
+    enabled: !!empresa && !!usuario && habilitar,
+    retry: false,
+    refetchInterval: 20_000,
+  });
+}
 
 export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tipo, pagina, abrirFiltros,
   codigoDetalhe, paginaRanking, buscaRanking }: Parametros) {
@@ -165,14 +319,7 @@ export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tip
     retry: false,
     refetchInterval: 20_000,
   });
-  const opcoes = useQuery({
-    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao],
-    queryFn: ({ signal }) => carregar<Abas['filtros']>(
-      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal),
-    enabled: enabled && abrirFiltros,
-    retry: false,
-    refetchInterval: 20_000,
-  });
+  const opcoes = useFiltrosProdutosPreparados(empresa, usuario, abrirFiltros, versao);
   const detalhesParams = new URLSearchParams(base);
   if (versao) detalhesParams.set('versao', versao);
   if (codigoDetalhe) detalhesParams.set('codigo', codigoDetalhe);

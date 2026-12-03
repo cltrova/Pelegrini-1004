@@ -6,8 +6,7 @@ import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { LoadingState } from '@/components/common/LoadingState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { VendedorDetailsDialog } from '@/components/comercial/VendedorDetailsDialog';
-import { getDiasUteisNoMes, getDiasUteisDecorridos, type ComercialFilters as ComercialFiltersType, type Pedido } from '@/types/comercial';
-import type { ProdutoItem } from '@/types/comercialProdutos';
+import { getDiasUteisNoMes, getDiasUteisDecorridos, type ComercialFilters as ComercialFiltersType } from '@/types/comercial';
 import { formatCurrency } from '@/utils/formatters';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WorkspaceToolbar } from '@/components/enterprise/WorkspaceToolbar';
@@ -22,9 +21,14 @@ import { VisaoGeralRapida1004 } from '@/components/comercial/VisaoGeralRapida100
 import { ReceitaDetalheDialog } from '@/components/comercial/ReceitaDetalheDialog';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import { useComercialTotaisIdeal } from '@/hooks/useComercialTotais';
+import { dadosProdutosAtuais, paramsReceitaPreparada, useDashboardProdutosPreparados, useDetalheVendedorPreparado,
+  useFiltrosProdutosPreparados } from '@/hooks/useProdutosPreparados';
+import { useDashboardPedidosPreparados, type FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
 import {
   aplicarEquipeContextualPelegrini1004AoFiltro,
   criarFiltroTotalizadores1004,
+  EQUIPE_PRINCIPAL_1004_CODES,
+  getFiltroVendedoresChevrolet10041,
   isContextoChevrolet10041,
   incluirVendedoresSemReceita1004,
   montarVendedoresFiltroReceita1004,
@@ -84,12 +88,30 @@ const METAS_VENDEDORES: Record<string | number, number> = {
 // Metas padrão quando não há meta específica definida para o vendedor
 const META_PADRAO = 0; // Vendedores sem meta definida = 0 (não incluir no cálculo)
 
+function montarMetaVendedor(
+  vendedor: Pick<VendedorDetalheRow, 'codigo' | 'nome'>,
+  meta: number, faturamento: number, pendente: number, diasUteis: number, diasDecorridos: number,
+): VendedorDetalheRow {
+  const metaMensal = meta > 0 ? meta : (METAS_VENDEDORES[vendedor.codigo] ?? META_PADRAO);
+  const metaDiaria = metaMensal / diasUteis;
+  const metaEsperada = metaDiaria * diasDecorridos;
+  const valorTotal = faturamento + pendente;
+  const percentualMetaFaturado = metaMensal > 0 ? (faturamento / metaMensal) * 100 : 0;
+  return {
+    ...vendedor,
+    metaMensal, metaDiaria, metaEsperada, valorTotal, percentualMetaFaturado,
+    faturamentoMesAtual: faturamento, valorPendente: pendente, diferenca: faturamento - metaEsperada,
+    percentualMetaTotal: metaMensal > 0 ? (valorTotal / metaMensal) * 100 : 0,
+    status: percentualMetaFaturado >= 100 ? 'acima' : percentualMetaFaturado >= 90 ? 'proximo' : 'abaixo',
+  };
+}
+
 // Anos disponíveis para seleção
 const ANOS_DISPONIVEIS = ['2023', '2024', '2025', '2026'];
 
 export default function MetasVendedoresPage() {
   const queryClient = useQueryClient();
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, isGerencial, usuarioId } = useEmpresaAtiva();
   const { filialAtiva, filialNome } = useFilialSelecionada();
   const codEmpresaNorm = String(codEmpresaAtiva ?? '').trim();
   const empresaComFilial = useMemo(() => {
@@ -110,6 +132,11 @@ export default function MetasVendedoresPage() {
     } catch { return 'visao-geral'; }
   });
   
+  const abaComDadosProprios = isPelegriniPage && (activeTab === 'metas-diarias' || activeTab === 'campanhas');
+  const configDetalhes = import.meta.env.VITE_DASHBOARD_DETALHES_PREPARADOS;
+  const detalhesPreparados = isPelegriniPage && activeTab === 'detalhes' &&
+    (configDetalhes === 'true' || configDetalhes === (isEmpresa10041Page ? '10041' : '1004'));
+  const usaTotalizadores = activeTab === 'visao-geral' || activeTab === 'comparativos' || detalhesPreparados;
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType | undefined>(
     () => getDefaultFiltersForEmpresa(codEmpresaAtiva),
   );
@@ -130,6 +157,9 @@ export default function MetasVendedoresPage() {
     const filtrosComEquipe1004 = aplicarFiltroPadraoPelegrini(appliedFilters);
     return preservarPeriodoExplicito(filtrosComEquipe1004, isPelegriniPage);
   }, [aplicarFiltroPadraoPelegrini, appliedFilters, isPelegriniPage]);
+  const consultaReceitaPreparada = import.meta.env.VITE_DASHBOARD_RECEITA_PREPARADA === 'true' && isPelegriniPage
+    ? paramsReceitaPreparada(isEmpresa10041Page ? '10041' : '1004', filtrosAplicadosParaDados)
+    : undefined;
 
   const filtrosTotalizadores1004 = useMemo(() => {
     if (!isPelegriniPage) return filtrosAplicadosParaDados;
@@ -148,11 +178,72 @@ export default function MetasVendedoresPage() {
     });
   }, [codEmpresaAtiva, isPelegriniPage, pendingFilters]);
 
-  const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
-    keepPreviousData: true,
-  });
   const [vendedorDetalhe, setVendedorDetalhe] = useState<{ row: VendedorDetalheRow; ranking: number } | null>(null);
   const [receitaDetalheOpen, setReceitaDetalheOpen] = useState(false);
+  const vendedoresDoFiltro = filtrosAplicadosParaDados?.vendedores?.length
+    ? filtrosAplicadosParaDados.vendedores
+    : filtrosAplicadosParaDados?.vendedor ? [filtrosAplicadosParaDados.vendedor] : [];
+  const vendedoresPedidos = isEmpresa10041Page
+    ? getFiltroVendedoresChevrolet10041(vendedoresDoFiltro, '10041') ?? []
+    : vendedoresDoFiltro.map(String);
+  const escopoPedidos: FilialDashboardPedidos | undefined = isEmpresa10041Page && filialAtiva === 'chevrolet'
+    ? { empresa: '10041', filial: 2 }
+    : isEmpresa1004Page && !isEmpresa10041Page && filialAtiva === 'transmissao'
+      ? { empresa: '1004', filial: 1 }
+      : undefined;
+  const configPedidosPreparados = import.meta.env.VITE_DASHBOARD_PEDIDOS_PREPARADOS;
+  const usarPedidosPreparados = !!escopoPedidos && (configPedidosPreparados === 'true' || configPedidosPreparados === escopoPedidos.empresa) &&
+    (isMaster || isGerencial) && usaTotalizadores &&
+    !!filtrosAplicadosParaDados?.periodo?.inicio && !!filtrosAplicadosParaDados.periodo.fim &&
+    !filtrosAplicadosParaDados.cliente && !filtrosAplicadosParaDados.uf && !filtrosAplicadosParaDados.incluirTodasFiliais1004 &&
+    (isEmpresa10041Page || (vendedoresPedidos.length > 0 && vendedoresPedidos.every(codigo =>
+      EQUIPE_PRINCIPAL_1004_CODES.includes(codigo))));
+  const consultaPedidos = useDashboardPedidosPreparados(
+    usarPedidosPreparados ? escopoPedidos : undefined,
+    usarPedidosPreparados ? filtrosAplicadosParaDados?.periodo : undefined, vendedoresPedidos,
+  );
+  const pedidosPreparados = usarPedidosPreparados ? consultaPedidos.dados : undefined;
+  const erroPedidos = usarPedidosPreparados ? consultaPedidos.error : null;
+  const detalheCodigo = vendedorDetalhe ? String(vendedorDetalhe.row.codigo) : undefined;
+  const detalheEmpresa = import.meta.env.VITE_DASHBOARD_DETALHE_VENDEDOR_PREPARADO === 'true' &&
+    (isMaster || isGerencial) && activeTab === 'visao-geral' && detalheCodigo &&
+    /^[0-9]{1,10}$/.test(detalheCodigo) && !filtrosAplicadosParaDados?.incluirTodasFiliais1004 &&
+    !filtrosAplicadosParaDados?.uf ? escopoPedidos?.empresa : undefined;
+  const detalheVendedor = useDetalheVendedorPreparado(detalheEmpresa, filtrosAplicadosParaDados, detalheCodigo);
+  const carregarDetalheLegado = !!vendedorDetalhe && !detalheEmpresa;
+  const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
+    enabled: !abaComDadosProprios && (!usarPedidosPreparados || carregarDetalheLegado),
+    keepPreviousData: !usarPedidosPreparados,
+  });
+
+  const hoje = useMemo(() => new Date(), []);
+  const diaAtual = hoje.getDate();
+
+  // Extrair período dos filtros aplicados para cálculos de dias úteis
+  const periodoFiltros = useMemo(() => {
+    return getPeriodoReferencia(appliedFilters, periodoDisponivel, hoje);
+  }, [appliedFilters, hoje, periodoDisponivel]);
+  const mesGrafico = `${periodoFiltros.ano}-${String(periodoFiltros.mes).padStart(2, '0')}`;
+  const empresaIndicadores = import.meta.env.VITE_DASHBOARD_INDICADORES_PREPARADOS === 'true' &&
+    usaTotalizadores && isPelegriniPage ? (isEmpresa10041Page ? '10041' : '1004') : undefined;
+  const consultaPainel = useDashboardProdutosPreparados(empresaIndicadores, filtrosAplicadosParaDados, mesGrafico, detalhesPreparados);
+  const { data: painelProdutos } = consultaPainel;
+  const painelAtual = empresaIndicadores && painelProdutos && dadosProdutosAtuais(painelProdutos.origem) ? painelProdutos : undefined;
+  const vendedoresSelecionados = filtrosTotalizadores1004?.vendedores;
+  const usarContagensPreparadas = !isEmpresa10041Page && vendedoresSelecionados?.length
+    && vendedoresSelecionados.every(codigo => EQUIPE_PRINCIPAL_1004_CODES.includes(String(codigo)));
+  const contagensPreparadas = usarContagensPreparadas ? painelAtual?.indicadores : undefined;
+  const precisaItensVisuais = !painelAtual || carregarDetalheLegado;
+  const podePularItensReceita = !!empresaIndicadores && (isEmpresa10041Page || usarContagensPreparadas) &&
+    !!consultaReceitaPreparada && !filtrosAplicadosParaDados?.cliente && !filtrosAplicadosParaDados?.vendedor &&
+    (!filtrosAplicadosParaDados?.tipo || filtrosAplicadosParaDados.tipo === 'todos') &&
+    !filtrosAplicadosParaDados?.incluirTodasFiliais1004;
+  const aguardarPainel = detalhesPreparados ? !painelAtual : !!podePularItensReceita && !painelProdutos &&
+    consultaPainel.fetchStatus === 'fetching' && !consultaPainel.error;
+  const vendedoresPreparados = detalhesPreparados || podePularItensReceita ? painelAtual?.vendedores_receita : undefined;
+  const filtrosDetalhes = useFiltrosProdutosPreparados(detalhesPreparados ? escopoPedidos?.empresa : undefined,
+    usuarioId, filtersOpen);
+
   const {
     produtos: produtos1004,
     receitaTotalizada: receita1004Totalizada,
@@ -163,7 +254,12 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutos1004,
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
+    enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
+    somenteTotalizadores: detalhesPreparados,
+    ajustesReceita: painelAtual?.ajustes_receita,
+    vendedoresReceitaPreparados: carregarDetalheLegado ? undefined : vendedoresPreparados,
+    aguardarDadosPreparados: !carregarDetalheLegado && aguardarPainel,
   });
   const {
     produtos: produtos1004Totalizadores,
@@ -173,7 +269,12 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutosTotalizadores1004,
     error: errorProdutosTotalizadores1004,
   } = useComercialProdutos(filtrosTotalizadores1004, {
+    enabled: abaComDadosProprios ? false : undefined,
     keepPreviousData: true,
+    somenteTotalizadores: detalhesPreparados,
+    ajustesReceita: painelAtual?.ajustes_receita,
+    vendedoresReceitaPreparados: vendedoresPreparados,
+    aguardarDadosPreparados: aguardarPainel,
   });
   const {
     pedidos: pedidosTotalizadorOficial,
@@ -185,7 +286,7 @@ export default function MetasVendedoresPage() {
     filtrosTotalizadores1004?.periodo,
     null,
     {
-      enabled: isEmpresa10041Page,
+      enabled: !abaComDadosProprios && isEmpresa10041Page && !usarPedidosPreparados,
       keepPreviousData: true,
     },
   );
@@ -196,34 +297,40 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingVendedoresFiltro1004,
     error: errorVendedoresFiltro1004,
   } = useComercialProdutos(filtrosVendedoresPendentes1004, {
-    enabled: filtersOpen && isPelegriniPage,
+    enabled: filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados,
     keepPreviousData: false,
   });
-  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage;
-  const companyDataError = error
+  const isFiltroProdutosRequired = filtersOpen && isPelegriniPage && !abaComDadosProprios && !detalhesPreparados;
+  const companyDataError = (usarPedidosPreparados ? erroPedidos : error)
+    || (detalhesPreparados ? consultaPainel.error : null)
     || (isPelegriniPage ? errorProdutos1004 || errorProdutosTotalizadores1004 : null)
-    || (isEmpresa10041Page ? errorTotalizadorOficial : null)
+    || (isEmpresa10041Page && !usarPedidosPreparados ? errorTotalizadorOficial : null)
     || (isFiltroProdutosRequired ? errorVendedoresFiltro1004 : null);
-  const isAppliedDataPending = isLoading
-    || isCommercialDataFetching
+  const isAppliedDataPending = (usarPedidosPreparados ? consultaPedidos.isPending || consultaPedidos.isFetching
+    : isLoading || isCommercialDataFetching)
     || (isPelegriniPage && (
       isLoadingProdutos1004
       || isFetchingProdutos1004
       || isLoadingProdutosTotalizadores1004
       || isFetchingProdutosTotalizadores1004
     ))
-    || (isEmpresa10041Page && (isLoadingTotalizadorOficial || isFetchingTotalizadorOficial));
+    || (isEmpresa10041Page && !usarPedidosPreparados && (isLoadingTotalizadorOficial || isFetchingTotalizadorOficial));
   const isCompanyDataPending = isAppliedDataPending
     || (isFiltroProdutosRequired && (isLoadingVendedoresFiltro1004 || isFetchingVendedoresFiltro1004));
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = codEmpresaNorm ? `${codEmpresaNorm}:${branchKey}` : '';
-  if (!isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
+  if (!abaComDadosProprios && !isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
     resolvedScopeRef.current = dataScopeKey;
   }
   const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
-  const blockingCompanyDataError = hasResolvedData ? null : companyDataError;
+  const blockingCompanyDataError = erroPedidos || (hasResolvedData ? null : companyDataError);
 
   const vendedoresParaFiltro1004 = useMemo(() => {
+    if (detalhesPreparados) {
+      return filtrosDetalhes.data?.vendedores ?? painelAtual?.vendedores_receita.map(vendedor => ({
+        codigo: vendedor.codigo, nome: vendedor.nome || vendedor.codigo,
+      })) ?? [];
+    }
     if (!isPelegriniPage || !filtersOpen) return vendedoresDisponiveis;
     const isCarregandoPeriodo = isLoadingVendedoresFiltro1004 || isFetchingVendedoresFiltro1004;
     if (isEmpresa10041Page && isCarregandoPeriodo) return [];
@@ -239,15 +346,9 @@ export default function MetasVendedoresPage() {
     const vendedoresAplicados = montarVendedoresFiltroReceita1004(receita1004PorVendedor);
     if (vendedoresAplicados.length > 0) return vendedoresAplicados;
     return [...vendedoresDisponiveis].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [filtersOpen, isEmpresa10041Page, isLoadingVendedoresFiltro1004, isFetchingVendedoresFiltro1004, isPelegriniPage, produtosVendedoresFiltro1004, receitaPorVendedorFiltro1004, receita1004PorVendedor, vendedoresDisponiveis]);
-
-  const hoje = useMemo(() => new Date(), []);
-  const diaAtual = hoje.getDate();
-
-  // Extrair período dos filtros aplicados para cálculos de dias úteis
-  const periodoFiltros = useMemo(() => {
-    return getPeriodoReferencia(appliedFilters, periodoDisponivel, hoje);
-  }, [appliedFilters, hoje, periodoDisponivel]);
+  }, [detalhesPreparados, filtrosDetalhes.data, painelAtual, filtersOpen, isEmpresa10041Page, isLoadingVendedoresFiltro1004,
+    isFetchingVendedoresFiltro1004, isPelegriniPage, produtosVendedoresFiltro1004, receitaPorVendedorFiltro1004,
+    receita1004PorVendedor, vendedoresDisponiveis]);
 
   const periodoCampanhas = useMemo(() => {
     if (appliedFilters?.periodo?.inicio && appliedFilters?.periodo?.fim) {
@@ -324,6 +425,14 @@ export default function MetasVendedoresPage() {
   }, [appliedFilters]);
 
   const vendedoresComMeta = useMemo(() => {
+    if (usarPedidosPreparados) {
+      return (pedidosPreparados?.vendedores ?? []).map(v => ({
+        ...montarMetaVendedor({ codigo: v.codigo, nome: v.nome || `Vendedor ${v.codigo}` },
+          Number(v.meta), Number(v.faturado) - Number(v.devolucoes), 0, diasUteisNoMes, diasUteisDecorridos),
+        totalDevolucoes: Number(v.devolucoes),
+        pedidosFaturados: v.movimentos,
+      })).sort((a, b) => b.percentualMetaFaturado - a.percentualMetaFaturado);
+    }
     const usaRegraReceitaPelegrini = isPelegriniPage;
     return vendedoresPerformance.map(v => {
       // Filtrar pedidos deste vendedor
@@ -349,10 +458,6 @@ export default function MetasVendedoresPage() {
       }
       const metaDoJson = Array.from(metasPorMes.values()).reduce((acc, v) => acc + v, 0);
       
-      // Usar meta do JSON, ou fallback para mapeamento fixo
-      const codigoVendedor = v.codigo;
-      const metaMensal = metaDoJson > 0 ? metaDoJson : (METAS_VENDEDORES[codigoVendedor] ?? META_PADRAO);
-      
       // Pelegrini: base de receita é `ValorLiquidoFinal` (bruto com desconto) - valor_devolucao.
       const faturamentoMesAtual = usaRegraReceitaPelegrini
         ? pedidosVendedor.reduce((acc, p) => {
@@ -371,47 +476,14 @@ export default function MetasVendedoresPage() {
         return temData ? acc : acc + Math.abs(p.valor_bruto || 0);
       }, 0);
 
-      // Valor Total = Faturado + Em Aberto (coerente com as colunas exibidas)
-      const valorTotalPedidos = faturamentoMesAtual + valorPendente;
-      
-      // Meta diária
-      const metaDiaria = metaMensal / diasUteisNoMes;
-      
-      // Meta esperada até hoje
-      const metaEsperada = metaDiaria * diasUteisDecorridos;
-      
-      // Performance em % (faturado / meta mensal total)
-      const percentualMetaFaturado = metaMensal > 0 
-        ? (faturamentoMesAtual / metaMensal) * 100 
-        : 0;
-
-      // Performance total (faturado + em aberto / meta mensal)
-      const percentualMetaTotal = metaMensal > 0 
-        ? (valorTotalPedidos / metaMensal) * 100 
-        : 0;
-
-      // Diferença em relação à meta esperada (baseado no faturado)
-      const diferenca = faturamentoMesAtual - metaEsperada;
-
-      // Status
-      const status: VendedorDetalheRow['status'] = percentualMetaFaturado >= 100 ? 'acima' : percentualMetaFaturado >= 90 ? 'proximo' : 'abaixo';
-      
       return {
         ...v,
-        metaMensal,
-        faturamentoMesAtual,
-        valorPendente,
-        valorTotal: valorTotalPedidos,
-        percentualMetaFaturado,
-        percentualMetaTotal,
-        diferenca,
-        status,
-        metaDiaria,
-        metaEsperada,
+        ...montarMetaVendedor(v, metaDoJson, faturamentoMesAtual, valorPendente, diasUteisNoMes, diasUteisDecorridos),
       };
     })
     .sort((a, b) => b.percentualMetaFaturado - a.percentualMetaFaturado);
-  }, [vendedoresPerformance, pedidos, diasUteisNoMes, diasUteisDecorridos, mesesSelecionadosSet, isPelegriniPage]);
+  }, [vendedoresPerformance, pedidos, diasUteisNoMes, diasUteisDecorridos, mesesSelecionadosSet, isPelegriniPage,
+    usarPedidosPreparados, pedidosPreparados]);
 
   const vendedoresComMetaFonteFinal = useMemo(() => {
     if (!isPelegriniPage) return vendedoresComMeta;
@@ -441,7 +513,7 @@ export default function MetasVendedoresPage() {
         status,
         metaDiaria: existente?.metaDiaria || 0,
         metaEsperada: existente?.metaEsperada || 0,
-        vendas: v.pedidos.size,
+        vendas: v.pedidosPreparados ?? v.pedidos.size,
       };
     });
 
@@ -451,6 +523,14 @@ export default function MetasVendedoresPage() {
 
   const pedidosFonteFinal = useMemo(() => {
     if (!isPelegriniPage) return pedidos;
+    if (detalhesPreparados && painelAtual) return painelAtual.serie_diaria.map(ponto => ({
+      vendedor_codigo: ponto.codigo ?? '',
+      vendedor_nome: ponto.nome ?? undefined,
+      data_faturamento: ponto.dia,
+      valor_liquido: Number(ponto.realizado),
+      itens: ponto.itens,
+    }));
+    if (!precisaItensVisuais) return [];
     return (produtos1004 || []).map((item) => ({
       ...item,
       vendedor_codigo: item.vendedor_codigo,
@@ -465,7 +545,7 @@ export default function MetasVendedoresPage() {
       valor_desconto: Number(item.valor_desconto ?? 0),
       valor_devolucao_real: Number(item.valor_devolucao_item ?? 0),
     }));
-  }, [isPelegriniPage, pedidos, produtos1004]);
+  }, [isPelegriniPage, pedidos, detalhesPreparados, painelAtual, precisaItensVisuais, produtos1004]);
 
   // KPIs gerais consolidados
   const kpisGerais = useMemo(() => {
@@ -520,13 +600,13 @@ export default function MetasVendedoresPage() {
     const quantidadeVendidaOficial10041 = Number(pedidosTotalizadorOficial?.quantidade_pedidos || 0)
       || Number(produtosTotalizadorOficial?.quantidade_total_vendida || 0);
     const contagemPelegrini = resolverContagemTotalizadorPelegrini({
-      produtosQuantidade: produtos1004Totalizadores.length,
-      produtosClientes: new Set(produtos1004Totalizadores.map(p => p.cliente_codigo)).size,
-      produtosPedidosDistintos: pedidos1004DistintosGeral,
-      fallbackClientes: kpis.qtdClientes,
-      fallbackPedidos: kpis.qtdPedidos,
-      fallbackLinhas: pedidos.length,
-      vendasOficiais: isEmpresa10041Page ? quantidadeVendidaOficial10041 : undefined,
+      produtosQuantidade: contagensPreparadas?.itens ?? produtos1004Totalizadores.length,
+      produtosClientes: contagensPreparadas?.clientes ?? new Set(produtos1004Totalizadores.map(p => p.cliente_codigo)).size,
+      produtosPedidosDistintos: contagensPreparadas?.pedidos ?? pedidos1004DistintosGeral,
+      fallbackClientes: pedidosPreparados?.clientes ?? kpis.qtdClientes,
+      fallbackPedidos: (isEmpresa10041Page ? pedidosPreparados?.movimentos_venda : pedidosPreparados?.pedidos_distintos) ?? kpis.qtdPedidos,
+      fallbackLinhas: pedidosPreparados?.registros ?? pedidos.length,
+      vendasOficiais: isEmpresa10041Page && !usarPedidosPreparados ? quantidadeVendidaOficial10041 : undefined,
       preferirBasePedidos: isEmpresa10041Page,
     });
     const clientesAtendidos = isEmpresa1004
@@ -567,7 +647,7 @@ export default function MetasVendedoresPage() {
       participacoes,
       fatVsPed: totalPedidos > 0 ? (totalFaturado / totalPedidos) * 100 : 0,
     };
-  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage]);
+  }, [vendedoresComMeta, vendedoresComMetaFonteFinal, devolucoes, pedidos, kpis, receita1004TotalizadaGeral, pedidos1004DistintosGeral, produtos1004Totalizadores, pedidosTotalizadorOficial?.quantidade_pedidos, produtosTotalizadorOficial?.quantidade_total_vendida, isEmpresa10041Page, isPelegriniPage, contagensPreparadas, pedidosPreparados, usarPedidosPreparados]);
 
 
   // Se empresa não possui metas de vendedor, renderiza layout alternativo
@@ -575,14 +655,15 @@ export default function MetasVendedoresPage() {
     return <LayoutAlternativoComercial />;
   }
 
-  const showInitialLoading = isLoadingEmpresa || (!blockingCompanyDataError && !hasResolvedData);
+  const showInitialLoading = isLoadingEmpresa ||
+    (!abaComDadosProprios && !blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
   const isRefreshing = isAppliedDataPending && hasResolvedData;
 
   if (showInitialLoading) {
     return <LoadingState message="Carregando visão comercial" variant="content" className="min-h-0 flex-1" />;
   }
 
-  if (blockingCompanyDataError) {
+  if (!abaComDadosProprios && blockingCompanyDataError) {
     return <ErrorState message="Erro ao carregar dados comerciais" />;
   }
 
@@ -595,7 +676,7 @@ export default function MetasVendedoresPage() {
     && (!receita1004PorVendedor || receita1004PorVendedor.size === 0)
       ? []
       : vendedoresComMetaFonteFinal;
-  const pedidosDetalheVisual: Array<Pedido | ProdutoItem> = isPelegriniPage ? pedidosFonteFinal : pedidos;
+  const pedidosDetalheVisual = isPelegriniPage ? pedidosFonteFinal : pedidos;
   const tabUsaFiltroProprio = activeTab === 'metas-diarias' || (isPelegriniPage && activeTab === 'campanhas');
   const tabTriggerClass = cn(
     'h-8 flex-none whitespace-nowrap px-3 text-xs',
@@ -616,7 +697,8 @@ export default function MetasVendedoresPage() {
       hasChanges={hasChanges}
       anos={ANOS_DISPONIVEIS}
       vendedores={vendedoresParaFiltro1004}
-      resultCount={pedidosFonteFinal.length}
+      showFullHistory={usarPedidosPreparados}
+      resultCount={painelAtual?.indicadores.itens ?? pedidosFonteFinal.length}
       showVendedorFilter
       useNativeControls
       isOpen={filtersOpen}
@@ -669,6 +751,8 @@ export default function MetasVendedoresPage() {
               vendedoresGrafico={vendedoresGraficoVisaoGeral1004}
               kpisGerais={kpisGerais}
               pedidos={pedidosFonteFinal}
+              serieDiaria={painelAtual?.serie_diaria}
+              totalItens={painelAtual?.indicadores.itens}
               periodoFiltros={periodoFiltros}
               periodoAplicado={appliedFilters?.periodo}
               diasUteisNoMes={diasUteisNoMes}
@@ -785,6 +869,11 @@ export default function MetasVendedoresPage() {
         ranking={vendedorDetalhe?.ranking ?? 0}
         pedidos={pedidosDetalheVisual}
         devolucoes={devolucoes}
+        detalhePreparado={detalheEmpresa ? {
+          dados: detalheVendedor.data && dadosProdutosAtuais(detalheVendedor.data.origem) ? detalheVendedor.data : undefined,
+          falhou: detalheVendedor.isError && !detalheVendedor.isFetching,
+          tentarNovamente: () => { void detalheVendedor.refetch(); },
+        } : undefined}
         diasUteisNoMes={diasUteisNoMes}
         diasUteisDecorridos={diasUteisDecorridos}
         open={!!vendedorDetalhe}
@@ -793,9 +882,11 @@ export default function MetasVendedoresPage() {
 
       {isPelegriniPage && (
         <ReceitaDetalheDialog
+          key={consultaReceitaPreparada}
           open={receitaDetalheOpen}
           onOpenChange={setReceitaDetalheOpen}
-          produtos={produtos1004 || []}
+          produtos={consultaReceitaPreparada ? [] : produtos1004 || []}
+          consultaPreparada={consultaReceitaPreparada}
           totalEsperado={receita1004Totalizada || 0}
           isLoading={isLoadingProdutos1004}
           error={errorProdutos1004}

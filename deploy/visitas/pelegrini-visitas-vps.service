@@ -1,0 +1,30 @@
+[Unit]
+Description=API de Visitas da Pelegrini na VPS
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/pelegrini-visitas-vps/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=VISITAS_EXCLUSOES_DB=%S/pelegrini-visitas-vps/exclusoes.sqlite3
+Environment=VISITAS_SQL_SERVER=127.0.0.1 VISITAS_SQL_PORT=15007
+Environment=VISITAS_SQL_DATABASE=PelegriniVisitas VISITAS_SQL_USER=pelegrini_visitas_vps
+EnvironmentFile=/etc/pelegrini/visitas-vps-public.env
+LoadCredentialEncrypted=visitas-sql.json:/etc/credstore.encrypted/pelegrini/visitas-sql.cred
+StateDirectory=pelegrini-visitas-vps
+StateDirectoryMode=0700
+ExecStartPre=/opt/pelegrini-visitas-vps/venv/bin/python -c "from exclusoes import inicializar; inicializar()"
+ExecStart=/opt/pelegrini-visitas-vps/venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 15008 --no-access-log
+Restart=on-failure
+RestartSec=3s
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryHigh=128M
+MemoryMax=192M
+
+[Install]
+WantedBy=multi-user.target

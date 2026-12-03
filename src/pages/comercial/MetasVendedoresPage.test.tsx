@@ -18,6 +18,11 @@ const {
   filialState,
   fetchingState,
   dailyInsightsState,
+  dashboardState,
+  pedidosDashboardState,
+  perfilMaster,
+  visaoGeralProps,
+  chamadasProdutos,
   produtosState,
   produtosTotalizadoresState,
   produtosFiltroState,
@@ -46,6 +51,11 @@ const {
     periodo: { inicio: string; fim: string };
     insights: { tipo: string; titulo: string; descricao: string }[];
   } | null },
+  dashboardState: { value: undefined as unknown },
+  pedidosDashboardState: { value: undefined as unknown, error: null as Error | null },
+  perfilMaster: { value: true },
+  visaoGeralProps: vi.fn(),
+  chamadasProdutos: vi.fn(),
   produtosState: {
     value: {
       produtos: [],
@@ -70,7 +80,14 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   return {
     ...actual,
     useIsFetching: vi.fn(),
-    useQuery: vi.fn(({ queryKey }) => queryKey[0] === 'analises-comerciais-diarias' ? dailyInsightsState : { data: [], isFetching: false }),
+    useQuery: vi.fn(({ queryKey }) => {
+      if (queryKey[0] === 'analises-comerciais-diarias') return dailyInsightsState;
+      if (queryKey[0] === 'dashboard-produtos-preparados') return { data: dashboardState.value };
+      if (queryKey[0] === 'dashboard-pedidos-preparados') {
+        return { data: pedidosDashboardState.value, error: pedidosDashboardState.error };
+      }
+      return { data: [], isFetching: false };
+    }),
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   };
 });
@@ -80,6 +97,7 @@ vi.mock('@/hooks/useCampanhas', () => ({ useCampanhas: () => campanhasState.valu
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
 vi.mock('@/hooks/useComercialProdutos', () => ({
   useComercialProdutos: (filters?: Record<string, unknown>, options?: { enabled?: boolean }) => {
+    chamadasProdutos(filters, options);
     if (options?.enabled !== undefined) return produtosFiltroState.value;
     if (filters?.ignorarEquipePadrao) return produtosTotalizadoresState.value;
     return produtosState.value;
@@ -89,13 +107,16 @@ vi.mock('@/hooks/useComercialTotais', () => ({
   useComercialTotaisIdeal: () => totaisState.value,
 }));
 vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => empresaState.value,
+  useEmpresaAtiva: () => ({ ...empresaState.value, isMaster: perfilMaster.value }),
 }));
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
   useFilialSelecionada: () => filialState.value,
 }));
 vi.mock('@/components/comercial/VisaoGeralRapida1004', () => ({
-  VisaoGeralRapida1004: () => <section aria-label="Indicadores do dashboard comercial" className="commercial-metric-strip">Conteudo preservado</section>,
+  VisaoGeralRapida1004: (props: unknown) => {
+    visaoGeralProps(props);
+    return <section aria-label="Indicadores do dashboard comercial" className="commercial-metric-strip">Conteudo preservado</section>;
+  },
 }));
 vi.mock('@/components/comercial/ReceitaDetalheDialog', () => ({ ReceitaDetalheDialog: () => null }));
 vi.mock('@/components/comercial/VendedorDetailsDialog', () => ({ VendedorDetailsDialog: () => null }));
@@ -140,6 +161,10 @@ describe('MetasVendedoresPage commercial dashboard', () => {
       isLoading: false,
     };
     fetchingState.value = 0;
+    dashboardState.value = undefined;
+    pedidosDashboardState.value = undefined;
+    pedidosDashboardState.error = null;
+    perfilMaster.value = true;
     produtosState.value = {
       produtos: [],
       receitaTotalizada: 0,
@@ -162,6 +187,18 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     vi.mocked(useIsFetching).mockImplementation(() => fetchingState.value);
   });
 
+  it.each([['Metas', 'metas-diarias'], ['Campanhas', 'campanhas']])('abre %s sem iniciar as consultas da Visão Geral', (nome, aba) => {
+    sessionStorage.setItem('comercial:metas:tab', aba);
+    vi.mocked(useComercialData).mockReturnValue({ ...comercialData,
+      error: new Error('Visão Geral indisponível') } as ReturnType<typeof useComercialData>);
+    render(<MetasVendedoresPage />);
+
+    expect(screen.getByRole('tab', { name: nome, selected: true })).toBeInTheDocument();
+    expect(vi.mocked(useComercialData).mock.calls[0]?.[1]?.enabled).toBe(false);
+    expect(chamadasProdutos.mock.calls[0]?.[1]?.enabled).toBe(false);
+    expect(chamadasProdutos.mock.calls[1]?.[1]?.enabled).toBe(false);
+  });
+
   it('aplica as classes semanticas ao dashboard e a faixa de abas', async () => {
     render(<main aria-label="Modulo comercial"><MetasVendedoresPage /></main>);
 
@@ -172,6 +209,179 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     expect(screen.getByLabelText('Indicadores do dashboard comercial')).toHaveClass('commercial-metric-strip');
     expect(screen.queryByText('Visão comercial')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Análises' })).not.toBeInTheDocument();
+  });
+
+  it('usa a série preparada da Chevrolet e preserva os contadores oficiais de pedidos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    vi.stubEnv('VITE_DASHBOARD_RECEITA_PREPARADA', 'true');
+    try {
+      empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true }, codEmpresaAtiva: '10041', isLoading: false };
+      filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+      const dia = getDefaultFiltersForEmpresa('10041').periodo!.inicio;
+      dashboardState.value = {
+        origem: new Date().toISOString(), versao: 'produtos-v1',
+        indicadores: { itens: 812, pedidos: 406, clientes: 391 },
+        serie_diaria: [{ dia, codigo: '47', nome: 'Vendedor', realizado: 45678 }],
+        ajustes_receita: { cfop_6933: [], detalhes: [] },
+        vendedores_receita: [{ codigo: '47', pedidos: 27, devolucoes: 0 }],
+      };
+      vi.mocked(useComercialData).mockReturnValue({
+        ...comercialData, kpis: { ...comercialData.kpis, qtdClientes: 297, qtdPedidos: 510 },
+      } as ReturnType<typeof useComercialData>);
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        pedidos: [],
+        serieDiaria: [{ dia, codigo: '47', nome: 'Vendedor', realizado: 45678 }],
+        totalItens: 812,
+        kpisGerais: expect.objectContaining({ clientesAtendidos: 297, qtdPedidos: 510 }),
+      }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-produtos-preparados', 'user-1', expect.stringContaining('cod_empresa_bi=10041'),
+      ] }));
+      expect(chamadasProdutos).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+        vendedoresReceitaPreparados: [{ codigo: '47', pedidos: 27, devolucoes: 0 }],
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+      filialState.value = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
+    }
+  });
+
+  it('usa as contagens preparadas para a equipe padrão da Transmissão', async () => {
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    vi.stubEnv('VITE_DASHBOARD_RECEITA_PREPARADA', 'true');
+    try {
+      dashboardState.value = {
+        origem: new Date().toISOString(), versao: 'produtos-v1',
+        indicadores: { itens: 208, pedidos: 67, clientes: 49 }, serie_diaria: [],
+        ajustes_receita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
+        vendedores_receita: [{ codigo: '63', pedidos: 15, devolucoes: 12 }],
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        pedidos: [], totalItens: 208, kpisGerais: expect.objectContaining({ clientesAtendidos: 49, qtdPedidos: 67 }),
+      }));
+      expect(chamadasProdutos).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+        ajustesReceita: { cfop_6933: [{ codigo: '63', valor: 125 }], detalhes: [] },
+        vendedoresReceitaPreparados: [{ codigo: '63', pedidos: 15, devolucoes: 12 }],
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('usa a meta e os totais da réplica da Transmissão e desliga a consulta de pedidos brutos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    try {
+      const periodo = getDefaultFiltersForEmpresa('1004').periodo!;
+      pedidosDashboardState.value = {
+        origem: new Date().toISOString(),
+        dados: { empresa: '1004', filial: 1, registros: 132, clientes: 30, movimentos_venda: 120, pedidos_distintos: 75,
+          vendedores: [{ codigo: '63', nome: 'Fabio', meta: '24000.00', movimentos: 120,
+            faturado: '18000.00', devolucoes: '750.00' }] },
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', '1004', 1, periodo.inicio, periodo.fim, expect.arrayContaining(['63']),
+      ] }));
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        vendedoresComMeta: [expect.objectContaining({
+          codigo: '63', metaMensal: 24000, faturamentoMesAtual: 17250, totalDevolucoes: 750,
+        })],
+        kpisGerais: expect.objectContaining({ totalMeta: 24000, clientesAtendidos: 30, qtdPedidos: 75 }),
+      }));
+      fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Todo o histórico' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', '1004', 1, '1753-01-01', periodo.fim, expect.arrayContaining(['63']),
+      ] }));
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reaproveita os totalizadores preparados no Comparativo, sem consultar pedidos brutos', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    vi.stubEnv('VITE_DASHBOARD_INDICADORES_PREPARADOS', 'true');
+    sessionStorage.setItem('comercial:metas:tab', 'comparativos');
+    try {
+      pedidosDashboardState.value = {
+        origem: new Date().toISOString(),
+        dados: { empresa: '1004', filial: 1, registros: 132, clientes: 30, movimentos_venda: 120, pedidos_distintos: 75,
+          vendedores: [{ codigo: '63', nome: 'Fabio', meta: '24000.00', movimentos: 120,
+            faturado: '18000.00', devolucoes: '750.00' }] },
+      };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByRole('heading', { name: 'Fabio' })).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({
+        enabled: true, queryKey: expect.arrayContaining(['dashboard-produtos-preparados']),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('mantém a consulta dos perfis sem acesso aos pedidos preparados', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    perfilMaster.value = false;
+    try {
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: true }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', undefined, undefined, undefined, undefined, expect.any(Array),
+      ] }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('não mostra pedidos preparados vencidos nem reativa o histórico bruto', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '1004');
+    try {
+      pedidosDashboardState.value = { origem: new Date(Date.now() - 61_000).toISOString() };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Erro ao carregar dados comerciais')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(visaoGeralProps).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('conta movimentos de venda da Chevrolet pela réplica da filial física 2', async () => {
+    vi.stubEnv('VITE_DASHBOARD_PEDIDOS_PREPARADOS', '10041');
+    try {
+      empresaState.value = { empresa: { nome: 'Casa do Chevrolet', possui_meta_vendedor: true },
+        codEmpresaAtiva: '10041', isLoading: false };
+      filialState.value = { filialAtiva: 'chevrolet', filialNome: 'Casa do Chevrolet' };
+      const periodo = getDefaultFiltersForEmpresa('10041').periodo!;
+      pedidosDashboardState.value = { origem: new Date().toISOString(), dados: {
+        empresa: '10041', filial: 2, registros: 160, clientes: 80, movimentos_venda: 150, pedidos_distintos: 110,
+        vendedores: [{ codigo: '47', nome: 'Rafael', meta: '20000.00', movimentos: 150,
+          faturado: '10000.00', devolucoes: '500.00' }],
+      } };
+      totaisState.value.pedidos = { quantidade_pedidos: 400 };
+      render(<MetasVendedoresPage />);
+      expect(await screen.findByText('Conteudo preservado')).toBeInTheDocument();
+      expect(useComercialData).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ enabled: false }));
+      expect(useQuery).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, queryKey: [
+        'dashboard-pedidos-preparados', 'user-1', '10041', 2, periodo.inicio, periodo.fim, [],
+      ] }));
+      expect(visaoGeralProps).toHaveBeenLastCalledWith(expect.objectContaining({
+        kpisGerais: expect.objectContaining({ clientesAtendidos: 80, qtdPedidos: 150, totalMeta: 20000 }),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+      filialState.value = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
+    }
   });
 
   it('abre o filtro ao lado das abas e aplica sem desmontar a visão geral', async () => {
@@ -728,7 +938,7 @@ describe('CampanhasTab loading lifecycle', () => {
         valor_total: 1250,
       }],
     };
-    produtosTotalizadoresState.value = { ...produtosState.value };
+    produtosFiltroState.value = { ...produtosState.value };
 
     const { rerender } = render(<CampanhasTab />);
 
@@ -742,7 +952,7 @@ describe('CampanhasTab loading lifecycle', () => {
     }));
 
     produtosState.value = { ...produtosState.value, isFetching: true };
-    produtosTotalizadoresState.value = { ...produtosState.value };
+    produtosFiltroState.value = { ...produtosState.value };
     await act(async () => rerender(<CampanhasTab />));
 
     expect(screen.getAllByText('Campanha EATON').length).toBeGreaterThan(0);
@@ -852,7 +1062,7 @@ describe('PremiumMetasView management signals', () => {
           metaEsperada: 454.55,
         }]}
         pedidos={[
-          { vendedor_codigo: 98, data_faturamento: '2026-06-05', valor_liquido_final: 1000 },
+          { vendedor_codigo: 98, data_faturamento: '2026-06-05', valor_liquido_final: 1000, itens: 7 },
           { vendedor_codigo: 98, data_faturamento: '2026-05-05', valor_liquido_final: 8000 },
         ]}
         kpisGerais={{
@@ -875,6 +1085,7 @@ describe('PremiumMetasView management signals', () => {
 
     const totalRealizado = screen.getByText('Total Realizado').parentElement!;
     expect(totalRealizado).toHaveTextContent('R$ 1.000,00');
+    expect(screen.getByText('7 vendas')).toBeVisible();
     expect(screen.queryByRole('tablist', { name: 'Detalhes do Dashboard' })).not.toBeInTheDocument();
     const panels = screen.getAllByRole('heading');
     expect(panels.map((panel) => panel.textContent?.trim())).toEqual([

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -32,9 +32,21 @@ vi.mock('@/hooks/useComercialData', () => ({
   useComercialData: vi.fn(),
 }));
 
-const authMock = vi.hoisted(() => ({ isMaster: false, isGerencial: false }));
+const authMock = vi.hoisted(() => ({
+  isMaster: false, isGerencial: false, user: undefined as { id: string } | undefined,
+}));
+const carteiraPreparadaMock = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useCarteiraPreparada', () => ({ useCarteiraPreparada: carteiraPreparadaMock }));
+const historicoGeograficoMock = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useHistoricoGeograficoPreparado', () => ({
+  useHistoricoGeograficoPreparado: historicoGeograficoMock,
+}));
+const geografiaMock = vi.hoisted(() => ({ indisponivel: false }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authMock }));
-vi.mock('./GeografiaGerencialPage', () => ({ default: () => <div>Painel geográfico gerencial</div> }));
+vi.mock('./GeografiaGerencialPage', () => ({
+  default: ({ unavailable }: { unavailable: () => React.ReactNode }) =>
+    geografiaMock.indisponivel ? unavailable() : <div>Painel geográfico gerencial</div>,
+}));
 vi.mock('@/components/comercial/geografia/GeoMap', () => ({ GeoMap: () => <div>Mapa por estado</div> }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
@@ -157,9 +169,70 @@ describe('ClientesPage compacta', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMock.isGerencial = false;
+    authMock.user = undefined;
+    geografiaMock.indisponivel = false;
     empresaAtivaMock.current = { codEmpresaAtiva: '1004', isLoading: false };
     filialAtivaMock.current = { filialAtiva: 'transmissao', filialNome: 'Casa da Transmissao' };
     mockClientesData();
+    carteiraPreparadaMock.mockReturnValue({ data: undefined, error: null, isFetching: false, isLoading: false });
+    historicoGeograficoMock.mockReturnValue({ data: undefined, error: null, isFetching: false, isLoading: false });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('mostra o ranking da VPS e desliga a consulta antiga para a filial ativada', () => {
+    authMock.isGerencial = true;
+    authMock.user = { id: 'gestor' };
+    vi.stubEnv('VITE_CARTEIRA_PREPARADA', '1004');
+    carteiraPreparadaMock.mockReturnValue({
+      data: {
+        clientes: [{ codigo: 71, razao: 'Cliente da réplica', faturamentoLiquido: 50,
+          participacao: 100, ticketMedio: 50, totalPedidos: 1, totalDevolucoes: 0 }],
+        ufsUnicas: ['SP'], vendedoresDisponiveis: [], evolucaoTop5: [],
+      },
+      error: null, isFetching: false, isLoading: false,
+    });
+
+    renderClientesPage();
+    expect(screen.getByText('Cliente da réplica')).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toMatchObject({ enabled: false });
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: expect.any(String) }), [],
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir filtros' }));
+    const historico = screen.getByRole('button', { name: 'Todo o histórico' });
+    fireEvent.click(historico);
+    expect(historico).toHaveAttribute('aria-pressed', 'true');
+    expect(carteiraPreparadaMock.mock.calls.at(-1)?.[2]?.inicio).not.toBe('1753-01-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: '1753-01-01' }), [],
+    );
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toMatchObject({ enabled: false });
+  });
+
+  it('carrega mapa e histórico por uma única consulta preparada quando a geografia gerencial está indisponível', async () => {
+    authMock.isGerencial = true;
+    authMock.user = { id: 'gestor' };
+    geografiaMock.indisponivel = true;
+    vi.stubEnv('VITE_CARTEIRA_PREPARADA', '1004');
+    historicoGeograficoMock.mockReturnValue({
+      data: {
+        primeiroDia: '2026-09-01', meses: [], vendedoresDisponiveis: [],
+        clientes: [['101', 'São Paulo', 'SP', 'Oficina Central', null,
+          '2026-09-01', 5000, '2026-09-01', '2026-09-01', 1, 50_000_000]],
+      },
+      error: null, isLoading: false, isFetching: false,
+    });
+
+    renderClientesPage('/comercial/clientes?aba=geografica');
+    expect(await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' })).toBeVisible();
+    expect(historicoGeograficoMock).toHaveBeenLastCalledWith(
+      { empresa: '1004', filial: 1 }, 'gestor', expect.objectContaining({ inicio: expect.any(String) }), [],
+    );
+    expect(carteiraPreparadaMock).toHaveBeenLastCalledWith(undefined, 'gestor', expect.anything(), []);
+    expect(vi.mocked(useComercialData).mock.calls.every(([, options]) => options?.enabled === false)).toBe(true);
   });
 
   it('compoe o shell compacto com busca visivel e indicadores da carteira', () => {
@@ -479,10 +552,24 @@ describe('ClientesPage compacta', () => {
 
     const panel = screen.getByRole('tabpanel', { name: 'Geográfica' });
     expect(panel).toContainElement(await screen.findByText('Painel geográfico gerencial'));
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toEqual({ enabled: false, consultarDevolucoes: false });
     expect(screen.queryByRole('searchbox', { name: 'Buscar clientes' })).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Ranking' }), { button: 0, ctrlKey: false });
     expect(screen.getByLabelText('URL da subaba')).toBeEmptyDOMElement();
     expect(screen.getByText('Nenhum cliente encontrado no período.')).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls.at(-1)?.[1]).toEqual({ enabled: true, consultarDevolucoes: false });
+  });
+
+  it('carrega a carteira quando a fonte gerencial está indisponível', async () => {
+    authMock.isGerencial = true;
+    geografiaMock.indisponivel = true;
+    renderClientesPage('/comercial/clientes?aba=geografica');
+
+    expect(await screen.findByRole('region', { name: 'Distribuição geográfica dos clientes' })).toBeVisible();
+    expect(vi.mocked(useComercialData).mock.calls[0][1]).toEqual({ enabled: false, consultarDevolucoes: false });
+    expect(vi.mocked(useComercialData).mock.calls.map(([, opcoes]) => opcoes)).toContainEqual({
+      enabled: true, consultarDevolucoes: false,
+    });
   });
 
   it('mostra a distribuição comercial na subaba sem abrir o painel gerencial para outros perfis', async () => {

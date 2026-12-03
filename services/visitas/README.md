@@ -115,3 +115,11 @@ O ambiente local usa SQL Server com banco isolado e três perfis fictícios. Use
 5. Teste com perfis autorizados. Confira o mesmo ID no histórico e na gerência e o HTTP `403` para um gerente da Transmissão consultando o escopo da Chevrolet.
 
 No Windows do Pelegrini, o pacote usa o SQL Server Native Client 11.0. O instalador valida a conexão criptografada no endereço local do servidor e testa o retorno de texto Unicode e data antes de iniciar os serviços de Visitas.
+
+## Migração para a VPS
+
+O serviço `deploy/visitas/pelegrini-visitas-vps.service` usa a base existente `PelegriniVisitas` pelo túnel SQL privado. A conta `pelegrini_visitas_vps` é exclusiva do serviço, com permissões nas tabelas de visitas, perfis e sessões. O systemd entrega a senha cifrada e o arquivo de ambiente indica apenas o domínio de autenticação e a chave pública do portal.
+
+Prepare o serviço na porta privada 15008. Antes de mudar o gateway, execute `deploy/visitas/Exportar-Exclusoes.ps1` no Windows pela pasta compartilhada. A rotina usa uma cópia consistente do SQLite de exclusões. Ela também exporta uma base vazia quando a instalação antiga nunca usou exclusões locais. A importação deve preservar os IDs, autores e datas e manter restrito o acesso ao arquivo de estado. Compare o histórico das duas casas com o serviço anterior antes de publicar.
+
+O serviço de Oficinas consulta a mesma API pela variável `VISITAS_API_PORT`. Troque a porta para 15008 nele e em `deploy/visitas/gateway.conf` no mesmo corte, após importar as exclusões. Confira que o portal ainda reconhece as sessões já existentes e que o histórico, a busca e o acesso por filial funcionam. A consulta fiscal da Geografia precisa da fonte indicada em `GEOGRAFIA.md`.

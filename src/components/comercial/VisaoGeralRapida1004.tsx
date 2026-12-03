@@ -21,6 +21,7 @@ import {
 } from '@/utils/vendedores1004';
 import { ComercialMetricStrip, type ComercialMetric } from '@/components/comercial/compact';
 import type { Pedido } from '@/types/comercial';
+import type { PontoDiarioDashboard } from '@/hooks/useProdutosPreparados';
 import './DashboardOverview.css';
 
 
@@ -52,6 +53,8 @@ interface Props<TVendedor extends VendedorVisaoGeral> {
   vendedoresGrafico?: TVendedor[];
   kpisGerais: IndicadoresVisaoGeral;
   pedidos: LinhaFaturamento[];
+  serieDiaria?: PontoDiarioDashboard[];
+  totalItens?: number;
   periodoFiltros: { ano: number; mes: number };
   periodoAplicado?: { inicio: string; fim: string };
   diasUteisNoMes: number;
@@ -112,6 +115,8 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   vendedoresGrafico,
   kpisGerais,
   pedidos,
+  serieDiaria,
+  totalItens,
   periodoFiltros,
   periodoAplicado,
   diasUteisNoMes,
@@ -147,21 +152,29 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
 
   // ============ Pedidos do mês filtrado (faturados) ============
   const pedidosMes = useMemo(() => {
+    if (serieDiaria) return [];
     return pedidos.filter(p => {
       const d = (p.data_faturamento || '').toString();
       if (!d) return false;
       const [y, m] = d.split('-').map((x: string) => parseInt(x));
       return y === ano && m === mes;
     });
-  }, [pedidos, ano, mes]);
+  }, [pedidos, ano, mes, serieDiaria]);
+
+  const diasRealizados = useMemo(() => serieDiaria ?? pedidosMes.map(p => ({
+    dia: String(p.data_faturamento ?? ''),
+    codigo: String(p.vendedor_codigo ?? p.vendedor_nome ?? p.nome_interno ?? p.nome_externo ?? '').trim(),
+    nome: p.vendedor_nome ?? null,
+    realizado: getReceitaPedido1004(p),
+  })), [serieDiaria, pedidosMes]);
 
   // ============ Acumulado diário do mês vs meta ============
   const dadosAcumulado = useMemo(() => {
     const porDia = new Map<number, number>();
-    for (const p of pedidosMes) {
-      const dia = parseInt((p.data_faturamento || '').substring(8, 10));
+    for (const p of diasRealizados) {
+      const dia = parseInt(p.dia.substring(8, 10));
       if (!dia) continue;
-      porDia.set(dia, (porDia.get(dia) || 0) + getReceitaPedido1004(p));
+      porDia.set(dia, (porDia.get(dia) || 0) + p.realizado);
     }
     const metaMensal = kpisGerais.totalMeta || 0;
     const feriados = new Set(getFeriadosComerciaisMeta(codEmpresaAtiva, ano, mes - 1));
@@ -184,7 +197,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
       });
     }
     return out;
-  }, [pedidosMes, kpisGerais.totalMeta, diasUteisNoMes, codEmpresaAtiva, ano, mes, periodoMapa, totalDiasMes, diaHoje]);
+  }, [diasRealizados, kpisGerais.totalMeta, diasUteisNoMes, codEmpresaAtiva, ano, mes, periodoMapa, totalDiasMes, diaHoje]);
 
   // Chave de agrupamento alinhada ao restante do dashboard 1004:
   // usa vendedor_codigo → vendedor_nome → nome_interno → nome_externo
@@ -291,16 +304,21 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   const heatmap = useMemo(() => {
     const map = new Map<string, Map<number, number>>();
     let maxVal = 0;
-    for (const p of pedidosMesVisiveis1004) {
-      const cod = getVendKey(p);
+    const pontos = serieDiaria
+      ? serieDiaria.filter(p => vendedorVisivelNoContexto1004(p, isContextoChevrolet10041Ativo))
+      : pedidosMesVisiveis1004.map(p => ({
+        codigo: getVendKey(p), dia: String(p.data_faturamento ?? ''), realizado: getReceitaPedido1004(p),
+      }));
+    for (const p of pontos) {
+      const cod = p.codigo;
       if (!cod) continue;
-      const dia = parseInt((p.data_faturamento || '').substring(8, 10));
+      const dia = parseInt(p.dia.substring(8, 10));
       if (!dia) continue;
       if (!map.has(cod)) map.set(cod, new Map());
       const inner = map.get(cod)!;
-      const nv = (inner.get(dia) || 0) + getReceitaPedido1004(p);
-      inner.set(dia, nv);
-      if (nv > maxVal) maxVal = nv;
+      const valor = (inner.get(dia) || 0) + p.realizado;
+      inner.set(dia, valor);
+      maxVal = Math.max(maxVal, valor);
     }
     const linhas = vendedoresVisiveis1004
       .filter(v => map.has(String(v.codigo)))
@@ -310,7 +328,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
         cells: Array.from({ length: totalDiasMes }, (_, i) => map.get(String(v.codigo))?.get(i + 1) || 0),
       }));
     return { linhas, maxVal: maxVal || 1 };
-  }, [pedidosMesVisiveis1004, vendedoresVisiveis1004, totalDiasMes]);
+  }, [pedidosMesVisiveis1004, serieDiaria, isContextoChevrolet10041Ativo, vendedoresVisiveis1004, totalDiasMes]);
 
   const activeHeatCell = previewHeatCell ?? selectedHeatCell;
   const activeHeatRow = activeHeatCell?.periodo === periodoMapa
@@ -348,11 +366,11 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
     const receita = kpisGerais.totalFaturado || 0;
     const vendas = isEmpresa1001
       ? (kpisGerais.qtdPedidos || 0)
-      : (kpisGerais.qtdVendas || kpisGerais.qtdPedidos || pedidos.length);
+      : (kpisGerais.qtdVendas || kpisGerais.qtdPedidos || (totalItens ?? pedidos.length));
     const clientes = kpisGerais.clientesAtendidos ?? new Set(pedidos.map(p => p.cliente_codigo)).size;
     const ticket = vendas > 0 ? receita / vendas : 0;
     return { receita, vendas, clientes, ticket };
-  }, [pedidos, kpisGerais.totalFaturado, kpisGerais.qtdPedidos, kpisGerais.qtdVendas, kpisGerais.clientesAtendidos, isEmpresa1001]);
+  }, [pedidos, totalItens, kpisGerais.totalFaturado, kpisGerais.qtdPedidos, kpisGerais.qtdVendas, kpisGerais.clientesAtendidos, isEmpresa1001]);
 
 
   const totalizadores: ComercialMetric[] = [
@@ -522,7 +540,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
               <h2><ChartNoAxesCombined aria-hidden="true" /> {analysisTitles[analysisView]}</h2>
               <span>
                 {analysisView === 'participacao' ? periodLabel : monthLabel}
-                {analysisView === 'evolucao' && pedidosMes.length > 0 && <strong> · {formatCurrency(dadosAcumulado[diaHoje - 1]?.realizado ?? 0)}</strong>}
+                {analysisView === 'evolucao' && diasRealizados.length > 0 && <strong> · {formatCurrency(dadosAcumulado[diaHoje - 1]?.realizado ?? 0)}</strong>}
               </span>
             </div>
             <TabsList aria-label="Análises da visão geral" className="dashboard-overview-views">

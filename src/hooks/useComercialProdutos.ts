@@ -34,6 +34,9 @@ import type {
   ClienteGrupoLinha,
 } from '@/types/comercialProdutos';
 import type { ComercialFilters } from '@/types/comercial';
+import type { AjustesReceitaPelegrini, VendedorReceitaPreparado } from '@/hooks/useProdutosPreparados';
+import { comissoesPreparadasOptions, usarComissoesPreparadas } from '@/hooks/useComissaoVendedores';
+import { useOrigemVigente } from '@/hooks/useOrigemVigente';
 
 // ----------------------------------------------------------------
 // Helpers
@@ -972,6 +975,49 @@ function vendedorValidoTotalizador1004(item: any): boolean {
   return !vendedorNaoComissionavel1004({ codigo, nome });
 }
 
+class ProdutosMudaram extends Error {}
+
+async function fetchProdutosPreparados(empresa: string, usuario: string | undefined,
+  filtrosConsulta: ComercialFilters | undefined, signal: AbortSignal): Promise<ProdutoItem[]> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!usuario || session?.user.id !== usuario) throw new Error('Sessão indisponível para consultar produtos.');
+  const agora = new Date();
+  const ini = filtrosConsulta?.periodo?.inicio || new Date(agora.getFullYear(), agora.getMonth() - 1, 1).toLocaleDateString('sv-SE');
+  const fim = filtrosConsulta?.periodo?.fim || new Date(agora.getFullYear(), agora.getMonth(), 0).toLocaleDateString('sv-SE');
+  const tamanho = 5_000;
+  const consultar = async (offset: number, versao?: string) => {
+    const filtros = new URLSearchParams({ cod_empresa_bi: empresa, visao: 'linhas', inicio: ini,
+      fim, limit: String(tamanho), offset: String(offset) });
+    if (filtrosConsulta?.cliente != null) filtros.set('cliente', String(filtrosConsulta.cliente));
+    if (versao) filtros.set('versao', versao);
+    const resp = await fetch(`/api/comercial/preparado/produtos?${filtros}`, {
+      cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    if (resp.status === 409) throw new ProdutosMudaram('Produtos atualizados durante a consulta.');
+    if (!resp.ok) throw new Error('A réplica de produtos está indisponível.');
+    const dados = await resp.json();
+    if (!Array.isArray(dados.linhas) || !Number.isSafeInteger(dados.total) || dados.total < 0 ||
+        typeof dados.versao !== 'string' || !dados.versao ||
+        (versao && dados.versao !== versao) || dados.linhas.length !== Math.min(tamanho, Math.max(0, dados.total-offset))) {
+      throw new Error('A réplica de produtos devolveu uma página incompleta.');
+    }
+    return dados as { total: number; versao: string; linhas: Record<string, unknown>[] };
+  };
+  const primeira = await consultar(0);
+  const linhas = primeira.linhas;
+  for (let inicio = tamanho; inicio < primeira.total; inicio += 3 * tamanho) {
+    const offsets = [inicio, inicio + tamanho, inicio + 2*tamanho].filter(o => o < primeira.total);
+    const paginas = await Promise.all(offsets.map(offset => consultar(offset, primeira.versao)));
+    for (const pagina of paginas) {
+      if (pagina.total !== primeira.total) throw new ProdutosMudaram('Produtos atualizados durante a consulta.');
+      linhas.push(...pagina.linhas);
+    }
+  }
+  return linhas.map(linha => normalizeProduto({
+    ...linha, tipo: String(linha.tipo_documento) === '1' ? 'DEVOLUCAO' : 'PEDIDO',
+  }, empresa));
+}
+
 function produtoPertenceForcaP1004(item: any): boolean {
   const candidatos = [
     { codigo: getField(item, 'vendedor_codigo', 'cod_vendedor', 'CodVendedor', 'VendedorCodigo'), nome: getField(item, 'vendedor_nome', 'vendedor', 'Vendedor', 'VendedorNome') },
@@ -1048,9 +1094,20 @@ async function fetchProdutosTodasFiliais1004(
   return [...transmissao, ...chevrolet];
 }
 
+function periodoComissao1004(periodo?: ComercialFilters['periodo']) {
+  if (periodo?.inicio && periodo.fim) return periodo;
+  const hoje = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const toLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const primeiroMesAtual = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const ultimoDiaMesAnt = new Date(primeiroMesAtual.getTime() - 24 * 60 * 60 * 1000);
+  const primeiroDiaMesAnt = new Date(ultimoDiaMesAnt.getFullYear(), ultimoDiaMesAnt.getMonth(), 1);
+  return { inicio: periodo?.inicio || toLocal(primeiroDiaMesAnt), fim: periodo?.fim || toLocal(ultimoDiaMesAnt) };
+}
+
 async function fetchReceitaComissao1004(
   empresa: Empresa | null | undefined,
-  periodo?: { inicio: string; fim: string },
+  periodo?: ComercialFilters['periodo'],
   filialAtiva?: string | null,
   isContextoChevrolet10041Ativo = false,
 ): Promise<ReceitaComissao1004Linha[]> {
@@ -1058,17 +1115,10 @@ async function fetchReceitaComissao1004(
   const codEmpresaNorm = String(empresa.cod_empresa_bi ?? '').trim();
   const isPelegrini = codEmpresaNorm === '1004' || codEmpresaNorm === '10041' || isContextoChevrolet10041Ativo;
   if (!isPelegrini) return [];
-
-  const hoje = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const toLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const primeiroMesAtual = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-  const ultimoDiaMesAnt = new Date(primeiroMesAtual.getTime() - 24 * 60 * 60 * 1000);
-  const primeiroDiaMesAnt = new Date(ultimoDiaMesAnt.getFullYear(), ultimoDiaMesAnt.getMonth(), 1);
-
+  const { inicio, fim } = periodoComissao1004(periodo);
   const params = new URLSearchParams();
-  params.set('data_ini', periodo?.inicio || toLocal(primeiroDiaMesAnt));
-  params.set('data_fim', periodo?.fim || toLocal(ultimoDiaMesAnt));
+  params.set('data_ini', inicio);
+  params.set('data_fim', fim);
   params.set('page_size', '5000');
   params.set('page', '1');
   const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva) || (isContextoChevrolet10041Ativo ? '10041' : '1004');
@@ -1157,10 +1207,15 @@ export function resolveComissaoPlaceholderData<T>(
 
 export function useComercialProdutos(filters?: ComercialFilters, options?: {
   enabled?: boolean;
+  produtosPreparados?: boolean;
+  somenteTotalizadores?: boolean;
   keepPreviousData?: boolean;
   consultarComissao?: boolean;
+  ajustesReceita?: AjustesReceitaPelegrini;
+  vendedoresReceitaPreparados?: VendedorReceitaPreparado[];
+  aguardarDadosPreparados?: boolean;
 }) {
-  const { empresa, codEmpresaAtiva, isLoading: loadingEmpresa } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, usuarioId, isLoading: loadingEmpresa } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const codEmpresaAtivaNorm = String(codEmpresaAtiva ?? '').trim();
   const isContextoChevrolet10041Ativo = isContextoChevrolet10041Util(codEmpresaAtiva, filialAtiva, empresa);
@@ -1171,9 +1226,64 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
 
   const hasJson = !!resolveComercialJsonPath('produtos', empresa, filialAtiva);
   const hasEndpoint = !!(empresa?.endpoint_url || empresa?.usar_vps_intermediaria);
-  const hasSource = hasJson || hasEndpoint;
+  const usarReplicaProdutos = isPelegriniComercial && options?.produtosPreparados === true;
+  const hasSource = usarReplicaProdutos || hasJson || hasEndpoint;
   const consultarComissao = isPelegriniComercial && hasEndpoint && options?.consultarComissao !== false;
+  const ajustesReceita = options?.ajustesReceita;
+  const comissaoPreparada = consultarComissao && usarComissoesPreparadas(codEmpresaParaFiltro10041);
+  const periodoComissao = comissaoPreparada ? periodoComissao1004(filters?.periodo) : null;
+  const consultaComissaoPreparada = useQuery(comissoesPreparadasOptions(codEmpresaParaFiltro10041, usuarioId,
+    periodoComissao && {
+      data_ini: periodoComissao.inicio, data_fim: periodoComissao.fim,
+      deduzir_devolucao: true, calcula_st: false, exibir_valores_margem: true,
+    }, !loadingEmpresa && enabledFlag && comissaoPreparada));
+  const comissaoVigente = useOrigemVigente(consultaComissaoPreparada.data?.origem);
+  const linhasComissaoPreparada = useMemo(() =>
+    comissaoPreparada && comissaoVigente ? consultaComissaoPreparada.data?.dados.map(normalizeComissao1004) : undefined,
+  [comissaoPreparada, comissaoVigente, consultaComissaoPreparada.data]);
 
+  const comissao1004Query = useQuery({
+    queryKey: [
+      'comercial-receita-comissao-1004',
+      codEmpresaAtiva,
+      empresa?.endpoint_url,
+      empresa?.usar_vps_intermediaria,
+      filialAtiva,
+      isContextoChevrolet10041Ativo ? 'chevrolet-10041' : 'transmissao-1004',
+      resolveComissao1004Path(isContextoChevrolet10041Ativo),
+      filters?.periodo?.inicio,
+      filters?.periodo?.fim,
+      RECEITA_1004_RULE_VERSION,
+    ],
+    queryFn: () => fetchReceitaComissao1004(empresa, filters?.periodo, filialAtiva, isContextoChevrolet10041Ativo),
+    enabled: !loadingEmpresa && enabledFlag && consultarComissao && !comissaoPreparada,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+    placeholderData: (previousData, previousQuery) => resolveComissaoPlaceholderData(
+      previousData,
+      previousQuery?.queryKey,
+      codEmpresaAtiva,
+      filialAtiva,
+      options?.keepPreviousData !== false,
+    ),
+  });
+
+  const linhasComissao = comissaoPreparada ? linhasComissaoPreparada : comissao1004Query.data;
+  const estadoComissao = comissaoPreparada ? consultaComissaoPreparada : comissao1004Query;
+  const erroComissao = estadoComissao.error ?? (comissaoPreparada && !comissaoVigente
+    ? new Error('As comissões aguardam atualização.') : null);
+  const vendedoresReceitaPreparados = options?.vendedoresReceitaPreparados;
+  const excluirOcultos = deveAplicarFiltroOcultosTotalizador1004(
+    filters?.excluirVendedoresOcultos1004, isContextoChevrolet10041Ativo,
+  );
+  const comissaoDisponivel = !estadoComissao.isPlaceholderData && linhasComissao?.some(linha =>
+    linha.codigo && (!excluirOcultos || !vendedorNaoComissionavel1004(linha)));
+  const usarVendedoresPreparados = consultarComissao && !!vendedoresReceitaPreparados &&
+    !filters?.cliente && (!filters?.tipo || filters.tipo === 'todos') &&
+    (comissaoDisponivel || estadoComissao.isFetching || (comissaoPreparada && !!erroComissao));
+  const lerProdutos = !options?.somenteTotalizadores && !options?.aguardarDadosPreparados && !usarVendedoresPreparados;
   const query = useQuery({
     queryKey: [
       'comercial-produtos',
@@ -1191,18 +1301,20 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       resolveComissao1004Path(isContextoChevrolet10041Ativo),
       usarTodasFiliais1004 ? 'todas-filiais-1004-endpoint-v2' : 'filial-ativa',
       isPelegriniComercial ? RECEITA_1004_RULE_VERSION : 'receita-padrao',
+      ...(usarReplicaProdutos ? ['replica-produtos', usuarioId, filters?.cliente] : []),
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (usarReplicaProdutos) return fetchProdutosPreparados(codEmpresaParaFiltro10041, usuarioId, filters, signal);
       if (usarTodasFiliais1004) {
         return fetchProdutosTodasFiliais1004(empresa, filters?.periodo);
       }
       return fetchProdutos(empresa, filters?.periodo, filialAtiva);
     },
-    enabled: !loadingEmpresa && hasSource && enabledFlag,
+    enabled: !loadingEmpresa && hasSource && enabledFlag && lerProdutos && (!usarReplicaProdutos || !!usuarioId),
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    retry: false,
+    retry: (falhas, erro) => falhas === 0 && erro instanceof ProdutosMudaram,
     placeholderData: (previousData, previousQuery) => resolveProdutosPlaceholderData(
       previousData,
       previousQuery?.queryKey,
@@ -1212,13 +1324,14 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     ),
   });
 
+  const itens = lerProdutos ? query.data : undefined;
   const all = useMemo(
     () => isContextoChevrolet10041Ativo
-      ? filtrarPorFilial((query.data || []) as any[], '10041', 'chevrolet') as ProdutoItem[]
+      ? filtrarPorFilial((itens || []) as any[], '10041', 'chevrolet') as ProdutoItem[]
       : usarTodasFiliais1004
-      ? ((query.data || []) as ProdutoItem[])
-      : filtrarPorFilial((query.data || []) as any[], codEmpresaAtiva, filialAtiva) as ProdutoItem[],
-    [query.data, codEmpresaAtiva, filialAtiva, usarTodasFiliais1004, isContextoChevrolet10041Ativo],
+      ? ((itens || []) as ProdutoItem[])
+      : filtrarPorFilial((itens || []) as any[], codEmpresaAtiva, filialAtiva) as ProdutoItem[],
+    [itens, codEmpresaAtiva, filialAtiva, usarTodasFiliais1004, isContextoChevrolet10041Ativo],
   );
 
   const allEscopoPelegrini = useMemo(() => {
@@ -1229,34 +1342,6 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       usarTodasFiliais1004,
     }));
   }, [all, isPelegriniComercial, codEmpresaParaFiltro10041, isContextoChevrolet10041Ativo, usarTodasFiliais1004]);
-
-  const comissao1004Query = useQuery({
-    queryKey: [
-      'comercial-receita-comissao-1004',
-      codEmpresaAtiva,
-      empresa?.endpoint_url,
-      empresa?.usar_vps_intermediaria,
-      filialAtiva,
-      isContextoChevrolet10041Ativo ? 'chevrolet-10041' : 'transmissao-1004',
-      resolveComissao1004Path(isContextoChevrolet10041Ativo),
-      filters?.periodo?.inicio,
-      filters?.periodo?.fim,
-      RECEITA_1004_RULE_VERSION,
-    ],
-    queryFn: () => fetchReceitaComissao1004(empresa, filters?.periodo, filialAtiva, isContextoChevrolet10041Ativo),
-    enabled: !loadingEmpresa && enabledFlag && consultarComissao,
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-    placeholderData: (previousData, previousQuery) => resolveComissaoPlaceholderData(
-      previousData,
-      previousQuery?.queryKey,
-      codEmpresaAtiva,
-      filialAtiva,
-      options?.keepPreviousData !== false,
-    ),
-  });
 
   const produtosFiltrados = useMemo(() => {
     if (!allEscopoPelegrini.length) return allEscopoPelegrini;
@@ -1582,6 +1667,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   }, [allEscopoPelegrini, filters, codEmpresaParaFiltro10041, isContextoChevrolet10041Ativo, usarTodasFiliais1004]);
 
   const cfop6933PorVendedor1004 = useMemo(() => {
+    if (ajustesReceita) return new Map(ajustesReceita.cfop_6933.map(linha => [linha.codigo, linha.valor]));
     const mapa = new Map<string, number>();
     if (String(codEmpresaAtiva ?? '').trim() !== '1004') return mapa;
 
@@ -1601,15 +1687,17 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     }
 
     return mapa;
-  }, [allEscopoPelegrini, filters?.periodo, codEmpresaAtiva]);
+  }, [allEscopoPelegrini, filters?.periodo, codEmpresaAtiva, ajustesReceita]);
 
   const receitaOficial1004 = useMemo(() => {
     if (!consultarComissao) return null;
-    const linhas = comissao1004Query.data || [];
+    const linhas = linhasComissao || [];
     if (!isEmpresaPelegrini1004Like(codEmpresaAtiva) || linhas.length === 0) return null;
 
-    const detalhePorVendedor = new Map<string, DetalheReceita1004Linha>();
-    for (const p of baseReceita1004) {
+    const detalhePorVendedor = new Map<string, DetalheReceita1004Linha>(
+      ajustesReceita?.detalhes.map(linha => [linha.codigo, linha]),
+    );
+    for (const p of ajustesReceita ? [] : baseReceita1004) {
       const codigo = String((p as any).vendedor_codigo ?? '').trim();
       if (!codigo) continue;
       const atual = detalhePorVendedor.get(codigo) || {
@@ -1660,8 +1748,8 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       detalhePorVendedor,
       isContextoChevrolet10041Ativo,
     );
-  }, [consultarComissao, comissao1004Query.data, cfop6933PorVendedor1004, baseReceita1004,
-    filters?.excluirVendedoresOcultos1004, codEmpresaAtiva, isContextoChevrolet10041Ativo]);
+  }, [consultarComissao, linhasComissao, cfop6933PorVendedor1004, baseReceita1004,
+    filters?.excluirVendedoresOcultos1004, codEmpresaAtiva, isContextoChevrolet10041Ativo, ajustesReceita]);
 
   const podeUsarReceitaOficial1004 = useMemo(() => {
     const codEmpresaNorm = String(codEmpresaParaFiltro10041 ?? codEmpresaAtiva ?? '').trim();
@@ -1772,10 +1860,26 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       receita: number;
       devolucoes: number;
       qtdFat?: number;
+      pedidosPreparados?: number;
       pedidos: Set<string>;
       clientes: Set<string>;
     }>();
     if (!isEmpresa1004) return mapa;
+
+    if (usarVendedoresPreparados && podeUsarReceitaOficial1004 && receitaOficial1004) {
+      const contagens = new Map(vendedoresReceitaPreparados?.map(linha => [linha.codigo, linha]));
+      for (const linha of receitaOficial1004.values()) {
+        if (!filtrarReceitaOficial1004(linha)) continue;
+        const contagem = contagens.get(linha.codigo);
+        mapa.set(linha.codigo, {
+          codigo: linha.codigo, nome: linha.nome, receita: linha.receita,
+          devolucoes: linha.devolucoes + (isContextoChevrolet10041Ativo ? 0 : contagem?.devolucoes ?? 0),
+          qtdFat: linha.qtdFat, pedidosPreparados: contagem?.pedidos ?? 0,
+          pedidos: new Set<string>(), clientes: new Set<string>(),
+        });
+      }
+      return mapa;
+    }
 
     const vendedorFiltro = getFiltroVendedorSemEquipeCt10041(filters?.vendedor, codEmpresaParaFiltro10041, filialAtiva);
     const vendedoresFiltro = getFiltroVendedoresSemEquipeCt10041(filters?.vendedores, codEmpresaParaFiltro10041, filialAtiva);
@@ -1873,7 +1977,8 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     });
 
     return mapa;
-  }, [baseReceita1004, filters, codEmpresaAtiva, filialAtiva, receitaTotalizada, podeUsarReceitaOficial1004, receitaOficial1004, isContextoChevrolet10041Ativo, codEmpresaParaFiltro10041]);
+  }, [baseReceita1004, filters, codEmpresaAtiva, filialAtiva, receitaTotalizada, podeUsarReceitaOficial1004, receitaOficial1004, isContextoChevrolet10041Ativo, codEmpresaParaFiltro10041,
+    usarVendedoresPreparados, vendedoresReceitaPreparados]);
 
 
   const pedidosDistintosTotalizados = useMemo(() => {
@@ -1903,9 +2008,9 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
 
     pedidosDistintosTotalizados,
     hasSource,
-    isLoading: query.isLoading || (consultarComissao && comissao1004Query.isLoading),
-    isFetching: query.isFetching || (consultarComissao && comissao1004Query.isFetching),
-    error: query.error || (consultarComissao ? comissao1004Query.error : null),
+    isLoading: !!options?.aguardarDadosPreparados || (lerProdutos && query.isLoading) || (consultarComissao && estadoComissao.isLoading),
+    isFetching: (lerProdutos && query.isFetching) || (consultarComissao && estadoComissao.isFetching),
+    error: (lerProdutos ? query.error : null) || (consultarComissao ? erroComissao : null),
     refetch: query.refetch,
   };
 }

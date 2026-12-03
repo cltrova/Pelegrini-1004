@@ -3,8 +3,12 @@ import argparse
 from contextlib import closing
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import json
 from pathlib import Path
 import sqlite3
+from time import sleep
+
+from pymssql import OperationalError
 
 from cotacoes_abertas import ESCOPOS, SQL
 from cotacoes_carga import DEPENDENCIAS
@@ -21,6 +25,29 @@ CHAVES_LOTE = CHAVES.replace(
 RELEITURA = SQL.replace('where (P.TipoPedido = 2)', 'where (P.TipoPedido = 2) AND P.CodPedido IN %s')
 
 
+def ler_parametros(cursor, filial):
+    cursor.execute('''SELECT Periodo,TipoICMCustoMedio,TipoICMUltimaCompra
+        FROM dbo.ParamControle WHERE Empresa=%s''', (filial,))
+    linha = cursor.fetchone()
+    return json.dumps([None if valor is None else str(valor) for valor in linha] if linha else None)
+
+
+def gravar_parametros(destino, parametros):
+    destino.execute('CREATE TABLE IF NOT EXISTS parametros_cotacoes (valor TEXT NOT NULL)')
+    destino.execute('DELETE FROM parametros_cotacoes')
+    destino.execute('INSERT INTO parametros_cotacoes VALUES (?)', (parametros,))
+
+
+def dimensoes_pendentes(local, alteradas, parametros):
+    if ('dbo.ParamControle',) not in alteradas:
+        return alteradas
+    existe = local.execute('''SELECT 1 FROM sqlite_schema
+        WHERE type='table' AND name='parametros_cotacoes' ''').fetchone()
+    if existe and local.execute('SELECT valor FROM parametros_cotacoes').fetchone() == (parametros,):
+        return [dimensao for dimensao in alteradas if dimensao != ('dbo.ParamControle',)]
+    return alteradas
+
+
 def conciliar(arquivo, empresa, credencial, tunel):
     filial, usuario = ESCOPOS[empresa]
     args = (date(1753, 1, 1), date(9999, 12, 31), filial, usuario, '', 'Z999999')
@@ -34,12 +61,16 @@ def conciliar(arquivo, empresa, credencial, tunel):
         if not estado or estado[:2] != (empresa, filial) or not progresso or progresso[0] <= progresso[1]:
             raise ValueError('Captura incompleta ou de outra filial')
         desde, identidade = estado[2:]
+        confirmada = (local.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('conciliacao','conversoes')"
+        ).fetchone() == (2,) and local.execute('SELECT versao FROM conciliacao').fetchone() == (desde,))
+        observado_em = datetime.now(timezone.utc)
         cur.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
             SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
             SELECT DB_NAME(), SYSUTCDATETIME(), CHANGE_TRACKING_CURRENT_VERSION(),
                 CONVERT(varchar(36),database_guid),CONVERT(varchar(36),recovery_fork_guid)
             FROM sys.database_recovery_status WHERE database_id=DB_ID()''')
-        banco, instante, versao, guid, fork = cur.fetchone()
+        banco, _, versao, guid, fork = cur.fetchone()
         if banco != DATABASES[empresa] or identidade != f'{guid}/{fork}':
             raise ValueError('Identidade da origem mudou')
         cur.execute('SELECT ' + ','.join(
@@ -53,12 +84,19 @@ def conciliar(arquivo, empresa, credencial, tunel):
                       'dbo.Bancos', 'dbo.CondPagto', 'dbo.Operacoes'}
         dimensoes = [tab for tab in DEPENDENCIAS if tab not in resolvidas]
         # A projeção consulta Usuarios exclusivamente pelo usuário RSYS da filial.
-        filtros = {'dbo.Usuarios': f' WHERE c.Codigo = {usuario}'}
+        filtros = {'dbo.Usuarios': f' WHERE c.Codigo = {usuario}',
+                   'dbo.ParamControle': f' WHERE c.Empresa = {filial}'}
         cur.execute(' UNION ALL '.join(
             f"SELECT '{tab}' WHERE EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES {tab}, %s) c"
             f"{filtros.get(tab, '')})" for tab in dimensoes
         ), (desde,) * len(dimensoes))
-        if alteradas := cur.fetchall():
+        alteradas = cur.fetchall()
+        parametros = ler_parametros(cur, filial)
+        # Os lotes iniciais têm snapshots separados. A tolerância exige uma base
+        # já conciliada, para evitar misturar projeções de um parâmetro restaurado.
+        if confirmada:
+            alteradas = dimensoes_pendentes(local, alteradas, parametros)
+        if alteradas:
             raise ValueError(f'Dimensões exigem nova captura: {alteradas}')
 
         cur.execute('''SELECT CodPedido FROM CHANGETABLE(CHANGES dbo.Pedidos,%s) c WHERE Empresa=%s
@@ -66,9 +104,6 @@ def conciliar(arquivo, empresa, credencial, tunel):
               JOIN dbo.Pedidos p ON p.CodEntidade=c.Codigo AND p.Empresa=%s AND p.TipoPedido=2''',
             (desde, filial, desde, filial))
         afetados = {int(p) for p, in cur.fetchall()}
-        confirmada = (local.execute(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('conciliacao','conversoes')"
-        ).fetchone() == (2,) and local.execute('SELECT versao FROM conciliacao').fetchone() == (desde,))
         cur.execute('''SELECT DISTINCT CodPedidoOriginou FROM dbo.Pedidos
             WHERE Empresa=%s AND TipoPedido=0 AND CodPedidoOriginou IS NOT NULL
             OPTION(MAXDOP 1)''', (filial,))
@@ -80,16 +115,12 @@ def conciliar(arquivo, empresa, credencial, tunel):
         else:
             # Primeira conciliação: a lista completa também cobre vínculos removidos
             # durante a captura inicial, antes de existir uma tabela de conversões.
-            if empresa == '10041':
-                cur.execute('SELECT MIN(CodPedido),MAX(CodPedido) FROM dbo.Pedidos WHERE Empresa=%s', (filial,))
-                minimo, maximo = cur.fetchone()
-                atuais = {}
-                for inicio in range(int(minimo or 0), int(maximo or -1) + 1, 200_000):
-                    cur.execute(CHAVES_LOTE, (*args, inicio, inicio + 200_000))
-                    atuais.update((int(pedido), qtd) for pedido, qtd in cur.fetchall())
-            else:
-                cur.execute(CHAVES, args)
-                atuais = {int(pedido): qtd for pedido, qtd in cur.fetchall()}
+            cur.execute('SELECT MIN(CodPedido),MAX(CodPedido) FROM dbo.Pedidos WHERE Empresa=%s', (filial,))
+            minimo, maximo = cur.fetchone()
+            atuais = {}
+            for inicio in range(int(minimo or 0), int(maximo or -1) + 1, 200_000):
+                cur.execute(CHAVES_LOTE, (*args, inicio, inicio + 200_000))
+                atuais.update((int(pedido), qtd) for pedido, qtd in cur.fetchall())
             antigos = dict(local.execute('SELECT pedido,COUNT(*) FROM cotacoes GROUP BY pedido'))
             afetados.update(p for p in antigos.keys() | atuais.keys() if antigos.get(p) != atuais.get(p))
             afetados.intersection_update(antigos.keys() | atuais.keys())
@@ -112,8 +143,9 @@ def conciliar(arquivo, empresa, credencial, tunel):
             local.execute('CREATE TABLE IF NOT EXISTS conciliacao(versao INTEGER NOT NULL)')
             local.execute('DELETE FROM conciliacao')
             local.execute('INSERT INTO conciliacao VALUES (?)', (versao,))
+            gravar_parametros(local, parametros)
             local.execute('UPDATE estado SET versao=?,origem=?',
-                          (versao, instante.replace(tzinfo=timezone.utc).isoformat()))
+                          (versao, observado_em.isoformat()))
         total, = local.execute('SELECT COUNT(*) FROM cotacoes').fetchone()
         return total, len(pedidos), versao
 
@@ -125,4 +157,13 @@ if __name__ == '__main__':
     parser.add_argument('--sql', type=Path, required=True)
     parser.add_argument('--tunel', type=int, required=True)
     args = parser.parse_args()
-    print(conciliar(args.arquivo, args.empresa, args.sql, args.tunel), flush=True)
+    try:
+        resultado = conciliar(args.arquivo, args.empresa, args.sql, args.tunel)
+    except OperationalError as erro:
+        codigo = erro.args[0] if erro.args else None
+        if codigo not in (20002, 20003, 20017, 20047):
+            raise
+        print(args.empresa, 'reabrindo a conexão das cotações', flush=True)
+        sleep(1)
+        resultado = conciliar(args.arquivo, args.empresa, args.sql, args.tunel)
+    print(resultado, flush=True)

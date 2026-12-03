@@ -1,0 +1,10 @@
+[Unit]
+Description=Programa a atualização da Carteira histórica da Chevrolet
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=8s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,4 +1,4 @@
-import { useCallback, useState, useMemo, type ReactNode } from 'react';
+import { useCallback, useState, useMemo, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -25,8 +25,13 @@ import { giroProductKey, normalizeGiroProducts } from './estoque/normalizeGiroPr
 interface Props {
   busy?: boolean;
   loadError?: string;
+  onRetry?: () => void;
   prepared?: import('@/hooks/estoquePreparado').PreparedGiro;
   onRequestFull?: () => void;
+  onAnalysisChange?: (open: boolean) => void;
+  analisePreparada?: import('@/hooks/estoquePreparado').PreparedGiro;
+  erroAnalise?: string;
+  onRetryAnalysis?: () => void;
   onQueryChange?: (query: import('@/hooks/estoquePreparado').GiroRecorte) => void;
   giroData: GiroRecord[];
   estoqueData: EstoqueRecord[];
@@ -118,13 +123,14 @@ function AnalysisEmpty({ children }: { children: string }) {
   return <div className="flex min-h-32 items-center justify-center px-4 text-center text-sm text-muted-foreground" role="status">{children}</div>;
 }
 
-export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent, prepared, onRequestFull, onQueryChange, busy, loadError }: Props) {
+export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterChange, activeCompanyCode, toolbarContent, prepared, onRequestFull, onAnalysisChange, analisePreparada, erroAnalise, onRetryAnalysis, onQueryChange, onRetry, busy, loadError }: Props) {
   const [sortField, setSortField] = useState<keyof GiroProductSummary>('valor_estoque');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [visibleCount, setVisibleCount] = useState(50);
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  const analysisTrigger = useRef<HTMLButtonElement>(null);
   const [referenceNow] = useState(() => new Date());
-  const productIdentity = useCallback((record: EstoqueRecord | GiroRecord | GiroProductSummary) => {
+  const productIdentity = useCallback((record: { cod_empresa_bi?: number; cod_empresa?: number; cod_produto: number }) => {
     return giroProductKey(
       record.cod_empresa_bi || activeCompanyCode,
       record.cod_empresa,
@@ -132,6 +138,12 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     );
   }, [activeCompanyCode]);
   const movementIdentity = productIdentity;
+  const analise = analisePreparada?.analise;
+
+  const alternarAnalise = (open: boolean) => {
+    setAnalysisOpen(open);
+    onAnalysisChange?.(open);
+  };
 
   // Compute date cutoff based on period
   const dateCutoff = useMemo(() => {
@@ -196,17 +208,25 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   }, [estoqueData, filteredGiro, managementProducts, movementIdentity, productIdentity]);
 
   const managementSummary = useMemo(
-    () => buildGiroManagementSummary(analysisOpen ? managementProducts : []),
-    [analysisOpen, managementProducts],
+    () => {
+      if (analise && analisePreparada) {
+        const { resumo } = analisePreparada;
+        const statusDistribution = (Object.entries(resumo.counts) as [GiroStatus, number][])
+          .filter(([, count]) => count > 0).map(([status, count]) => ({ status, count }));
+        return { ...resumo, ...analise, statusDistribution };
+      }
+      return buildGiroManagementSummary(analysisOpen ? managementProducts : []);
+    },
+    [analysisOpen, managementProducts, analise, analisePreparada],
   );
 
   // Analyze sales trends
   const trendMap = useMemo(() => {
-    const trends = analyzeSalesTrends(analysisGiroData, 3, productIdentity);
+    const trends = analise?.alertas ?? analyzeSalesTrends(analysisGiroData, 3, productIdentity);
     const map = new Map<string, { trend: TrendDirection; dropPercent: number }>();
     trends.forEach(t => map.set(productIdentity(t), { trend: t.trend, dropPercent: t.dropPercent }));
     return map;
-  }, [analysisGiroData, productIdentity]);
+  }, [analysisGiroData, productIdentity, analise]);
 
   // Sort
   const sorted = useMemo(() => {
@@ -222,6 +242,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   }, [productSummaries, sortField, sortDir, prepared]);
 
   const topGiro = useMemo(() => {
+    if (analise) return analise.topGiro;
     if (!analysisOpen) return [];
     return [...productSummaries]
       .sort((a, b) => b.giro - a.giro)
@@ -232,9 +253,10 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
         giro: parseFloat(s.giro.toFixed(2)),
         marca: s.marca,
       }));
-  }, [productSummaries, analysisOpen]);
+  }, [productSummaries, analysisOpen, analise]);
 
   const topParados = useMemo(() => {
+    if (analise) return analise.topParados;
     if (!analysisOpen) return [];
     return [...productSummaries]
       .filter((s): s is GiroProductSummary & { dias_sem_venda: number } => s.dias_sem_venda !== null)
@@ -246,11 +268,17 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
         dias: s.dias_sem_venda,
         marca: s.marca,
       }));
-  }, [productSummaries, analysisOpen]);
+  }, [productSummaries, analysisOpen, analise]);
 
   // Monthly evolution
   const evolucaoMensal = useMemo(() => {
     const map = new Map<string, { vendas: number; compras: number }>();
+    if (analise) {
+      for (const { mes, vendas } of analise.vendasMensais) map.set(mes, { vendas, compras: 0 });
+      for (const { mes, compras } of analise.comprasMensais) {
+        map.set(mes, { vendas: map.get(mes)?.vendas ?? 0, compras });
+      }
+    }
     analysisGiroData.forEach(r => {
       const mes = r.data_movimento.substring(0, 7); // YYYY-MM
       const entry = map.get(mes) || { vendas: 0, compras: 0 };
@@ -265,7 +293,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
         vendas: vals.vendas,
         compras: vals.compras,
       }));
-  }, [analysisGiroData]);
+  }, [analysisGiroData, analise]);
 
   const filteredMovementTotals = useMemo(() => evolucaoMensal.reduce(
     (total, month) => ({ vendas: total.vendas + month.vendas, compras: total.compras + month.compras }),
@@ -273,7 +301,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   ), [evolucaoMensal]);
 
   const toggleSort = (field: keyof GiroProductSummary) => {
-    onQueryChange?.({ ordem: field, dir: sortField === field && sortDir === 'desc' ? 'asc' : 'desc' });
+    onQueryChange?.({ ordem: field, dir: sortField === field && sortDir === 'desc' ? 'asc' : 'desc', offset: 0 });
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortField(field); setSortDir('desc'); }
   };
@@ -282,28 +310,43 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     sortField === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
   );
 
-  if (loadError) return <p className="p-4" role="alert">{loadError}</p>;
+  if (loadError) return (
+    <div className="space-y-2 p-4">
+      <p role="alert">{loadError}</p>
+      {onRetry && <Button onClick={onRetry} size="sm" variant="outline">Tentar novamente</Button>}
+    </div>
+  );
   if (busy) return <p className="p-4" role="status">Carregando os dados do giro…</p>;
   const total = prepared?.total ?? sorted.length;
+  const pageSize = 50;
+  const offset = prepared?.offset ?? 0;
   return (
     <TooltipProvider delayDuration={0}>
     <section aria-label="Giro de estoque" className="operational-giro flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <EstoqueToolbar aria-label="Comandos do giro de estoque">
         {toolbarContent}
-        <Button aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => { onRequestFull?.(); setAnalysisOpen(true); }} type="button" variant="outline">
+        <Button ref={analysisTrigger} aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => { onRequestFull?.(); alternarAnalise(true); }} type="button" variant="outline">
           <BarChart3 aria-hidden="true" className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Analise de giro</span>
         </Button>
       </EstoqueToolbar>
 
-      <Sheet onOpenChange={setAnalysisOpen} open={analysisOpen}>
-        <SheetContent className="operational-overlay w-[min(96vw,48rem)] overflow-x-hidden overflow-y-auto p-0 sm:max-w-3xl" side="right">
+      <Sheet onOpenChange={alternarAnalise} open={analysisOpen}>
+        {analysisOpen && <SheetContent className="operational-overlay w-[min(96vw,48rem)] overflow-x-hidden overflow-y-auto p-0 sm:max-w-3xl" side="right"
+          onCloseAutoFocus={event => { event.preventDefault(); analysisTrigger.current?.focus(); }}>
           <SheetHeader className="border-b border-border px-4 py-3 pr-12 text-left">
             <SheetTitle>Analise de giro</SheetTitle>
             <SheetDescription>Tendencia mensal e produtos que merecem acompanhamento.</SheetDescription>
           </SheetHeader>
-          <div className="space-y-4 p-4">
-            <EstoqueTrendAlerts giroData={analysisGiroData} />
+          {onAnalysisChange && !analise ? (
+            <div className="space-y-2 p-4">
+              {erroAnalise ? <>
+                <p role="alert">{erroAnalise}</p>
+                {onRetryAnalysis && <Button onClick={onRetryAnalysis} size="sm" variant="outline">Tentar novamente</Button>}
+              </> : <p role="status">Carregando análise do giro…</p>}
+            </div>
+          ) : <div className="space-y-4 p-4">
+            <EstoqueTrendAlerts giroData={analysisGiroData} alertasPreparados={analise?.alertas} />
             <div className="grid min-w-0 gap-4 lg:grid-cols-2">
               <section aria-label="Distribuicao por status" className="min-w-0 space-y-2">
                 <h3 className="text-sm font-semibold">Distribuicao por status</h3>
@@ -359,7 +402,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
             <section className="space-y-2" aria-label="Movimentacao mensal">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold">Movimentação mensal</h3>
-                <Badge variant="outline" className="text-[10px] text-muted-foreground">{filters.periodoMeses} meses</Badge>
+                <Badge variant="outline" className="text-[10px] text-muted-foreground">{filters.periodoMeses ? `${filters.periodoMeses} meses` : 'Todo o histórico'}</Badge>
               </div>
               <p className="sr-only">Movimentacao filtrada: {formatNumber(filteredMovementTotals.vendas)} vendas e {formatNumber(filteredMovementTotals.compras)} compras.</p>
               <div className="h-44 min-w-0">
@@ -454,8 +497,8 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 </div>
               </section>
             </div>
-          </div>
-        </SheetContent>
+          </div>}
+        </SheetContent>}
       </Sheet>
 
       <GiroManagementPanel
@@ -577,7 +620,15 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
             </Table>
           </div>
           </div>
-          {visibleCount < total && (
+          {prepared ? (total > pageSize && (
+            <nav aria-label="Paginação dos produtos do giro" className="flex h-9 shrink-0 items-center justify-center gap-2 border-t border-border/50 py-1">
+              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={offset === 0}
+                onClick={() => onQueryChange?.({ offset: offset - pageSize })}>Anterior</Button>
+              <span className="text-xs text-muted-foreground">{offset + 1}–{offset + sorted.length} de {total}</span>
+              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={offset + sorted.length >= total}
+                onClick={() => onQueryChange?.({ offset: offset + pageSize })}>Próxima</Button>
+            </nav>
+          )) : visibleCount < total && (
             <div className="flex h-9 shrink-0 items-center justify-center gap-2 border-t border-border/50 py-1">
               <span className="text-xs text-muted-foreground">
                 Mostrando {Math.min(visibleCount, sorted.length)} de {total}
@@ -586,12 +637,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => {
-                  const limit = Math.min(visibleCount + 50, total);
-                  if (limit <= 500) onQueryChange?.({ limite: limit });
-                  else onRequestFull?.();
-                  setVisibleCount(limit);
-                }}
+                onClick={() => setVisibleCount(Math.min(visibleCount + 50, total))}
               >
                 Carregar mais 50
               </Button>
@@ -599,11 +645,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => {
-                  if (total <= 500) onQueryChange?.({ limite: total });
-                  else onRequestFull?.();
-                  setVisibleCount(total);
-                }}
+                onClick={() => setVisibleCount(total)}
               >
                 Ver todos
               </Button>

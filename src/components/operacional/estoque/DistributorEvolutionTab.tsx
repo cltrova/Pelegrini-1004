@@ -19,7 +19,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { formatCalendarDate, formatCurrency } from '@/utils/formatters';
-import { useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
+import { distribuidoresPreparados, useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import {
   buildClosedMonthsRange,
@@ -52,13 +52,13 @@ const compactMoney = new Intl.NumberFormat('pt-BR', {
 });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+const shortMonth = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit' });
+const longMonth = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
 
 function monthLabel(month: string, long = false): string {
   if (!/^\d{4}-\d{2}$/.test(month)) return month;
   const date = new Date(`${month}-01T12:00:00`);
-  return new Intl.DateTimeFormat('pt-BR', long
-    ? { month: 'long', year: 'numeric' }
-    : { month: 'short', year: '2-digit' }).format(date).replace('.', '');
+  return (long ? longMonth : shortMonth).format(date).replace('.', '');
 }
 
 function defaultFilters(): DistributorEvolutionFilters {
@@ -182,16 +182,17 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
   const query = useDistributorEvolution(filters, active);
   const productsQuery = useComercialProdutos(
     { periodo: { inicio: filters.dataInicio, fim: filters.dataFim }, ignorarEquipePadrao: true },
-    { enabled: active && Boolean(query.error), keepPreviousData: false },
+    { enabled: active && !distribuidoresPreparados && Boolean(query.error), keepPreviousData: false },
   );
   const previewRows = useMemo(() => buildDistributorRowsFromProducts(
     productsQuery.produtos as Array<Record<string, unknown>>,
     { dataInicio: filters.dataInicio, dataFim: filters.dataFim, marcas: filters.marcas },
   ), [filters.dataFim, filters.dataInicio, filters.marcas, productsQuery.produtos]);
-  const isPreview = Boolean(query.error && previewRows.length);
+  const isPreview = !distribuidoresPreparados && Boolean(query.error && previewRows.length);
   const rows = useMemo(() => isPreview ? previewRows : query.data ?? [], [isPreview, previewRows, query.data]);
   const activeMetric = isPreview && !previewSupports(metric) ? 'valor_vendas' : metric;
   const evolution = useMemo(() => buildDistributorEvolution(rows), [rows]);
+  const longHistory = evolution.months.length > 12;
   const effectiveMobileBrand = evolution.brands.some((brand) => brand.marca === mobileBrand)
     ? mobileBrand
     : evolution.brands[0]?.marca;
@@ -230,7 +231,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
     setFiltersOpen(false);
   };
 
-  const showInitialLoading = (query.isLoading || (query.error && productsQuery.isLoading)) && rows.length === 0;
+  const showInitialLoading = (query.isLoading || (!distribuidoresPreparados && query.error && productsQuery.isLoading)) && rows.length === 0;
   const hasFilters = filters.marcas.length !== initialFilters.marcas.length
     || filters.dataInicio !== initialFilters.dataInicio
     || filters.dataFim !== initialFilters.dataFim
@@ -307,12 +308,13 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
               <div className="flex gap-1 overflow-x-auto">{METRICS.map((item) => <Button aria-pressed={activeMetric === item.key} className="h-7 px-2 text-[11px]" disabled={isPreview && !previewSupports(item.key)} key={item.key} onClick={() => setMetric(item.key)} size="sm" variant={activeMetric === item.key ? 'secondary' : 'ghost'}>{item.label}</Button>)}</div>
             </div>
             <div className="operational-comparison-matrix max-w-full overflow-hidden">
-              <Table aria-label="Comparativo mensal dos distribuidores" className="w-full table-fixed text-[10px]">
-                <TableHeader><TableRow><TableHead className="w-[7.25rem] bg-card px-1.5 text-[10px]">Marca / grupo</TableHead>{evolution.months.map((mes) => <TableHead className="px-0.5 text-center text-[10px] leading-3" key={mes}>{monthLabel(mes)}</TableHead>)}</TableRow></TableHeader>
+              <Table aria-label="Comparativo mensal dos distribuidores" className="w-full table-fixed text-[10px]"
+                style={longHistory ? { minWidth: 116 + 92 * evolution.months.length } : undefined}>
+                <TableHeader><TableRow><TableHead className={cn("w-[7.25rem] bg-card px-1.5 text-[10px]", longHistory && "sticky left-0 z-10")}>Marca / grupo</TableHead>{evolution.months.map((mes) => <TableHead className="px-0.5 text-center text-[10px] leading-3" key={mes}>{monthLabel(mes)}</TableHead>)}</TableRow></TableHeader>
                 <TableBody>{evolution.brands.flatMap((brand) => {
                   const open = expanded.has(brand.marca);
-                  const brandRow = <TableRow key={brand.marca}><TableCell className="bg-card p-0.5"><Button aria-label={`${open ? 'Recolher' : 'Expandir'} ${brand.marca}`} className="h-7 w-full justify-start gap-1 px-1 text-[10px]" onClick={() => setExpanded((current) => { const next = new Set(current); if (open) next.delete(brand.marca); else next.add(brand.marca); return next; })} size="sm" variant="ghost">{open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}<i className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: BRAND_COLORS[brand.marca] }} />{brand.marca}</Button></TableCell>{evolution.months.map((mes, index) => { const item = brand.months.find((month) => month.mes === mes); const previous = brand.months.find((month) => month.mes === evolution.months[index - 1]); const value = valueFor(item, activeMetric); return <TableCell className="p-0.5 text-center" key={mes}>{item ? <button aria-label={`${brand.marca} em ${monthLabel(mes, true)}: ${formatMetric(value, activeMetric)}`} className="w-full rounded-sm px-0.5 py-1 text-center transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setSelected(item)} title={formatMetric(value, activeMetric)} type="button"><strong className="block truncate whitespace-nowrap text-[10px] font-medium leading-3 tabular-nums">{formatTableMetric(value, activeMetric)}</strong><Delta value={calculateVariation(value, valueFor(previous, activeMetric))} /></button> : <span className="text-muted-foreground">—</span>}</TableCell>; })}</TableRow>;
-                  const groupRows = open ? brand.groups.map((group) => <TableRow className="bg-muted/15" key={group.key}><TableCell className="truncate bg-muted/30 px-1.5 py-1 text-[10px]" title={group.grupo}>{group.grupo}</TableCell>{evolution.months.map((mes, index) => { const item = group.months.find((month) => month.mes === mes); const previous = group.months.find((month) => month.mes === evolution.months[index - 1]); const value = valueFor(item, activeMetric); return <TableCell className="p-0.5 text-center" key={mes}>{item ? <button aria-label={`${group.grupo} em ${monthLabel(mes, true)}: ${formatMetric(value, activeMetric)}`} className="w-full px-0.5 py-1 text-center text-[10px] tabular-nums hover:bg-muted" onClick={() => setSelected(item)} title={formatMetric(value, activeMetric)} type="button"><strong className="block truncate whitespace-nowrap font-medium leading-3">{formatTableMetric(value, activeMetric)}</strong><Delta value={calculateVariation(value, valueFor(previous, activeMetric))} /></button> : '—'}</TableCell>; })}</TableRow>) : [];
+                  const brandRow = <TableRow key={brand.marca}><TableCell className={cn("bg-card p-0.5", longHistory && "sticky left-0 z-10")}><Button aria-label={`${open ? 'Recolher' : 'Expandir'} ${brand.marca}`} className="h-7 w-full justify-start gap-1 px-1 text-[10px]" onClick={() => setExpanded((current) => { const next = new Set(current); if (open) next.delete(brand.marca); else next.add(brand.marca); return next; })} size="sm" variant="ghost">{open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}<i className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: BRAND_COLORS[brand.marca] }} />{brand.marca}</Button></TableCell>{evolution.months.map((mes, index) => { const item = brand.months.find((month) => month.mes === mes); const previous = brand.months.find((month) => month.mes === evolution.months[index - 1]); const value = valueFor(item, activeMetric); return <TableCell className="p-0.5 text-center" key={mes}>{item ? <button aria-label={`${brand.marca} em ${monthLabel(mes, true)}: ${formatMetric(value, activeMetric)}`} className="w-full rounded-sm px-0.5 py-1 text-center transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setSelected(item)} title={formatMetric(value, activeMetric)} type="button"><strong className="block truncate whitespace-nowrap text-[10px] font-medium leading-3 tabular-nums">{formatTableMetric(value, activeMetric)}</strong><Delta value={calculateVariation(value, valueFor(previous, activeMetric))} /></button> : <span className="text-muted-foreground">—</span>}</TableCell>; })}</TableRow>;
+                  const groupRows = open ? brand.groups.map((group) => <TableRow className="bg-muted/15" key={group.key}><TableCell className={cn("truncate bg-muted/30 px-1.5 py-1 text-[10px]", longHistory && "sticky left-0 z-10 bg-card")} title={group.grupo}>{group.grupo}</TableCell>{evolution.months.map((mes, index) => { const item = group.months.find((month) => month.mes === mes); const previous = group.months.find((month) => month.mes === evolution.months[index - 1]); const value = valueFor(item, activeMetric); return <TableCell className="p-0.5 text-center" key={mes}>{item ? <button aria-label={`${group.grupo} em ${monthLabel(mes, true)}: ${formatMetric(value, activeMetric)}`} className="w-full px-0.5 py-1 text-center text-[10px] tabular-nums hover:bg-muted" onClick={() => setSelected(item)} title={formatMetric(value, activeMetric)} type="button"><strong className="block truncate whitespace-nowrap font-medium leading-3">{formatTableMetric(value, activeMetric)}</strong><Delta value={calculateVariation(value, valueFor(previous, activeMetric))} /></button> : '—'}</TableCell>; })}</TableRow>) : [];
                   return [brandRow, ...groupRows];
                 })}</TableBody>
               </Table>
@@ -350,12 +352,12 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
                 <Tooltip formatter={(value: number) => formatCurrency(value)} />
                 {showSales && (
                   <Area activeDot={{ r: 4 }} animationDuration={220} dataKey="vendas" dot={false} fill="url(#distributor-sales-fill)" isAnimationActive={!reduceMotion} name="Vendas" stroke="hsl(var(--chart-1))" strokeWidth={2} type="monotone">
-                    <LabelList dataKey="vendas" fill="hsl(var(--chart-1))" fontSize={10} fontWeight={600} formatter={(value: number) => compactMoney.format(value)} offset={6} position="top" />
+                    {evolution.months.length <= 24 && <LabelList dataKey="vendas" fill="hsl(var(--chart-1))" fontSize={10} fontWeight={600} formatter={(value: number) => compactMoney.format(value)} offset={6} position="top" />}
                   </Area>
                 )}
                 {!isPreview && showPurchases && (
                   <Area activeDot={{ r: 4 }} animationDuration={220} dataKey="compras" dot={false} fill="url(#distributor-purchases-fill)" isAnimationActive={!reduceMotion} name="Compras" stroke="hsl(var(--chart-3))" strokeWidth={2} type="monotone">
-                    <LabelList dataKey="compras" fill="hsl(var(--chart-3))" fontSize={10} fontWeight={600} formatter={(value: number) => compactMoney.format(value)} offset={6} position="bottom" />
+                    {evolution.months.length <= 24 && <LabelList dataKey="compras" fill="hsl(var(--chart-3))" fontSize={10} fontWeight={600} formatter={(value: number) => compactMoney.format(value)} offset={6} position="bottom" />}
                   </Area>
                 )}
               </AreaChart>

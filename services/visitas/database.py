@@ -1,5 +1,7 @@
 """Conexão ao SQL Server e compatibilidade do cursor ODBC do Windows."""
+import json
 import os
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -43,6 +45,9 @@ class OdbcCursor:
     def fetchall(self):
         return [self.row(row) for row in self.cursor.fetchall()]
 
+    def nextset(self):
+        return self.cursor.nextset()
+
 
 class OdbcConnection:
     def __init__(self, connection):
@@ -68,13 +73,19 @@ def connect():
         port = os.getenv("VISITAS_SQL_PORT", "1433")
         database = os.environ["VISITAS_SQL_DATABASE"]
         user = os.environ["VISITAS_SQL_USER"]
-        password = os.environ["VISITAS_SQL_PASSWORD"]
-    except KeyError as exc:
-        raise HTTPException(503, "Banco de visitas indisponível.") from exc
+        if pyodbc is None and (credentials := os.getenv("CREDENTIALS_DIRECTORY")):
+            password = json.loads((Path(credentials) / "visitas-sql.json").read_text(encoding="utf-8"))["password"]
+        else:
+            password = os.environ["VISITAS_SQL_PASSWORD"]
+        if not isinstance(password, str) or not password:
+            raise ValueError("Credencial de Visitas inválida.")
+    except (KeyError, OSError, TypeError, ValueError):
+        raise HTTPException(503, "Banco de visitas indisponível.") from None
 
     if pyodbc is None:
         return pymssql.connect(server=server, port=port, database=database, user=user, password=password,
-                               login_timeout=5, timeout=15, encryption="require")
+                               charset="UTF-8", login_timeout=5, timeout=15, encryption="require",
+                               appname="Pelegrini-Visitas")
 
     # O pacote Windows roda no próprio host do SQL Server, cuja interface é verificada na instalação.
     connection_string = (

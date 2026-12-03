@@ -1,0 +1,30 @@
+[Unit]
+Description=Consulta privada do Estoque Retroativo da Pelegrini
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-estoque-retroativo-carga
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+ExecStart=/usr/bin/python3 servidor.py --somente-estoque-retroativo --porta 8338 --diretorio %S/pelegrini-estoque-retroativo-carga --token-file %d/relatorios-token
+Restart=on-failure
+RestartSec=8s
+MemoryHigh=480M
+MemoryMax=640M
+CPUQuota=100%
+TasksMax=16
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

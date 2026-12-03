@@ -1,7 +1,11 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useComercialData } from '@/hooks/useComercialData';
+import { useMetasDiariasPreparadas } from '@/hooks/useMetasDiariasPreparadas';
+import type { FilialDashboardPedidos } from '@/hooks/useDashboardPedidosPreparados';
+import { getFiltroVendedoresChevrolet10041 } from '@/utils/vendedores1004';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
+import { dadosProdutosAtuais, useDashboardProdutosPreparados } from '@/hooks/useProdutosPreparados';
 
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -57,7 +61,7 @@ export default function MetasDiariasPage({
   dashboardFilterTarget,
   compactDashboard = dashboardFilterTarget !== undefined,
 }: { dashboardFilterTarget?: HTMLElement | null; compactDashboard?: boolean } = {}) {
-  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa } = useEmpresaAtiva();
+  const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster, isGerencial, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
   const [initialized, setInitialized] = useState(false);
   
@@ -68,19 +72,50 @@ export default function MetasDiariasPage({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const resolvedScopeRef = useRef<string | null>(null);
   
-  const { vendedoresPerformance, pedidos, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching, error } = useComercialData(appliedFilters);
   const companyKey = String(codEmpresaAtiva ?? '').trim();
+  const isPelegrini = companyKey === '1004' || companyKey === '10041';
+  const filtrosConsulta = appliedFilters ?? (isPelegrini ? getDefaultFiltersForEmpresa(codEmpresaAtiva) : undefined);
+  const escopo: FilialDashboardPedidos | undefined = isPelegrini && filialAtiva === 'chevrolet'
+    ? { empresa: '10041', filial: 2 }
+    : companyKey === '1004' && filialAtiva === 'transmissao' ? { empresa: '1004', filial: 1 } : undefined;
+  const flag = import.meta.env.VITE_METAS_DIARIAS_PREPARADAS;
+  const usarMetasPreparadas = !!escopo && !!usuarioId && (isMaster || isGerencial) &&
+    (flag === 'true' || flag === escopo.empresa) && !!filtrosConsulta?.periodo &&
+    !filtrosConsulta.cliente && !filtrosConsulta.uf && !filtrosConsulta.incluirTodasFiliais1004;
+  const selecao = filtrosConsulta?.vendedores?.length ? filtrosConsulta.vendedores :
+    filtrosConsulta?.vendedor ? [filtrosConsulta.vendedor] : [];
+  const vendedoresSelecionados = getFiltroVendedoresChevrolet10041(selecao, escopo?.empresa, filialAtiva) ?? [];
+  const metas = useMetasDiariasPreparadas(usarMetasPreparadas ? escopo : undefined, usuarioId,
+    filtrosConsulta?.periodo, vendedoresSelecionados);
+  const comercial = useComercialData(filtrosConsulta, {
+    consultarDevolucoes: !isPelegrini, ...(usarMetasPreparadas ? { enabled: false } : {}),
+  });
+  const { pedidos } = comercial;
+  const { isLoading, isFetching, error } = usarMetasPreparadas ? metas : comercial;
+  const vendedoresPerformance = usarMetasPreparadas ? metas.data?.vendedores ?? [] : comercial.vendedoresPerformance;
+  const vendedoresDisponiveis = usarMetasPreparadas ? metas.data?.vendedoresDisponiveis ?? [] : comercial.vendedoresDisponiveis;
+  const periodoDisponivel = usarMetasPreparadas ? metas.data?.periodoDisponivel : comercial.periodoDisponivel;
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = companyKey ? `${companyKey}:${branchKey}` : '';
 
   // 1004 (Pelegrini): M.REAL precisa vir da MESMA fonte do card "Receita".
   const isEmpresa1004 = String(codEmpresaAtiva ?? '') === '1004';
+  const empresaReceita = usarMetasPreparadas && isEmpresa1004 ? escopo.empresa : undefined;
+  const indicadoresReceita = useDashboardProdutosPreparados(empresaReceita, filtrosConsulta);
+  const painelReceita = indicadoresReceita.data && dadosProdutosAtuais(indicadoresReceita.data.origem)
+    ? indicadoresReceita.data : undefined;
   const {
     receitaPorVendedor1004: receita1004PorVendedor,
     isLoading: isLoadingProdutos,
     isFetching: isFetchingProdutos,
     error: produtosError,
-  } = useComercialProdutos(appliedFilters);
+  } = useComercialProdutos(filtrosConsulta, {
+    enabled: !isPelegrini || isEmpresa1004,
+    produtosPreparados: !!empresaReceita,
+    ajustesReceita: painelReceita?.ajustes_receita,
+    vendedoresReceitaPreparados: painelReceita?.vendedores_receita,
+    aguardarDadosPreparados: !!empresaReceita && !painelReceita && !indicadoresReceita.error,
+  });
   const companyDataError = error || (isEmpresa1004 ? produtosError : null);
   const isCompanyDataPending = isLoading
     || isFetching
@@ -191,9 +226,11 @@ export default function MetasDiariasPage({
       : vendedoresPerformance;
 
     
+    const metasPorVendedor = new Map(metas.data?.vendedores.map((vendedor) => [String(vendedor.codigo), vendedor]));
     const vendedoresCalculados = fonteVendedores.map(v => {
+      const preparado = metasPorVendedor.get(String(v.codigo));
       // Pedidos do mês atual (apenas faturados)
-      const pedidosMes = pedidos.filter(p => 
+      const pedidosMes = usarMetasPreparadas ? [] : pedidos.filter(p =>
         (normalizar(p.vendedor_codigo) === normalizar(v.codigo) || normalizar(p.vendedor_nome) === normalizar(v.nome)) && 
         p.status === 'faturado' &&
         p.data_pedido.startsWith(mesAtualStr)
@@ -201,7 +238,7 @@ export default function MetasDiariasPage({
       
       // Replica DAX MAX(MetaVendedor) para o mês corrente do vendedor
       // (apenas tipo PEDIDO; devoluções não definem meta)
-      const metaDoJson = pedidosMes.reduce((max, p) => {
+      const metaDoJson = preparado?.meta ?? pedidosMes.reduce((max, p) => {
         if (p.tipo === 'DEVOLUCAO') return max;
         const m = p.meta_vendedor;
         return m != null && m > max ? m : max;
@@ -220,7 +257,7 @@ export default function MetasDiariasPage({
         : undefined;
       const faturamentoMesAtual = receita1004
         ? receita1004.receita
-        : pedidosMes.reduce((acc, p) => acc + (p.valor_liquido || 0), 0);
+        : preparado?.faturado ?? pedidosMes.reduce((acc, p) => acc + (p.valor_liquido || 0), 0);
 
       
       // Meta diária (meta mensal / dias úteis do mês)
@@ -278,7 +315,7 @@ export default function MetasDiariasPage({
       .filter(v => isEmpresa1004 ? (v.metaMensal > 0 || Math.abs(v.metaReal) > 0) : v.metaMensal > 0)
       .sort((a, b) => b.percentualAtingimento - a.percentualAtingimento)
       .map((v, index) => ({ ...v, ranking: index + 1 }));
-  }, [vendedoresPerformance, pedidos, anoAtual, mesAtual, diasUteisNoMes, diasUteisDecorridos, isEmpresa1004, receita1004PorVendedor]);
+  }, [vendedoresPerformance, pedidos, anoAtual, mesAtual, diasUteisNoMes, diasUteisDecorridos, isEmpresa1004, receita1004PorVendedor, usarMetasPreparadas, metas.data]);
 
   const resumoMetas1004 = useMemo(() => {
     const totalRealizado = rankingVendedores.reduce((acc, v) => acc + v.metaReal, 0);
@@ -337,6 +374,7 @@ export default function MetasDiariasPage({
       isApplying={isCompanyDataPending}
       anos={ANOS_DISPONIVEIS}
       vendedores={vendedoresDisponiveis}
+      showFullHistory={usarMetasPreparadas}
       showVendedorFilter
       useNativeControls
       presentation="popover"

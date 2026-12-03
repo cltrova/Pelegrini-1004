@@ -1,0 +1,28 @@
+[Unit]
+Description=Atualiza os totais privados de Comissões da Pelegrini (%i)
+After=network.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20
+WorkingDirectory=/opt/pelegrini-comissoes
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+StateDirectory=pelegrini-comissoes
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -u carregar_comissoes.py %i %S/pelegrini-comissoes/comissoes-%i.sqlite --sql %d/sql.json --tunel 15007 --se-pronta
+Nice=10
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=10
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost

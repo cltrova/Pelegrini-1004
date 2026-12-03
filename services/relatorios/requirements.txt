@@ -1,2 +1,3 @@
 duckdb==1.5.4
 pymssql==2.4.6
+xlsxwriter==3.3.5

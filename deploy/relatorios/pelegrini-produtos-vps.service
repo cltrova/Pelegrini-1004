@@ -1,0 +1,33 @@
+[Unit]
+Description=Produtos e Receita da Pelegrini na VPS
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-produtos-vps
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-produtos-vps/lib:/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+StateDirectory=pelegrini-produtos-vps
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 services/relatorios/servidor.py --somente-produtos --porta 8350 --diretorio %S/pelegrini-produtos-vps --token-file %d/relatorios-token --produtos-sql-credencial %d/sql.json --produtos-porta-tunel 15007
+Restart=on-failure
+RestartSec=8s
+MemoryHigh=1G
+MemoryMax=1536M
+CPUQuota=125%
+TasksMax=50
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

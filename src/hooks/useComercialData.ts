@@ -877,7 +877,7 @@ async function fetchDevolucoesFromStorage(storagePath: string): Promise<Devoluca
   });
 }
 
-async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string, isMaster?: boolean, periodo?: { inicio: string; fim: string }, filialAtiva?: string | null): Promise<ComercialData> {
+async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string, isMaster?: boolean, periodo?: { inicio: string; fim: string }, filialAtiva?: string | null, consultarDevolucoes = true): Promise<ComercialData> {
   // Se módulo comercial não está habilitado, retornar vazio
   if (empresa && !empresa.modulo_comercial) {
     console.log('[Comercial] Módulo não habilitado para esta empresa');
@@ -929,6 +929,8 @@ async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string,
     try {
       const codEmpresaKey = String(codEmpresa ?? '').trim();
       const isPelegrini1004Raw = codEmpresaKey === '1004' || codEmpresaKey === '10041';
+      // Na Pelegrini, o fluxo de pedidos já inclui as devoluções fiscais usadas pela carteira.
+      const buscarDevolucoesSeparadas = !isPelegrini1004Raw || consultarDevolucoes;
       const pedidosPathBase = resolveComercialEndpointPath('pedidos', empresa, filialAtiva);
       const devolucoesPathBase = resolveComercialEndpointPath('devolucoes', empresa, filialAtiva);
       const usaVps = !!empresa.usar_vps_intermediaria;
@@ -966,7 +968,9 @@ async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string,
         : (empresa.endpoint_url || '');
       const debugCodBi = codBiParam ? `&cod_empresa_bi=${codBiParam}` : '';
       console.log(`[Comercial] URL final upstream (pedidos): ${debugBase}${pedidosPathBase}?${keyIni}=${dataInicio}&data_fim=${dataFimApi}&page_size=5000${debugCodBi}`);
-      console.log(`[Comercial] URL final upstream (devoluções): ${debugBase}${devolucoesPathBase}?${keyIni}=${dataInicio}&data_fim=${dataFimApi}&page_size=5000${debugCodBi}`);
+      if (buscarDevolucoesSeparadas) {
+        console.log(`[Comercial] URL final upstream (devoluções): ${debugBase}${devolucoesPathBase}?${keyIni}=${dataInicio}&data_fim=${dataFimApi}&page_size=5000${debugCodBi}`);
+      }
 
       const headers = {
         'Content-Type': 'application/json',
@@ -1123,7 +1127,7 @@ async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string,
       // Buscar pedidos e devoluções em paralelo, sem limite de 500 linhas do endpoint
       const [pedidosRes, devolucoesRes] = await Promise.allSettled([
         fetchEndpointPaginated(pedidosPathBase, 'pedidos'),
-        fetchEndpointPaginated(devolucoesPathBase, 'devolucoes'),
+        buscarDevolucoesSeparadas ? fetchEndpointPaginated(devolucoesPathBase, 'devolucoes') : Promise.resolve([]),
       ]);
 
       let rawPedidos: any[] = [];
@@ -1161,7 +1165,9 @@ async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string,
 
       if (devolucoesRes.status === 'fulfilled') {
         rawDevolucoes = devolucoesRes.value;
-        console.log(`[Comercial] Recebidas ${rawDevolucoes.length} devoluções do endpoint`);
+        if (buscarDevolucoesSeparadas) {
+          console.log(`[Comercial] Recebidas ${rawDevolucoes.length} devoluções do endpoint`);
+        }
       } else {
         console.warn('[Comercial] Falha ao buscar devoluções do endpoint (pode não existir)');
       }
@@ -1265,15 +1271,21 @@ async function fetchComercialData(empresa?: Empresa | null, codEmpresa?: string,
   return data;
 }
 
-// Hook para buscar dados do storage
+interface ComercialQueryOptions {
+  enabled?: boolean;
+  keepPreviousData?: boolean;
+  consultarDevolucoes?: boolean;
+}
+
 export function useComercialRawData(
   periodo?: { inicio: string; fim: string },
-  options?: { enabled?: boolean; keepPreviousData?: boolean },
+  options?: ComercialQueryOptions,
 ) {
   const { empresa, codEmpresaAtiva, isLoading: isLoadingEmpresa, isMaster } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
 
   const enabledFlag = options?.enabled !== false;
+  const consultarDevolucoes = !isEmpresa1004Code(codEmpresaAtiva) || options?.consultarDevolucoes !== false;
 
   // Sempre passar período para fetch — usado tanto pelo endpoint quanto
   // pelo complemento de devoluções aplicado em cima do storage.
@@ -1294,9 +1306,10 @@ export function useComercialRawData(
       periodo?.inicio,
       periodo?.fim,
       enabledFlag,
+      consultarDevolucoes,
       isEmpresa1004Code(codEmpresaAtiva) ? RECEITA_1004_RULE_VERSION : 'receita-padrao',
     ],
-    queryFn: async () => fetchComercialData(empresa, codEmpresaAtiva || undefined, isMaster, periodo, filialAtiva),
+    queryFn: async () => fetchComercialData(empresa, codEmpresaAtiva || undefined, isMaster, periodo, filialAtiva, consultarDevolucoes),
     staleTime: 5 * 60 * 1000,
     retry: 1,
     retryDelay: 1500,
@@ -1306,7 +1319,7 @@ export function useComercialRawData(
 }
 
 
-export function useComercialData(filters?: ComercialFilters, options?: { enabled?: boolean; keepPreviousData?: boolean }) {
+export function useComercialData(filters?: ComercialFilters, options?: ComercialQueryOptions) {
   const { codEmpresaAtiva, empresa } = useEmpresaAtiva();
   const { filialAtiva, filialNome } = useFilialSelecionada();
   // Usar o novo hook que busca do Storage/endpoint com filtros de período

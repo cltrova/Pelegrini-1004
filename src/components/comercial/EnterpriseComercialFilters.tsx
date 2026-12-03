@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import {
   EnterpriseFilterBar,
   EnterpriseMultiSelectFilter,
@@ -30,6 +31,7 @@ interface EnterpriseComercialFiltersProps {
   empresas?: string[];
   resultCount?: number;
   showVendedorFilter?: boolean;
+  showFullHistory?: boolean;
   showClienteFilter?: boolean;
   showMarcaFilter?: boolean;
   vendedorFilterVariant1004?: 'default' | 'campanhas';
@@ -51,6 +53,8 @@ const toOptions = (
     label: item.nome,
     description: `#${item.codigo}`,
   }));
+
+const INICIO_HISTORICO_RSYS = '1753-01-01';
 
 const monthOptions: EnterpriseOption[] = COMERCIAL_MESES.map((mes) => ({
   value: mes.value,
@@ -99,6 +103,7 @@ export function EnterpriseComercialFilters({
   empresas = [],
   resultCount,
   showVendedorFilter = false,
+  showFullHistory = false,
   showClienteFilter = false,
   showMarcaFilter = false,
   vendedorFilterVariant1004 = 'default',
@@ -111,12 +116,27 @@ export function EnterpriseComercialFilters({
   presentation,
   hideActiveCount,
 }: EnterpriseComercialFiltersProps) {
-  const summary = getComercialFiltersSummary(appliedFilters, vendedores, clientes)
-    .map((item) => `${item.label}: ${item.value}`)
-    .join(' | ');
-  const activeCount = countActiveFilters(appliedFilters);
+  const historicoAplicado = showFullHistory && appliedFilters.periodo?.inicio === INICIO_HISTORICO_RSYS;
+  const resumo = getComercialFiltersSummary(appliedFilters, vendedores, clientes)
+    .map((item) => `${item.label}: ${item.value}`);
+  if (historicoAplicado) resumo.unshift('Todo o histórico');
+  const summary = resumo.join(' | ');
+  const activeCount = countActiveFilters(appliedFilters) + Number(historicoAplicado);
   const update = (patch: Partial<ComercialFiltersType>) =>
     onPendingFiltersChange({ ...pendingFilters, ...patch });
+  const historico = showFullHistory && (
+    <Button type="button" variant="outline" size="sm"
+      aria-pressed={pendingFilters.periodo?.inicio === INICIO_HISTORICO_RSYS}
+      onClick={() => {
+        const hoje = new Date();
+        update({ anos: [], meses: [],
+          periodo: { inicio: INICIO_HISTORICO_RSYS, fim: computeFimPeriodo(hoje.getFullYear(), hoje.getMonth() + 1) },
+        });
+      }}
+    >
+      Todo o histórico
+    </Button>
+  );
   const updatePeriodo = (nextAnos: string[], nextMeses: string[]) =>
     update({
       anos: nextAnos,
@@ -152,7 +172,7 @@ export function EnterpriseComercialFilters({
             collapsible={false}
             embedded
             empresas={empresas}
-            extraFields={extraFields}
+            extraFields={<>{extraFields}{historico}</>}
             filters={pendingFilters}
             hasChanges={hasChanges}
             hideActions
@@ -204,6 +224,7 @@ export function EnterpriseComercialFilters({
         options={monthOptions}
         values={(pendingFilters.meses || []).map(String)}
       />
+      {historico}
       {showVendedorFilter && (
         <EnterpriseMultiSelectFilter
           allLabel="Todos os vendedores"

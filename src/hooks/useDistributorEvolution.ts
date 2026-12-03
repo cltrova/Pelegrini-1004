@@ -32,16 +32,37 @@ export function buildDistributorEvolutionPath(filters: DistributorEvolutionFilte
   return `/operacional/estoque/evolucao-distribuidores?${params.toString()}`;
 }
 
-async function fetchDistributorEvolution(path: string, empresa: NonNullable<ReturnType<typeof useEmpresaAtiva>['empresa']>) {
+export const distribuidoresPreparados = import.meta.env.VITE_DISTRIBUIDORES_PREPARADOS === 'true';
+
+export function buildPreparedDistributorEvolutionPath(filters: DistributorEvolutionFilters): string {
+  const params = new URLSearchParams({
+    cod_empresa_bi: '1004',
+    inicio: filters.dataInicio,
+    fim: filters.dataFim,
+    marcas: filters.marcas.join(','),
+    operacao_de: String(filters.operacaoFiscalInicial),
+    operacao_ate: String(filters.operacaoFiscalFinal),
+    pedidos_abertos: String(filters.considerarPedidosAbertos),
+    transferencias: String(filters.considerarTransferenciaCompra),
+    imputar_transferencia_venda: String(filters.imputarTransferenciaVenda),
+    formato: 'compacto',
+  });
+  return `/api/operacional/preparado/distribuidores?${params}`;
+}
+
+async function fetchDistributorEvolution(url: string, signal: AbortSignal) {
   const { data } = await supabase.auth.getSession();
-  const response = await fetch(buildApiProxyUrl(empresa, path), {
+  const response = await fetch(url, {
+    signal,
     headers: {
       Authorization: `Bearer ${data.session?.access_token ?? ''}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
     },
   });
   if (!response.ok) {
-    throw new Error(response.status === 404
+    throw new Error(distribuidoresPreparados && response.status === 503
+      ? 'Os dados de distribuidores estão sendo atualizados. Tente novamente em instantes.'
+      : response.status === 404
       ? 'O endpoint de evolução de distribuidores ainda não está disponível na API.'
       : `Não foi possível consultar a evolução dos distribuidores (HTTP ${response.status}).`);
   }
@@ -53,12 +74,12 @@ async function fetchDistributorEvolution(path: string, empresa: NonNullable<Retu
 
 export function useDistributorEvolution(filters: DistributorEvolutionFilters, enabled: boolean) {
   const { empresa } = useEmpresaAtiva();
-  const path = buildDistributorEvolutionPath(filters);
+  const path = distribuidoresPreparados ? buildPreparedDistributorEvolutionPath(filters) : buildDistributorEvolutionPath(filters);
   return useQuery({
     queryKey: ['estoque-evolucao-distribuidores', path],
-    queryFn: () => fetchDistributorEvolution(path, empresa!),
+    queryFn: ({ signal }) => fetchDistributorEvolution(distribuidoresPreparados ? path : buildApiProxyUrl(empresa!, path), signal),
     enabled: enabled && Boolean(empresa),
-    staleTime: 15 * 60 * 1000,
+    staleTime: distribuidoresPreparados ? 0 : 15 * 60 * 1000,
     retry: false,
   });
 }

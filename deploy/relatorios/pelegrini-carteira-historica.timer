@@ -1,0 +1,10 @@
+[Unit]
+Description=Atualiza o histórico preparado da Carteira Pelegrini
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=12s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

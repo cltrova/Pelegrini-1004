@@ -27,6 +27,7 @@ const xlsxState = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/useDistributorEvolution', () => ({
+  distribuidoresPreparados: false,
   useDistributorEvolution: () => queryState,
 }));
 

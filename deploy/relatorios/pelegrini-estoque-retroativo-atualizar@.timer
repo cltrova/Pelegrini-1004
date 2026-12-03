@@ -1,0 +1,11 @@
+[Unit]
+Description=Agendamento do Estoque Retroativo da Pelegrini (%i)
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+RandomizedDelaySec=3s
+
+[Install]
+WantedBy=timers.target

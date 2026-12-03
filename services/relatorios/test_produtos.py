@@ -7,6 +7,8 @@ from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from historico import RelatorioVencido, VersaoTrocada
 from sincronizar_produtos import executar_atualizacoes
@@ -33,14 +35,17 @@ class ProdutosTest(unittest.TestCase):
         return Snapshot(self.origem + timedelta(seconds=version), version, 'database-fork-query')
 
     def test_dirty_documents_remove_old_rows_and_keep_other_kinds(self):
-        self.base.publicar(self.snapshot(1), [registro(7, 1), registro(7, 2, tipo=1, liquido='-2.55'),
-                                            registro(10, 3, vendedor=16)])
+        self.base.publicar(self.snapshot(1), [registro(7, 1) | {'cod_pedido': '70'},
+                                            registro(7, 2, tipo=1, liquido='-2.55'),
+                                            registro(10, 3, vendedor=16) | {'cod_pedido': '100'}])
         primeira = self.base.consultar(None, None, 1, 1)
         self.assertEqual(primeira['total'], 3)
         self.assertEqual(primeira['resumo']['liquido'], Decimal('21.5600'))
         self.assertEqual(set(self.base.documentos_anteriores([1, 2, 3])), {(2, 7), (1, 7), (2, 10)})
 
-        self.base.publicar(self.snapshot(2), [registro(10, 1, liquido='5.1000')],
+        self.base.preparar_painel()
+        outro_dia = date(2026, 11, 25)
+        self.base.publicar(self.snapshot(2), [registro(10, 1, dia=outro_dia, liquido='5.1000') | {'cod_pedido': '101'}],
                           documentos={(2, 7), (2, 10)}, esperado=self.base.estado())
         with self.assertRaises(VersaoTrocada):
             self.base.consultar(None, None, 0, 10, versao=primeira['versao'])
@@ -49,6 +54,10 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(atual['resumo']['liquido'], Decimal('2.5500'))
         self.assertEqual(atual['ranking']['marca'], [('Marca', 2, Decimal('3'), Decimal('2.55'))])
         self.assertEqual(self.base.consultar(None, None, 0, 10, vendedor=16)['total'], 0)
+        detalhes = self.base.consultar_painel(None, None, 0, 50, aba='dashboard-detalhes', mes_grafico='2026-11',
+                                          vendedores=[], busca='', marca='', tipo=2, codigo='')
+        self.assertEqual([(r['dia'], r['realizado'], r['itens']) for r in detalhes['serie_diaria']],
+                         [(date(2026, 11, 24), -2.55, 1), (outro_dia, 5.1, 1)])
 
     def test_no_changes_advance_watermark_and_keep_the_pagination_version(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])
@@ -57,6 +66,175 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(self.base.estado()[0], anterior[0])
         self.assertEqual(self.base.estado()[1], self.snapshot(2).origem)
         self.assertEqual(self.base.estado()[3], 2)
+
+    def test_raw_pages_keep_filtered_count_and_verify_version(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1) | {'cod_cliente': '42'}, registro(8, 2, vendedor=16) | {'cod_cliente': '43'},
+            registro(9, 3, dia=date(2026, 11, 25)) | {'cod_cliente': '42'},
+        ])
+        primeira = self.base.consultar(dia, dia, 0, 5000, vendedor=15, somente_linhas=True)
+        self.assertEqual(set(primeira), {'versao', 'origem', 'total', 'linhas'})
+        self.assertEqual(primeira['total'], 1)
+        self.assertEqual(primeira['linhas'][0]['cod_documento'], 7)
+        self.assertEqual(self.base.consultar(dia, dia, 1, 1, vendedor=15, somente_linhas=True)['linhas'], [])
+        cliente = self.base.consultar(dia, dia, 0, 5000, cliente='42', somente_linhas=True)
+        self.assertEqual(cliente['total'], 1)
+        self.assertEqual(cliente['linhas'][0]['cod_documento'], 7)
+        with self.assertRaises(VersaoTrocada):
+            self.base.consultar(dia, dia, 0, 5000, versao='old', somente_linhas=True)
+        with self.assertRaises(ValueError):
+            self.base.consultar(dia, dia, 0, 5000)
+
+    def test_dashboard_conta_o_periodo_e_limita_a_serie_ao_mes_escolhido(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='30') | {'cod_pedido': '25', 'cod_cliente': 50, 'valorliquidofinal': Decimal('24')},
+            registro(7, 2, liquido='15') | {'cod_pedido': '25', 'cod_cliente': 50},
+            registro(8, 3, tipo=1, liquido='-7') | {'valordevolucao': Decimal('10'), 'num_cfop': '1.411'},
+            registro(9, 4, dia=date(2026, 12, 1), liquido='20', vendedor=16) | {'cod_pedido': '26', 'cod_cliente': 51},
+        ])
+        self.base.preparar_painel()
+        filtros = dict(aba='dashboard', vendedores=[], busca='', marca='', tipo=2, codigo='', mes_grafico='2026-11')
+        painel = self.base.consultar_painel(None, None, 0, 50, **filtros)
+        self.assertEqual(painel['indicadores'], {
+            'itens': 4, 'clientes': 3, 'pedidos': 2, 'receita_itens': 58, 'devolucoes_itens': 7,
+        })
+        self.assertEqual([(r['codigo'], r['itens']) for r in painel['vendedores']], [('15', 3), ('16', 1)])
+        self.assertEqual([(r['dia'], r['realizado']) for r in painel['serie_diaria']], [(dia, 29)])
+        detalhes = self.base.consultar_painel(None, None, 0, 50, **{**filtros, 'aba': 'dashboard-detalhes'})
+        self.assertEqual([(r['dia'], r['realizado'], r['itens']) for r in detalhes['serie_diaria']],
+                         [(dia, 29, 3), (date(2026, 12, 1), 20, 1)])
+        devolucoes = self.base.consultar_painel(None, None, 0, 50, **filtros, movimento=1)
+        self.assertEqual(devolucoes['serie_diaria'][0]['realizado'], -10)
+        cliente = self.base.consultar_painel(None, None, 0, 50, **filtros, cliente='50')
+        self.assertEqual(cliente['indicadores']['itens'], 2)
+        sem_itens = self.base.consultar_painel(dia, dia, 0, 50, **filtros, cliente='desconhecido')
+        self.assertEqual(sem_itens['indicadores']['clientes'], 0)
+        self.assertEqual(sem_itens['serie_diaria'], [])
+
+    def test_detalhe_vendedor_preserva_itens_e_valores_do_dashboard(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='30') | {'cod_pedido': '25', 'cod_cliente': 50, 'cliente': 'Loja',
+                                            'uf': 'SP', 'valorliquidofinal': Decimal('24')},
+            registro(7, 2, liquido='15') | {'cod_pedido': '25', 'cod_cliente': 50, 'cliente': 'Loja', 'uf': 'SP'},
+            registro(8, 3, tipo=1, liquido='-7') | {'valordevolucao': Decimal('-10')},
+            registro(9, 4, vendedor=16) | {'cod_pedido': '26', 'cod_cliente': 51},
+        ])
+        self.base.preparar_painel()
+        filtros = dict(aba='dashboard-vendedor', vendedores=[], busca='', marca='', tipo=2, codigo='15')
+        detalhe = self.base.consultar_painel(dia, dia, 0, 50, **filtros)
+        self.assertEqual(detalhe['qtdPedidos'], 2)
+        self.assertEqual(detalhe['qtdDevolucoes'], 1)
+        self.assertEqual(detalhe['totalDevolucoes'], 10)
+        self.assertEqual(detalhe['qtdClientes'], 1)
+        self.assertEqual(detalhe['diasAtivos'], 1)
+        self.assertEqual(detalhe['melhorDia'], (dia, 39))
+        self.assertEqual(detalhe['topClientes'], [{'nome': 'Loja', 'uf': 'SP', 'valor': 39, 'pedidos': 2}])
+        self.assertEqual(detalhe['topUFs'], [{'uf': 'SP', 'valor': 39}])
+        sem_venda = self.base.consultar_painel(dia, dia, 0, 50, **filtros, movimento=1)
+        self.assertEqual(sem_venda['qtdPedidos'], 0)
+        self.assertEqual(sem_venda['qtdDevolucoes'], 1)
+        self.assertEqual(sem_venda['topClientes'], [])
+        self.assertIsNone(sem_venda['melhorDia'])
+
+    def test_dashboard_resume_ajustes_da_receita_oficial_por_filial(self):
+        filtros = dict(aba='dashboard', vendedores=[], busca='', marca='', tipo=2, codigo='')
+        dia = date(2026, 6, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(246509, 2176384, dia=dia, vendedor=0, liquido='100') | {
+                'cod_pedido': '529460', 'num_nf': '177852',
+            },
+            registro(7, 1, dia=dia, vendedor=63, liquido='50') | {'cod_pedido': '50'},
+            registro(8, 2, dia=dia, vendedor=63, liquido='30') | {'cod_pedido': '51', 'num_cfop': '6.933'},
+            registro(9, 3, dia=dia, vendedor=15, liquido='-8', tipo=1) | {'cod_pedido': '50'},
+        ])
+        self.base.preparar_painel()
+        painel_ct = self.base.consultar_painel(dia, dia, 0, 1, **filtros)
+        ct = painel_ct['ajustes_receita']
+        self.assertEqual(
+            [(v['codigo'], v['pedidos'], v['devolucoes']) for v in painel_ct['vendedores_receita']],
+            [('15', 0, 8), ('63', 2, 0)],
+        )
+        self.assertEqual(ct['cfop_6933'], [{'codigo': '63', 'valor': 30}])
+        self.assertEqual(ct['detalhes'], [{
+            'codigo': '63', 'nome': 'FABIO R', 'total': 150, 'devolucoes': 0, 'qtdFat': 3, 'corrigido': 100,
+        }])
+        nova_data = date(2026, 6, 25)
+        self.assertEqual(self.base.consultar_painel(nova_data, nova_data, 0, 1, **filtros)['ajustes_receita'],
+                         {'cfop_6933': [], 'detalhes': []})
+        self.base.publicar(self.snapshot(2), [], documentos={(2, 8)}, esperado=self.base.estado())
+        atualizado = self.base.consultar_painel(dia, dia, 0, 1, **filtros)['ajustes_receita']
+        self.assertEqual(atualizado['cfop_6933'], [])
+        self.assertEqual(atualizado['detalhes'], ct['detalhes'])
+
+        with closing(Produtos(self.base.diretorio, '10041')) as chevrolet:
+            chevrolet.publicar(self.snapshot(1), [
+                registro(31, 11, filial=2, dia=dia, vendedor=59, liquido='100') | {
+                    'codempresa_bi': 10041, 'cod_pedido': '101', 'vendedor': 'VENDEDOR 59',
+                },
+                registro(32, 12, filial=2, dia=dia, vendedor=59, tipo=1, liquido='-8') | {
+                    'codempresa_bi': 10041, 'vendedor': 'VENDEDOR 59',
+                },
+                registro(33, 13, filial=2, dia=dia, vendedor=59) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '102', 'num_cfop': '5.933',
+                },
+                registro(34, 14, filial=2, dia=dia, vendedor=59) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '103', 'produto': 'Serviços',
+                },
+                registro(35, 15, filial=2, dia=dia, vendedor=45) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '104', 'vendedor': 'FERNANDO M CCH',
+                },
+                registro(36, 16, filial=2, dia=dia, vendedor=9) | {
+                    'codempresa_bi': 10041, 'cod_pedido': '105',
+                },
+            ])
+            chevrolet.preparar_painel()
+            painel_cch = chevrolet.consultar_painel(dia,dia,0,1,**filtros)
+            cch = painel_cch['ajustes_receita']
+            self.assertEqual([(v['codigo'], v['pedidos']) for v in painel_cch['vendedores_receita']],
+                             [('34', 1), ('59', 1)])
+            chevrolet.publicar(self.snapshot(2), [], documentos={(1, 32)}, esperado=chevrolet.estado())
+            cch_atualizado = chevrolet.consultar_painel(dia,dia,0,1,**filtros)['ajustes_receita']
+            chevrolet.publicar(self.snapshot(3), [
+                registro(33, 13, filial=2, dia=dia, vendedor=59) | {'codempresa_bi': 10041, 'cod_pedido': '102'},
+            ], documentos={(2, 33)}, esperado=chevrolet.estado())
+            painel_atualizado = chevrolet.consultar_painel(dia,dia,0,1,**filtros)
+            self.assertEqual([(v['codigo'], v['pedidos']) for v in painel_atualizado['vendedores_receita']],
+                             [('34', 1), ('59', 2)])
+        self.assertEqual(cch, {'cfop_6933': [], 'detalhes': [{
+            'codigo': '59', 'nome': 'VENDEDOR 59', 'total': 92, 'devolucoes': 8, 'qtdFat': 0, 'corrigido': 0,
+        }]})
+        self.assertEqual(cch_atualizado['detalhes'][0]['total'], 100)
+
+    def test_exporta_recorte_ordenado_em_abas_sem_gerar_formulas(self):
+        dia = date(2026, 11, 24)
+        self.base.publicar(self.snapshot(1), [
+            registro(7, 1, liquido='20') | {'cod_pedido': '25'},
+            registro(8, 2, tipo=1, liquido='-7') | {'cliente': '=1+2'},
+            registro(9, 3, liquido='15') | {'cod_pedido': '26'},
+            registro(10, 4, dia=date(2026, 11, 25)) | {'cod_pedido': '27'},
+        ])
+        self.base.preparar_painel()
+        destino = self.base.diretorio / 'receita.xlsx'
+        versao = self.base.estado()[0]
+        with self.assertRaises(VersaoTrocada):
+            self.base.exportar_receita(destino, dia, dia, versao='anterior', vendedores=[])
+        self.assertFalse(destino.exists())
+        with patch('receita_excel.LINHAS_POR_ABA', 2):
+            exportado = self.base.exportar_receita(destino, dia, dia, versao=versao, vendedores=[],
+                                                   ordem='valor_total', direcao='asc')
+        self.assertEqual((exportado['total'], exportado['versao']), (3, versao))
+        ns = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        with ZipFile(destino) as xlsx:
+            abas = [ElementTree.fromstring(xlsx.read(f'xl/worksheets/sheet{n}.xml')) for n in (1, 2)]
+        self.assertEqual([len(aba.findall('.//x:row', ns)) for aba in abas], [3, 2])
+        valores = [Decimal(c.find('x:v', ns).text) for aba in abas for c in aba.findall('.//x:c', ns)
+                   if c.attrib['r'].startswith('I') and c.find('x:v', ns) is not None]
+        self.assertEqual(valores, [Decimal('-7'), Decimal('15'), Decimal('20')])
+        self.assertIsNone(abas[0].find('.//x:f', ns))
+        self.assertIn('=1+2', [element.text for element in abas[0].findall('.//x:t', ns)])
 
     def test_wrong_scope_failed_import_and_expiration(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])
@@ -106,7 +284,7 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(self.base.consultar(None, None, 0, 1)['total'], 2)
 
     def test_painel_preserva_devolucoes_paginacao_busca_e_atualizacao_dos_totais(self):
-        entrada = {'cod_pedido': '38', 'num_nf': '7740', 'cliente': 'Oficina União',
+        entrada = {'cod_pedido': '38', 'num_nf': '7740', 'cod_cliente': '98', 'cliente': 'Oficina União',
                    'vendedor': 'Pessoa de teste'}
         venda_a = registro(11, 1, liquido='30') | entrada
         venda_b = registro(12, 2, liquido='20') | entrada | {'cod_produto': '456', 'produto': 'Outra peça'}
@@ -140,6 +318,17 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(devolucoes['total'], 2)
         self.assertEqual(devolucoes['linhas'][0]['receita'], -7)
         self.assertEqual(ler('resumo', offset=1, limit=1, tipo=1)['linhas'][0]['receita'], -6.25)
+        receita = ler('receita', limit=1, busca='oficina união', ordem='valor_total', direcao='asc')
+        self.assertEqual((receita['todos'], receita['pedidos'], receita['devolucoes'], receita['total']), (4, 2, 2, 4))
+        self.assertEqual(receita['receita'], Decimal('36.75'))
+        self.assertEqual(receita['linhas'][0]['valor_total'], Decimal('-7'))
+        selecionada = ler('receita', offset=1, limit=1, movimento=2, busca='7740', ordem='valor_total', direcao='desc')
+        self.assertEqual((selecionada['total'], selecionada['receita']), (2, Decimal('50')))
+        self.assertEqual(selecionada['linhas'][0]['valor_total'], Decimal('20'))
+        self.assertEqual(selecionada['linhas'][0]['filial_codigo'], 1)
+        base_devolucoes = ler('receita', cliente='98', tipo_base=1, movimento=2)
+        self.assertEqual((base_devolucoes['todos'], base_devolucoes['total'], base_devolucoes['linhas']), (2, 0, []))
+        self.assertEqual(ler('receita', busca='inexistente')['linhas'], [])
         self.assertEqual(ler('produto', codigo='123')['pedidos'], 1)
         self.assertEqual(ler('marcas', vendedores=['16'])['totalSkus'], 0)
         old = self.base.estado()

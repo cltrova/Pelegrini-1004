@@ -36,12 +36,13 @@ def capturar(arquivo, empresa, credencial, tunel, tamanho=2000):
                 nome_externo TEXT, valor TEXT, margem TEXT, telefone1 TEXT, telefone2 TEXT, email TEXT);
         ''')
         destino.execute("CREATE TABLE IF NOT EXISTS progresso(proximo INTEGER, ultimo INTEGER)")
+        observado_em = datetime.now(timezone.utc)
         cursor.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
             SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
             SELECT DB_NAME(),SYSUTCDATETIME(),CHANGE_TRACKING_CURRENT_VERSION(),
                 CONVERT(varchar(36),database_guid),CONVERT(varchar(36),recovery_fork_guid)
             FROM sys.database_recovery_status WHERE database_id=DB_ID()''')
-        banco, instante, versao, guid, fork = cursor.fetchone()
+        banco, _, versao, guid, fork = cursor.fetchone()
         esperado = {'1004': 'RSYS2003_CT', '10041': 'RSYS2003_PELEGRINI'}[empresa]
         if banco != esperado or None in (versao, guid, fork):
             raise ValueError('Identidade da origem inválida')
@@ -67,7 +68,7 @@ def capturar(arquivo, empresa, credencial, tunel, tamanho=2000):
         if not salvo:
             with destino:
                 destino.execute('INSERT INTO estado VALUES (?,?,?,?,?)', (
-                    empresa, filial, versao, identidade, instante.replace(tzinfo=timezone.utc).isoformat(),
+                    empresa, filial, versao, identidade, observado_em.isoformat(),
                 ))
                 destino.execute('INSERT INTO progresso VALUES (?,?)', (int(minimo or 0), int(maximo or -1)))
         proximo, ultimo = destino.execute('SELECT proximo,ultimo FROM progresso').fetchone()

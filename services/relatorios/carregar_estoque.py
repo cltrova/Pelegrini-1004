@@ -1,7 +1,7 @@
 """Carrega uma cópia parcial e retomável; ela não é exposta ao portal."""
 import argparse
 from contextlib import closing
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from time import sleep
 
@@ -16,17 +16,23 @@ DEPENDENCIAS = tuple(dict.fromkeys(('MovEstoque', 'Produtos', 'Grupos', 'Marcas'
 PROJECAO = 'estoque-movimentos-r18-v2'
 
 
-def iniciar_leitura(cursor, empresa, anterior=None):
+def iniciar_leitura(cursor, empresa, anterior=None, *, dependencias=DEPENDENCIAS, projecao=PROJECAO):
+    observado_em = datetime.now(timezone.utc)
     cursor.execute('''SET NOCOUNT ON; SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 2000;
         SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION;
         SELECT DB_NAME(), SYSUTCDATETIME(), CHANGE_TRACKING_CURRENT_VERSION(),
                CONVERT(varchar(36),database_guid), CONVERT(varchar(36),recovery_fork_guid)
         FROM sys.database_recovery_status WHERE database_id=DB_ID()''')
-    banco, instante, versao, guid, fork = cursor.fetchone()
+    banco, _, versao, guid, fork = cursor.fetchone()
     if banco != ESCOPOS[empresa].banco or versao is None or not guid or not fork:
         raise ValueError('Banco ou Change Tracking de estoque indisponível')
-    identidade = f'{guid}:{fork}:{PROJECAO}'
-    nomes = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{nome}'))" for nome in DEPENDENCIAS)
+    identidade = f'{guid}:{fork}:{projecao}'
+    validar_ancora(cursor, identidade, versao, anterior, dependencias)
+    return identidade, versao, observado_em
+
+
+def validar_ancora(cursor, identidade, versao, anterior, dependencias):
+    nomes = ','.join(f"CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID('dbo.{nome}'))" for nome in dependencias)
     cursor.execute('SELECT ' + nomes)
     minimos = cursor.fetchone()
     ancora = anterior['watermark'] if anterior else versao
@@ -34,7 +40,6 @@ def iniciar_leitura(cursor, empresa, anterior=None):
         minimo is None or not 0 <= minimo <= ancora <= versao for minimo in minimos
     ):
         raise ValueError('A origem ou a retenção do Change Tracking mudou durante a captura')
-    return identidade, versao, instante.replace(tzinfo=timezone.utc)
 
 
 def carregar(empresa, diretorio, credencial, porta_tunel, *, pausa=2.0, max_lotes=None):

@@ -104,11 +104,6 @@ describe('buildCotacoesExcelRows', () => {
       Observacao: '',
     }]);
   });
-
-  it('exports the real ERP lost-sale status', () => {
-    const perda = { ...row, status: 'venda_perdida' as const };
-    expect(buildCotacoesExcelRows('perdidas', [perda])[0].Status).toBe('Venda perdida');
-  });
 });
 
 describe('exportCotacoesExcel', () => {

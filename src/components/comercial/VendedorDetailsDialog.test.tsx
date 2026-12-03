@@ -15,7 +15,7 @@ vi.mock('@/hooks/useEmpresaAtiva', () => ({
 }));
 
 describe('VendedorDetailsDialog', () => {
-  it('usa a identidade visual compartilhada mesmo na empresa 1005', () => {
+  it('exibe o resumo preparado no layout compartilhado sem os itens brutos', () => {
     render(
       <VendedorDetailsDialog
         vendedor={{
@@ -35,6 +35,15 @@ describe('VendedorDetailsDialog', () => {
         ranking={1}
         pedidos={[]}
         devolucoes={[]}
+        detalhePreparado={{
+          dados: {
+            qtdPedidos: 3, qtdDevolucoes: 1, qtdClientes: 1, diasAtivos: 2, totalDevolucoes: 30,
+            topClientes: [{ nome: 'Cliente preparado', valor: 250, pedidos: 3, uf: 'SP' }],
+            topUFs: [{ uf: 'SP', valor: 250 }], melhorDia: ['2026-12-01', 200],
+          },
+          falhou: false,
+          tentarNovamente: vi.fn(),
+        }}
         diasUteisNoMes={22}
         diasUteisDecorridos={11}
         open
@@ -46,6 +55,7 @@ describe('VendedorDetailsDialog', () => {
     expect(dialog).toHaveClass('commercial-vendedor-dialog', 'rounded-none');
     expect(dialog.getAttribute('style')).not.toContain('background');
     expect(screen.getByText('RAFAEL')).toBeInTheDocument();
+    expect(screen.getByText('Cliente preparado')).toBeInTheDocument();
   });
 
   it('preserva o slot de 14px e a margem do ícone durante a análise', async () => {

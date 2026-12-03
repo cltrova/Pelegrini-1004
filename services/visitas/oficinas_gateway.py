@@ -1,5 +1,6 @@
 """Rota de Oficinas para instalações onde o RSYS fornece o histórico por HTTP."""
 import logging
+import os
 import re
 from contextlib import closing
 from datetime import date
@@ -17,6 +18,7 @@ from oficinas import (FiltroSituacao, PaginaCadastroOficinas, PaginaOficinas, ca
 
 HISTORICO_LIMITE = 100
 HISTORICO_TIMEOUT = 22
+VISITAS_API_PORT = int(os.getenv("VISITAS_API_PORT", "15005"))
 # Uma página pode conter os textos de avaliação de todos os relatórios.
 HISTORICO_MAX_BYTES = 24 * 1024 * 1024
 COOKIE_VISITAS = "pelegrini_visitas"
@@ -69,7 +71,7 @@ def consultar_rsys(caminho: str, credencial: dict[str, str], prazo: float, max_b
     restante = prazo - monotonic()
     if restante <= 0:
         raise TimeoutError
-    with closing(HTTPConnection("127.0.0.1", 15005, timeout=min(10, restante))) as conexao:
+    with closing(HTTPConnection("127.0.0.1", VISITAS_API_PORT, timeout=min(10, restante))) as conexao:
         conexao.request("GET", caminho, headers={**credencial, "Accept": "application/json"})
         resposta = conexao.getresponse()
         if resposta.status == 401:

@@ -1,0 +1,11 @@
+[Unit]
+Description=Agenda a atualização de Vendas Perdidas da Pelegrini (%i)
+
+[Timer]
+OnActiveSec=2s
+OnUnitInactiveSec=14s
+RandomizedDelaySec=2s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

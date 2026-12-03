@@ -1,0 +1,22 @@
+[Unit]
+Description=Atualiza a Carteira histórica da Chevrolet na VPS
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/pelegrini-pedidos-faturados
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-estoque-retroativo-carga:/opt/pelegrini-relatorios-homologacao/lib
+StateDirectory=pelegrini-pedidos-faturados
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 preparar_carteira_historica.py %S/pelegrini-pedidos-faturados --carteira-chevrolet
+TimeoutStartSec=90
+CPUQuota=100%
+MemoryMax=1200M
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

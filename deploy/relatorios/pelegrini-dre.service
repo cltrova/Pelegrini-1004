@@ -1,0 +1,29 @@
+[Unit]
+Description=Consulta da DRE da Pelegrini na réplica do razão
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-dre
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-relatorios-homologacao/lib
+LoadCredentialEncrypted=relatorios-token:/etc/credstore.encrypted/pelegrini/relatorios-homologacao.cred
+ExecStart=/usr/bin/python3 servidor.py --somente-dre --porta 8340 --diretorio %S/pelegrini-financeiro-carga --token-file %d/relatorios-token
+Restart=on-failure
+RestartSec=8s
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=16
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

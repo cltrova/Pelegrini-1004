@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const testState = vi.hoisted(() => ({
   codEmpresaBi: '1004',
@@ -9,7 +9,8 @@ const testState = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: 1004, api_url: 'https://api.example.com' } }),
+  useEmpresaAtiva: () => ({ empresa: { cod_empresa_bi: 1004, api_url: 'https://api.example.com',
+    vps_cliente_identificador: 'pelegrini' } }),
 }));
 
 vi.mock('@/contexts/FilialSelecionadaContext', () => ({
@@ -29,6 +30,7 @@ import EstoqueRetroativoPage from './EstoqueRetroativoPage';
 
 describe('EstoqueRetroativoPage', () => {
   beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     testState.codEmpresaBi = '1004';
     testState.filialAtiva = 'transmissao';
     vi.clearAllMocks();
@@ -48,6 +50,29 @@ describe('EstoqueRetroativoPage', () => {
     ]), { status: 200 })));
   });
 
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('consulta a réplica autenticada e rejeita uma resposta de outra filial', async () => {
+    vi.stubEnv('VITE_ESTOQUE_RETROATIVO_PREPARADO', '1004');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const headers = { 'X-Data-As-Of': new Date().toISOString() };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 1004, empresa_codigo: 2, descricao: 'FORA DO ESCOPO' }]), { headers }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 1004, empresa_codigo: 1, cod_produto: 5, descricao: 'DA RÉPLICA' }]), { headers }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<EstoqueRetroativoPage />);
+    fireEvent.change(screen.getByLabelText('Data do estoque'), { target: { value: '2026-08-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('atualizado para esta filial');
+    expect(screen.queryByText('FORA DO ESCOPO')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findAllByText('DA RÉPLICA')).not.toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledWith('/api/operacional/preparado/estoque-retroativo?data_estoque=2026-08-31&cod_empresa_bi=1004',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token' }) }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
   it('mostra resumo e resultados compactos depois da consulta', async () => {
     render(<EstoqueRetroativoPage />);
 
@@ -58,6 +83,30 @@ describe('EstoqueRetroativoPage', () => {
     expect(within(screen.getByRole('region', { name: 'Indicadores de estoque' })).getByText('3,00')).toBeInTheDocument();
     expect(screen.getAllByText('KIT EMBREAGEM').length).toBeGreaterThan(0);
     expect(screen.getByRole('searchbox', { name: 'Buscar nos resultados' })).toBeInTheDocument();
+  });
+
+  it('consulta separadamente as filiais físicas da Chevrolet', async () => {
+    vi.stubEnv('VITE_ESTOQUE_RETROATIVO_PREPARADO', 'true');
+    testState.codEmpresaBi = '10041';
+    testState.filialAtiva = 'chevrolet';
+    const headers = { 'X-Data-As-Of': new Date().toISOString() };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 10041, empresa_codigo: 2, cod_produto: 5, descricao: 'ITEM FILIAL 2' }]), { headers }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ CodEmpresa_bi: 10041, empresa_codigo: 3, cod_produto: 7, descricao: 'ITEM FILIAL 3' }]), { headers }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<EstoqueRetroativoPage />);
+
+    fireEvent.change(screen.getByLabelText('Data do estoque'), { target: { value: '2026-08-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    expect(await screen.findAllByText('ITEM FILIAL 2')).not.toHaveLength(0);
+    expect(fetchMock.mock.calls[0][0]).toContain('cod_empresa_bi=10041&cod_empresa=2');
+
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filial da consulta' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Filial 3' }));
+    expect(screen.queryByText('ITEM FILIAL 2')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    expect(await screen.findAllByText('ITEM FILIAL 3')).not.toHaveLength(0);
+    expect(fetchMock.mock.calls[1][0]).toContain('cod_empresa_bi=10041&cod_empresa=3');
   });
 
   it('usa a mesa operacional compartilhada com comandos em uma unica barra', () => {
@@ -171,7 +220,7 @@ describe('EstoqueRetroativoPage', () => {
     expect(alert).toHaveTextContent('Erro 500');
     expect(screen.queryByText('Nenhum item encontrado para a data consultada.')).not.toBeInTheDocument();
 
-    fireEvent.click(within(alert).getByRole('button', { name: 'Tentar novamente' }));
+    fireEvent.click(within(viewport).getByRole('button', { name: 'Tentar novamente' }));
     expect(await screen.findByText('Nenhum item encontrado para a data consultada.')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(consoleError).toHaveBeenCalledOnce();

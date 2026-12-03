@@ -12,6 +12,7 @@ const formatCurrency = (v: number) =>
 
 interface Props {
   giroData: GiroRecord[];
+  alertasPreparados?: ProductTrend[];
 }
 
 function MiniSparkline({ data }: { data: { month: string; qty: number }[] }) {
@@ -26,13 +27,14 @@ function MiniSparkline({ data }: { data: { month: string; qty: number }[] }) {
   );
 }
 
-export function EstoqueTrendAlerts({ giroData }: Props) {
+export function EstoqueTrendAlerts({ giroData, alertasPreparados }: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
   const declining = useMemo(() => {
+    if (alertasPreparados) return alertasPreparados;
     const trends = analyzeSalesTrends(giroData, 3);
     return getDecliningProducts(trends).slice(0, 12);
-  }, [giroData]);
+  }, [giroData, alertasPreparados]);
 
   if (declining.length === 0) return null;
 

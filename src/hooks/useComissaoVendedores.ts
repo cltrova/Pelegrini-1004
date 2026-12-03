@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
@@ -308,6 +309,53 @@ export function buildComissaoSearchParams(filtros: ComissaoFiltros, codBiParam?:
   return params;
 }
 
+export function usarComissoesPreparadas(empresa: string | null | undefined) {
+  const flag = import.meta.env.VITE_COMISSOES_PREPARADAS;
+  return (empresa === '1004' || empresa === '10041') && (flag === 'true' || flag === empresa);
+}
+
+export function comissoesPreparadasOptions(
+  codBiParam: string | null | undefined,
+  usuarioId: string | undefined,
+  filtros: ComissaoFiltros | null,
+  enabled: boolean,
+) {
+  return queryOptions({
+    queryKey: ['comissoes-preparadas', codBiParam, usuarioId, filtros],
+    enabled: !!usuarioId && !!filtros && enabled,
+    staleTime: 20_000,
+    refetchInterval: 32_000,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      if (!filtros || !codBiParam) throw new Error('Informe o período das comissões.');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session || session.user.id !== usuarioId) throw new Error('Sessão indisponível para consultar comissões.');
+      const params = new URLSearchParams({ cod_empresa_bi: codBiParam, inicio: filtros.data_ini, fim: filtros.data_fim,
+        deduzir_devolucao: String(filtros.deduzir_devolucao), calcula_st: String(filtros.calcula_st),
+        exibir_margem: String(filtros.exibir_valores_margem) });
+      for (const chave of ['cod_meta', 'vendedor_inicial', 'vendedor_final'] as const) {
+        if (filtros[chave]) params.set(chave, filtros[chave]);
+      }
+      if (filtros.dias_uteis_ate_hoje) params.set('dias_uteis', filtros.dias_uteis_ate_hoje);
+      if (filtros.operacao_fiscal_inicial) params.set('operacao_de',
+        String(Math.min(63, Math.max(0, Math.ceil(num(filtros.operacao_fiscal_inicial))))));
+      if (filtros.operacao_fiscal_final) params.set('operacao_ate',
+        String(Math.min(62, Math.max(-1, Math.floor(num(filtros.operacao_fiscal_final))))));
+      const res = await fetch(`/api/comercial/preparado/comissoes?${params}`, {
+        cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!res.ok) throw new Error(`Comissões: HTTP ${res.status}`);
+      const origem = res.headers.get('X-Data-As-Of');
+      const dados: unknown = await res.json();
+      if (!origem || !origemVigente(origem) || !Array.isArray(dados) || dados.some(row =>
+        !row || String(row.CodEmpresa_bi) !== codBiParam || typeof row.Vendedor !== 'number')) {
+        throw new Error('As comissões ainda não estão atualizadas.');
+      }
+      return { origem, dados: dados as Record<string, unknown>[] };
+    },
+  });
+}
+
 export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled = true) {
   const { empresa, codEmpresaAtiva, usuarioId } = useEmpresaAtiva();
   const { filialAtiva } = useFilialSelecionada();
@@ -316,7 +364,8 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
   const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva);
   const deveExcluirForcaP1004 = deveExcluirForcaPComissao1004(codEmpresaAtiva, filialAtiva);
   const flag = import.meta.env.VITE_PEDIDOS_ABERTOS_PREPARADOS;
-  const preparada = empresa?.vps_cliente_identificador === 'pelegrini' && !!codBiParam &&
+  const integral = usarComissoesPreparadas(codBiParam);
+  const preparada = !integral && empresa?.vps_cliente_identificador === 'pelegrini' && !!codBiParam &&
     ['1004', '10041'].includes(codBiParam) && (flag === 'true' || flag === codBiParam);
   const totaisPreparados = useQuery({
     queryKey: ['pedidos-abertos-preparados', codBiParam, usuarioId, filtros?.data_ini, filtros?.data_fim,
@@ -328,10 +377,16 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
     retry: 1,
   });
   const origemVigenteDosPedidos = useOrigemVigente(totaisPreparados.data?.origem);
+  const comissoesPreparadas = useQuery(comissoesPreparadasOptions(codBiParam, usuarioId, filtros, integral && enabled));
+  const origemVigenteDasComissoes = useOrigemVigente(comissoesPreparadas.data?.origem);
+  const linhasPreparadas = useMemo(() => comissoesPreparadas.data?.dados.map(row => mapComissaoLinha({
+    ...row, margem: row.MargemVenda, devolucao: row.DevolucaoSemST,
+  })).filter(linha => !deveExcluirForcaP1004 || !comissaoLinhaPertenceForcaP1004(linha)),
+  [comissoesPreparadas.data, deveExcluirForcaP1004]);
 
   const consulta = useQuery({
     queryKey: ['comissao-vendedores', codEmpresaAtiva, filialAtiva, usuarioId, filtros, preparada],
-    enabled: !!empresa && !!filtros && enabled,
+    enabled: !integral && !!empresa && !!filtros && enabled,
     staleTime: 5 * 60 * 1000,
     queryFn: async (): Promise<ComissaoLinha[]> => {
       if (!filtros) return [];
@@ -380,6 +435,11 @@ export function useComissaoVendedores(filtros: ComissaoFiltros | null, enabled =
       }
     },
   });
+  if (integral) return {
+    ...comissoesPreparadas,
+    data: origemVigenteDasComissoes ? linhasPreparadas : [],
+    error: comissoesPreparadas.error ?? (origemVigenteDasComissoes ? null : new Error('As comissões aguardam atualização.')),
+  };
   if (!preparada) return consulta;
   const totais = origemVigenteDosPedidos ? totaisPreparados.data?.totais : undefined;
   return {
