@@ -1,4 +1,4 @@
-import { useCallback, useState, useMemo, type ReactNode } from 'react';
+import { useCallback, useState, useMemo, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -128,6 +128,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [visibleCount, setVisibleCount] = useState(50);
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  const analysisTrigger = useRef<HTMLButtonElement>(null);
   const [referenceNow] = useState(() => new Date());
   const productIdentity = useCallback((record: { cod_empresa_bi?: number; cod_empresa?: number; cod_produto: number }) => {
     return giroProductKey(
@@ -324,14 +325,15 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
     <section aria-label="Giro de estoque" className="operational-giro flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <EstoqueToolbar aria-label="Comandos do giro de estoque">
         {toolbarContent}
-        <Button aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => { onRequestFull?.(); alternarAnalise(true); }} type="button" variant="outline">
+        <Button ref={analysisTrigger} aria-label="Abrir analise de giro" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => { onRequestFull?.(); alternarAnalise(true); }} type="button" variant="outline">
           <BarChart3 aria-hidden="true" className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Analise de giro</span>
         </Button>
       </EstoqueToolbar>
 
       <Sheet onOpenChange={alternarAnalise} open={analysisOpen}>
-        <SheetContent className="operational-overlay w-[min(96vw,48rem)] overflow-x-hidden overflow-y-auto p-0 sm:max-w-3xl" side="right">
+        {analysisOpen && <SheetContent className="operational-overlay w-[min(96vw,48rem)] overflow-x-hidden overflow-y-auto p-0 sm:max-w-3xl" side="right"
+          onCloseAutoFocus={event => { event.preventDefault(); analysisTrigger.current?.focus(); }}>
           <SheetHeader className="border-b border-border px-4 py-3 pr-12 text-left">
             <SheetTitle>Analise de giro</SheetTitle>
             <SheetDescription>Tendencia mensal e produtos que merecem acompanhamento.</SheetDescription>
@@ -496,7 +498,7 @@ export function GiroEstoqueTab({ giroData, estoqueData, filters, onStatusFilterC
               </section>
             </div>
           </div>}
-        </SheetContent>
+        </SheetContent>}
       </Sheet>
 
       <GiroManagementPanel
