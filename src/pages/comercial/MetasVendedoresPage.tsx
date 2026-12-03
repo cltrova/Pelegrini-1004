@@ -131,6 +131,7 @@ export default function MetasVendedoresPage() {
     } catch { return 'visao-geral'; }
   });
   
+  const abaMetasDiarias = isPelegriniPage && activeTab === 'metas-diarias';
   const [pendingFilters, setPendingFilters] = useState<ComercialFiltersType | undefined>(
     () => getDefaultFiltersForEmpresa(codEmpresaAtiva),
   );
@@ -206,7 +207,7 @@ export default function MetasVendedoresPage() {
   const detalheVendedor = useDetalheVendedorPreparado(detalheEmpresa, filtrosAplicadosParaDados, detalheCodigo);
   const carregarDetalheLegado = !!vendedorDetalhe && !detalheEmpresa;
   const { vendedoresPerformance, pedidos, devolucoes, kpis, periodoDisponivel, vendedoresDisponiveis, isLoading, isFetching: isCommercialDataFetching, error } = useComercialData(filtrosAplicadosParaDados, {
-    enabled: !usarPedidosPreparados || carregarDetalheLegado,
+    enabled: !abaMetasDiarias && (!usarPedidosPreparados || carregarDetalheLegado),
     keepPreviousData: !usarPedidosPreparados,
   });
 
@@ -246,6 +247,7 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutos1004,
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
+    enabled: abaMetasDiarias ? false : undefined,
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: carregarDetalheLegado ? undefined : vendedoresPreparados,
@@ -259,6 +261,7 @@ export default function MetasVendedoresPage() {
     isFetching: isFetchingProdutosTotalizadores1004,
     error: errorProdutosTotalizadores1004,
   } = useComercialProdutos(filtrosTotalizadores1004, {
+    enabled: abaMetasDiarias ? false : undefined,
     keepPreviousData: true,
     ajustesReceita: painelAtual?.ajustes_receita,
     vendedoresReceitaPreparados: vendedoresPreparados,
@@ -274,7 +277,7 @@ export default function MetasVendedoresPage() {
     filtrosTotalizadores1004?.periodo,
     null,
     {
-      enabled: isEmpresa10041Page && !usarPedidosPreparados,
+      enabled: !abaMetasDiarias && isEmpresa10041Page && !usarPedidosPreparados,
       keepPreviousData: true,
     },
   );
@@ -306,7 +309,7 @@ export default function MetasVendedoresPage() {
     || (isFiltroProdutosRequired && (isLoadingVendedoresFiltro1004 || isFetchingVendedoresFiltro1004));
   const branchKey = String(filialAtiva ?? '').trim() || 'sem-filial';
   const dataScopeKey = codEmpresaNorm ? `${codEmpresaNorm}:${branchKey}` : '';
-  if (!isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
+  if (!abaMetasDiarias && !isLoadingEmpresa && codEmpresaNorm && !isCompanyDataPending && !companyDataError) {
     resolvedScopeRef.current = dataScopeKey;
   }
   const hasResolvedData = resolvedScopeRef.current === dataScopeKey && dataScopeKey !== '';
@@ -629,14 +632,14 @@ export default function MetasVendedoresPage() {
   }
 
   const showInitialLoading = isLoadingEmpresa ||
-    (!blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
+    (!abaMetasDiarias && !blockingCompanyDataError && (!hasResolvedData || (usarPedidosPreparados && consultaPedidos.isPending)));
   const isRefreshing = isAppliedDataPending && hasResolvedData;
 
   if (showInitialLoading) {
     return <LoadingState message="Carregando visão comercial" variant="content" className="min-h-0 flex-1" />;
   }
 
-  if (blockingCompanyDataError) {
+  if (!abaMetasDiarias && blockingCompanyDataError) {
     return <ErrorState message="Erro ao carregar dados comerciais" />;
   }
 

@@ -189,6 +189,18 @@ describe('MetasVendedoresPage commercial dashboard', () => {
     vi.mocked(useIsFetching).mockImplementation(() => fetchingState.value);
   });
 
+  it('abre Metas Diárias sem iniciar as consultas da Visão Geral', () => {
+    sessionStorage.setItem('comercial:metas:tab', 'metas-diarias');
+    vi.mocked(useComercialData).mockReturnValue({ ...comercialData,
+      error: new Error('Visão Geral indisponível') } as ReturnType<typeof useComercialData>);
+    render(<MetasVendedoresPage />);
+
+    expect(screen.getByRole('tab', { name: 'Metas', selected: true })).toBeInTheDocument();
+    expect(vi.mocked(useComercialData).mock.calls[0]?.[1]?.enabled).toBe(false);
+    expect(chamadasProdutos.mock.calls[0]?.[1]?.enabled).toBe(false);
+    expect(chamadasProdutos.mock.calls[1]?.[1]?.enabled).toBe(false);
+  });
+
   it('aplica as classes semanticas ao dashboard e a faixa de abas', async () => {
     render(<main aria-label="Modulo comercial"><MetasVendedoresPage /></main>);
 
