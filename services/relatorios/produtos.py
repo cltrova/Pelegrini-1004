@@ -229,6 +229,8 @@ class Produtos:
                         self._preparar_historico(db)
                     if self._painel and (documentos is None or documentos):
                         produtos_painel.atualizar(db, self.empresa, alterados=bool(documentos))
+                    if self._painel:
+                        produtos_painel.preparar_serie(db, self.empresa)
                     if verificar_idade:
                         verificar_frescor(snapshot.origem)
                     db.execute('DELETE FROM produtos_revisao')

@@ -93,7 +93,7 @@ function paramsDaConsulta(empresa: string | undefined, filtros: ComercialFilters
 
 export type ReceitaLinha = Partial<ProdutoItem> & Pick<ProdutoItem, 'id' | 'tipo' | 'descricao'>;
 
-export type PontoDiarioDashboard = { dia: string; codigo: string | null; nome: string | null; realizado: number };
+export type PontoDiarioDashboard = { dia: string; codigo: string | null; nome: string | null; realizado: number; itens?: number };
 export type AjustesReceitaPelegrini = {
   cfop_6933: { codigo: string; valor: number }[];
   detalhes: { codigo: string; nome: string; total: number; devolucoes: number; qtdFat: number; corrigido: number }[];
@@ -137,10 +137,10 @@ type DashboardProdutos = {
 };
 
 export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undefined,
-  filtros: ComercialFilters | undefined, mes?: string) {
+  filtros: ComercialFilters | undefined, mes?: string, detalhes = false) {
   const { user } = useAuth();
   const params = paramsDaConsulta(empresa, filtros ?? {});
-  params.set('painel', 'dashboard');
+  params.set('painel', detalhes ? 'dashboard-detalhes' : 'dashboard');
   if (mes) params.set('mes_grafico', mes);
   if (filtros?.cliente != null) params.set('cliente', String(filtros.cliente));
   const consulta = params.toString();
@@ -150,6 +150,7 @@ export function useDashboardProdutosPreparados(empresa: '1004' | '10041' | undef
     queryFn: async ({ signal }) => {
       const painel = await carregar<DashboardProdutos>(`${rota}?${consulta}`, user!.id, signal);
       if (!painel.indicadores || !Array.isArray(painel.serie_diaria) ||
+        (detalhes && !painel.serie_diaria.every(ponto => Number.isSafeInteger(ponto.itens) && (ponto.itens ?? 0) > 0)) ||
         !Array.isArray(painel.ajustes_receita?.cfop_6933) || !Array.isArray(painel.ajustes_receita?.detalhes) ||
         !Array.isArray(painel.vendedores_receita) || !painel.vendedores_receita.every(linha =>
           typeof linha.codigo === 'string' && Number.isSafeInteger(linha.pedidos) && Number.isFinite(linha.devolucoes)) ||

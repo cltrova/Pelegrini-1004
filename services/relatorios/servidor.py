@@ -128,7 +128,7 @@ def filtros_painel(params):
     tipo_base = int(params['tipo_base']) if 'tipo_base' in params else None
     mes_grafico = params.get('mes_grafico')
     if mes_grafico is not None:
-        if aba != 'dashboard' or not fullmatch(r'[0-9]{4}-[0-9]{2}', mes_grafico):
+        if aba not in ('dashboard', 'dashboard-detalhes') or not fullmatch(r'[0-9]{4}-[0-9]{2}', mes_grafico):
             raise ValueError('Mês de referência inválido')
         date.fromisoformat(mes_grafico + '-01')
     if (not isinstance(vendedores, list) or len(vendedores) > 64 or
@@ -137,9 +137,10 @@ def filtros_painel(params):
             or movimento not in (None, 1, 2) or (busca_top and aba != 'top')
             or (filtros_receita and aba != 'receita') or ordem not in ORDENS_RECEITA or direcao not in ('asc', 'desc')
             or tipo_base not in (None, 1, 2) or len(cliente) > 64
-            or ('cliente' in params and aba not in ('receita', 'dashboard', 'dashboard-vendedor'))
+            or ('cliente' in params and aba not in ('receita', 'dashboard', 'dashboard-vendedor', 'dashboard-detalhes'))
             or (aba == 'receita' and params.keys() & {'marca', 'tipo', 'codigo'})
-            or (aba == 'dashboard' and params.keys() & {'busca', 'marca', 'tipo', 'codigo'})
+            or (aba in ('dashboard', 'dashboard-detalhes') and params.keys() & {'busca', 'marca', 'tipo', 'codigo'})
+            or (aba == 'dashboard-detalhes' and mes_grafico is None)
             or (aba == 'dashboard-vendedor' and (not fullmatch(r'[0-9]{1,10}', codigo)
                 or params.keys() & {'busca', 'marca', 'tipo'}))
             or (aba == 'produto' and not codigo)):

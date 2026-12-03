@@ -1061,7 +1061,7 @@ describe('PremiumMetasView management signals', () => {
           metaEsperada: 454.55,
         }]}
         pedidos={[
-          { vendedor_codigo: 98, data_faturamento: '2026-06-05', valor_liquido_final: 1000 },
+          { vendedor_codigo: 98, data_faturamento: '2026-06-05', valor_liquido_final: 1000, itens: 7 },
           { vendedor_codigo: 98, data_faturamento: '2026-05-05', valor_liquido_final: 8000 },
         ]}
         kpisGerais={{
@@ -1084,6 +1084,7 @@ describe('PremiumMetasView management signals', () => {
 
     const totalRealizado = screen.getByText('Total Realizado').parentElement!;
     expect(totalRealizado).toHaveTextContent('R$ 1.000,00');
+    expect(screen.getByText('7 vendas')).toBeVisible();
     expect(screen.queryByRole('tablist', { name: 'Detalhes do Dashboard' })).not.toBeInTheDocument();
     const panels = screen.getAllByRole('heading');
     expect(panels.map((panel) => panel.textContent?.trim())).toEqual([

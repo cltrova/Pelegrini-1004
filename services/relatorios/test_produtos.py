@@ -35,14 +35,17 @@ class ProdutosTest(unittest.TestCase):
         return Snapshot(self.origem + timedelta(seconds=version), version, 'database-fork-query')
 
     def test_dirty_documents_remove_old_rows_and_keep_other_kinds(self):
-        self.base.publicar(self.snapshot(1), [registro(7, 1), registro(7, 2, tipo=1, liquido='-2.55'),
-                                            registro(10, 3, vendedor=16)])
+        self.base.publicar(self.snapshot(1), [registro(7, 1) | {'cod_pedido': '70'},
+                                            registro(7, 2, tipo=1, liquido='-2.55'),
+                                            registro(10, 3, vendedor=16) | {'cod_pedido': '100'}])
         primeira = self.base.consultar(None, None, 1, 1)
         self.assertEqual(primeira['total'], 3)
         self.assertEqual(primeira['resumo']['liquido'], Decimal('21.5600'))
         self.assertEqual(set(self.base.documentos_anteriores([1, 2, 3])), {(2, 7), (1, 7), (2, 10)})
 
-        self.base.publicar(self.snapshot(2), [registro(10, 1, liquido='5.1000')],
+        self.base.preparar_painel()
+        outro_dia = date(2026, 11, 25)
+        self.base.publicar(self.snapshot(2), [registro(10, 1, dia=outro_dia, liquido='5.1000') | {'cod_pedido': '101'}],
                           documentos={(2, 7), (2, 10)}, esperado=self.base.estado())
         with self.assertRaises(VersaoTrocada):
             self.base.consultar(None, None, 0, 10, versao=primeira['versao'])
@@ -51,6 +54,10 @@ class ProdutosTest(unittest.TestCase):
         self.assertEqual(atual['resumo']['liquido'], Decimal('2.5500'))
         self.assertEqual(atual['ranking']['marca'], [('Marca', 2, Decimal('3'), Decimal('2.55'))])
         self.assertEqual(self.base.consultar(None, None, 0, 10, vendedor=16)['total'], 0)
+        detalhes = self.base.consultar_painel(None, None, 0, 50, aba='dashboard-detalhes', mes_grafico='2026-11',
+                                          vendedores=[], busca='', marca='', tipo=2, codigo='')
+        self.assertEqual([(r['dia'], r['realizado'], r['itens']) for r in detalhes['serie_diaria']],
+                         [(date(2026, 11, 24), -2.55, 1), (outro_dia, 5.1, 1)])
 
     def test_no_changes_advance_watermark_and_keep_the_pagination_version(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1)])
@@ -95,6 +102,9 @@ class ProdutosTest(unittest.TestCase):
         })
         self.assertEqual([(r['codigo'], r['itens']) for r in painel['vendedores']], [('15', 3), ('16', 1)])
         self.assertEqual([(r['dia'], r['realizado']) for r in painel['serie_diaria']], [(dia, 29)])
+        detalhes = self.base.consultar_painel(None, None, 0, 50, **{**filtros, 'aba': 'dashboard-detalhes'})
+        self.assertEqual([(r['dia'], r['realizado'], r['itens']) for r in detalhes['serie_diaria']],
+                         [(dia, 29, 3), (date(2026, 12, 1), 20, 1)])
         devolucoes = self.base.consultar_painel(None, None, 0, 50, **filtros, movimento=1)
         self.assertEqual(devolucoes['serie_diaria'][0]['realizado'], -10)
         cliente = self.base.consultar_painel(None, None, 0, 50, **filtros, cliente='50')

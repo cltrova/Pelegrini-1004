@@ -65,6 +65,7 @@ export interface PedidoMin {
   data_pedido?: string;
   meta_vendedor?: number;
   tipo?: string;
+  itens?: number;
 }
 
 function getReceitaPedido(p: PedidoMin): number {
@@ -499,7 +500,7 @@ export function PremiumMetasView({
   }, [chartView, dadosGrafico]);
 
   const receitaResumo = totais.valorTotal;
-  const vendasResumo = pedidosNoPeriodo.length;
+  const vendasResumo = pedidosNoPeriodo.reduce((total, linha) => total + (linha.itens ?? 1), 0);
   const clientesResumo = kpisGerais.clientesAtendidos || 0;
   const ticketResumo = kpisGerais.ticketMedio ?? (vendasResumo > 0 ? receitaResumo / vendasResumo : 0);
 

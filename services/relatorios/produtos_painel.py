@@ -9,7 +9,7 @@ from historico import linhas_json
 from vendedores_pelegrini import CCH, VENDEDORES_RECEITA_CCH
 
 ABAS = frozenset(('marcas', 'top', 'categoria', 'sem-giro', 'resumo', 'produto', 'filtros', 'receita',
-                  'dashboard', 'dashboard-vendedor'))
+                  'dashboard', 'dashboard-vendedor', 'dashboard-detalhes'))
 ORDENS_RECEITA = {
     'cod_pedido': 'try_cast(pedido AS BIGINT), pedido',
     'num_nf': 'try_cast(nf AS BIGINT), nf',
@@ -31,6 +31,7 @@ VENDEDOR_CORRIGIDO_CT = '63'
 VENDEDOR_COMPLEMENTAR_CCH = '59'
 # Version the on-disk derived table independently from the RSYS watermark.
 FATOS = 'produtos_painel_fatos_v1'
+SERIE_DIA = 'produtos_dashboard_serie_dia'
 RESUMO = 'produtos_painel_resumo_v2'
 RANKING = 'produtos_painel_ranking_v1'
 CFOP_RECEITA_CT = 'produtos_receita_cfop_6933_v1'
@@ -130,6 +131,7 @@ def preparar(db, empresa):
         db.execute(f'CREATE TABLE IF NOT EXISTS {SERVICOS_RECEITA_CCH} AS {fonte_servicos_receita()}')
     if not painel_pronto:
         gravar_resumo(db)
+    preparar_serie(db, empresa)
 
 
 def fonte_cfop_receita(join=''):
@@ -162,8 +164,13 @@ def fonte_complemento_receita(join=''):
 
 
 def atualizar(db, empresa, *, alterados):
+    dias = None
+    tem_serie = serie_diaria_pronta(db)
     if alterados:
         documentos = '(SELECT DISTINCT documento FROM alterados) a'
+        if tem_serie:
+            dias = [dia for dia, in db.execute(f'''SELECT F.dia FROM {FATOS} F JOIN {documentos} ON a.documento=F.documento
+                UNION SELECT P.dia FROM produtos P JOIN {documentos} ON a.documento=P.documento''').fetchall()]
         db.execute(f'DELETE FROM {FATOS} f USING {documentos} WHERE f.documento=a.documento')
         db.execute(f'INSERT INTO {FATOS} ' + fonte(empresa, f'JOIN {documentos} ON a.documento=p.documento'))
         if empresa == '1004':
@@ -185,6 +192,8 @@ def atualizar(db, empresa, *, alterados):
             db.execute(f'CREATE OR REPLACE TABLE {COMPLEMENTO_RECEITA_CCH} AS {fonte_complemento_receita()}')
             db.execute(f'CREATE OR REPLACE TABLE {SERVICOS_RECEITA_CCH} AS {fonte_servicos_receita()}')
     gravar_resumo(db)
+    if tem_serie:
+        gravar_serie_diaria(db, empresa, dias)
 
 
 def objetos(cursor):
@@ -507,7 +516,94 @@ def ajustes_receita_dashboard(db, empresa, inicio, fim):
     return {'cfop_6933': cfop, 'detalhes': detalhes}
 
 
-def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, *, empresa):
+def intervalos_serie_dashboard(db, empresa, inicio, fim, inicio_mes, fim_mes, detalhes):
+    if not detalhes:
+        desde, ate = max(inicio or inicio_mes, inicio_mes), min(fim or fim_mes, fim_mes)
+        if desde <= ate:
+            yield desde, ate
+        return
+    primeiro, ultimo = db.execute(f'SELECT min(dia),max(dia) FROM {FATOS}').fetchone()
+    if primeiro is None:
+        return
+    desde, ate = max(inicio or primeiro, primeiro), min(fim or ultimo, ultimo)
+    anos = 2 if empresa == '1004' else 1
+    while desde <= ate:
+        limite = min(ate, date(min(desde.year + anos - 1, 9999), 12, 31))
+        yield desde, limite
+        if limite == ate:
+            break
+        desde = date(limite.year + 1, 1, 1)
+
+
+REALIZADO_GRAFICO = '''CASE WHEN tipo=1 THEN -abs(coalesce(nullif(devolucao,0),liquido))
+    ELSE coalesce(nullif(abs(liquido),0),greatest(0,abs(venda)-abs(desconto)))-abs(devolucao) END'''
+
+
+def serie_diaria_pronta(db):
+    return db.execute('SELECT 1 FROM duckdb_tables() WHERE table_name=?', [SERIE_DIA]).fetchone() is not None
+
+
+def preparar_serie(db, empresa):
+    if serie_diaria_pronta(db):
+        return
+    db.execute(f'''CREATE TABLE {SERIE_DIA} (
+        dia DATE, codigo_vendedor VARCHAR, vendedor_nome VARCHAR, tipo TINYINT,
+        realizado DECIMAL(38,4), itens BIGINT
+    )''')
+    gravar_serie_diaria(db, empresa)
+
+
+def valores_serie_dashboard(desde, ate, vendedores, movimento, cliente, dias=None):
+    base, args = base_dashboard(desde, ate, vendedores, movimento, cliente)
+    filtro_dias = ' AND I.dia IN (SELECT unnest(?::DATE[]))' if dias else ''
+    sql = base + f''', valores_grafico AS (
+        SELECT I.dia,I.codigo_vendedor,I.vendedor_nome,I.tipo,
+            coalesce(P.liquido,0) AS liquido, coalesce(P.devolucao,0) AS devolucao,
+            coalesce(P.venda,0) AS venda,
+            coalesce(try_cast(json_extract_string(P.registro,'$.valordescontoitem') AS DECIMAL(26,4)),0) AS desconto
+        FROM itens_dashboard I JOIN produtos P
+            ON P.tipo=I.tipo AND P.documento=I.documento AND P.movimento=I.movimento AND P.dia=I.dia
+        WHERE P.dia>=? AND P.dia<=?{filtro_dias}
+        QUALIFY row_number() OVER (PARTITION BY I.tipo,I.documento,I.movimento ORDER BY P.registro)=1
+    ) '''
+    return sql, [*args, desde, ate, *([dias] if dias else [])]
+
+
+def gravar_serie_diaria(db, empresa, dias=None):
+    if dias == []:
+        return
+    if dias is None:
+        db.execute(f'DELETE FROM {SERIE_DIA}')
+    else:
+        db.execute(f'DELETE FROM {SERIE_DIA} WHERE dia IN (SELECT unnest(?::DATE[]))', [dias])
+    inicio, fim = (min(dias), max(dias)) if dias else (None, None)
+    for desde, ate in intervalos_serie_dashboard(db, empresa, inicio, fim, None, None, True):
+        recorte = [dia for dia in dias if desde <= dia <= ate] if dias else None
+        if recorte == []:
+            continue
+        base, args = valores_serie_dashboard(desde, ate, [], None, None, recorte)
+        db.execute(f'INSERT INTO {SERIE_DIA} ' + base + f'''
+            SELECT dia,codigo_vendedor,vendedor_nome,tipo,sum({REALIZADO_GRAFICO}),count(*)
+            FROM valores_grafico GROUP BY 1,2,3,4''', args)
+
+
+def consultar_serie_preparada(db, inicio, fim, vendedores, movimento, inicio_mes, fim_mes):
+    filtros = ['dia BETWEEN ? AND ?']
+    args = [inicio or date.min, fim or date.max]
+    if vendedores:
+        matches = combina_vendedor("coalesce(codigo_vendedor,'')", 'vendedor_nome', 'v.alvo')
+        filtros.append(f'EXISTS(SELECT 1 FROM unnest(?::VARCHAR[]) v(alvo) WHERE {matches})')
+        args.append(vendedores)
+    if movimento is not None:
+        filtros.append('tipo=?')
+        args.append(movimento)
+    return objetos(db.execute(f'''SELECT min(dia) AS dia,codigo_vendedor AS codigo,min(vendedor_nome) AS nome,
+        sum(realizado) AS realizado,sum(itens) AS itens FROM {SERIE_DIA} WHERE {' AND '.join(filtros)}
+        GROUP BY CASE WHEN dia BETWEEN ? AND ? THEN dia ELSE date_trunc('month',dia) END,codigo_vendedor
+        ORDER BY dia,codigo_vendedor''', [*args, inicio_mes, fim_mes]))
+
+
+def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, *, empresa, detalhes=False):
     base, args = base_dashboard(inicio, fim, vendedores, movimento, cliente)
     indicadores = objetos(db.execute(base + '''SELECT
         GROUPING(codigo_vendedor)=1 AS totalizador, codigo_vendedor AS codigo, min(vendedor_nome) AS nome,
@@ -548,24 +644,19 @@ def consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_gra
     if mes_grafico:
         inicio_mes = date.fromisoformat(mes_grafico + '-01')
         fim_mes = inicio_mes.replace(day=monthrange(inicio_mes.year, inicio_mes.month)[1])
-        desde, ate = max(inicio or inicio_mes, inicio_mes), min(fim or fim_mes, fim_mes)
-        if desde <= ate:
-            base_mes, args_mes = base_dashboard(desde, ate, vendedores, movimento, cliente)
-            serie = objetos(db.execute(base_mes + ''' , valores_grafico AS (
-                SELECT I.dia, I.codigo_vendedor, I.vendedor_nome, I.tipo,
-                    coalesce(P.liquido,0) AS liquido, coalesce(P.devolucao,0) AS devolucao,
-                    coalesce(P.venda,0) AS venda,
-                    coalesce(try_cast(json_extract_string(P.registro,'$.valordescontoitem') AS DECIMAL(26,4)),0) AS desconto
-                FROM itens_dashboard I JOIN produtos P
-                    ON P.tipo=I.tipo AND P.documento=I.documento AND P.movimento=I.movimento AND P.dia=I.dia
-                WHERE P.dia>=? AND P.dia<=?
-                QUALIFY row_number() OVER (PARTITION BY I.tipo,I.documento,I.movimento ORDER BY P.registro)=1
-            )
-            SELECT dia,codigo_vendedor AS codigo,min(vendedor_nome) AS nome,
-                sum(CASE WHEN tipo=1 THEN -abs(coalesce(nullif(devolucao,0),liquido))
-                         ELSE coalesce(nullif(abs(liquido),0),greatest(0,abs(venda)-abs(desconto)))-abs(devolucao)
-                    END) AS realizado
-            FROM valores_grafico GROUP BY dia,codigo_vendedor ORDER BY dia,codigo_vendedor''', [*args_mes, desde, ate]))
+        if detalhes and not cliente and serie_diaria_pronta(db):
+            serie = consultar_serie_preparada(db, inicio, fim, vendedores, movimento, inicio_mes, fim_mes)
+        else:
+            agrupamento = "CASE WHEN dia BETWEEN ? AND ? THEN dia ELSE date_trunc('month',dia) END" if detalhes else 'dia'
+            args_agrupamento = [inicio_mes, fim_mes] if detalhes else []
+            contar_itens = ',count(*) AS itens' if detalhes else ''
+            for desde, ate in intervalos_serie_dashboard(db, empresa, inicio, fim, inicio_mes, fim_mes, detalhes):
+                base_mes, args_mes = valores_serie_dashboard(desde, ate, vendedores, movimento, cliente)
+                serie.extend(objetos(db.execute(base_mes + f'''
+                    SELECT min(dia) AS dia,codigo_vendedor AS codigo,min(vendedor_nome) AS nome{contar_itens},
+                        sum({REALIZADO_GRAFICO}) AS realizado
+                    FROM valores_grafico GROUP BY {agrupamento},codigo_vendedor ORDER BY dia,codigo_vendedor''',
+                    [*args_mes, *args_agrupamento])))
     return {'indicadores': tot, 'vendedores': por_vendedor, 'vendedores_receita': vendedores_receita, 'serie_diaria': serie,
             'ajustes_receita': ajustes_receita_dashboard(db, empresa, inicio, fim)}
 
@@ -636,8 +727,9 @@ def consultar(db, *, aba, empresa, inicio, fim, vendedores, busca, marca, tipo, 
     if aba == 'receita':
         return consultar_receita(db, empresa, inicio, fim, vendedores, cliente, tipo_base, busca.strip().lower(),
                                  movimento, ordem, direcao, limit, offset)
-    if aba == 'dashboard':
-        return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico, empresa=empresa)
+    if aba in ('dashboard', 'dashboard-detalhes'):
+        return consultar_dashboard(db, inicio, fim, vendedores, movimento, cliente, mes_grafico,
+                                  empresa=empresa, detalhes=aba == 'dashboard-detalhes')
     if aba == 'dashboard-vendedor':
         return consultar_dashboard_vendedor(db, empresa, inicio, fim, vendedores, movimento, cliente, codigo)
     base, args = base_painel(inicio, fim, vendedores, movimento)
