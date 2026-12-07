@@ -1,39 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import {
   DollarSign, Target, TrendingUp, TrendingDown, Users, ReceiptText,
-  Trophy, AlertTriangle, Sparkles, MapPin, Calendar, Percent, Package, Crown, Medal, Award
+  Trophy, AlertTriangle, Sparkles, MapPin, Calendar, Percent, Package
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { formatCurrency, formatPercent } from '@/utils/formatters';
+import { formatCurrency, formatNumber, formatPercent } from '@/utils/formatters';
 import { postAiJson } from '@/lib/aiApi';
-import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
-import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { LoadingIndicator } from '@/components/common/LoadingState';
 import type { Pedido, Devolucao } from '@/types/comercial';
 import type { DetalheVendedorPreparado } from '@/hooks/useProdutosPreparados';
 
-/* ─────────── Palette (escopo 1005) ─────────── */
-const C = {
-  bg0: '#070B14',
-  card: '#111827',
-  card2: '#161F32',
-  border: 'rgba(148,163,184,0.10)',
-  text: '#FFFFFF',
-  sub: '#94A3B8',
-  blue: '#3B82F6',
-  green: '#10B981',
-  amber: '#F59E0B',
-  red: '#EF4444',
-  violet: '#8B5CF6',
-};
+import './VendedorDetailsDialog.css';
 
 interface VendedorRow {
   codigo: string | number;
@@ -72,9 +53,7 @@ export function VendedorDetailsDialog({
   vendedor: linha, ranking, pedidos, devolucoes, indicadoresRsys, detalhePreparado,
   diasUteisNoMes, diasUteisDecorridos, open, onOpenChange,
 }: Props) {
-  const { codEmpresaAtiva } = useEmpresaAtiva();
-  const is1005 = String(codEmpresaAtiva ?? '') === '1005';
-  const useSharedLayout = true;
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -224,466 +203,182 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
     : indicadoresRsys?.meta === 0 ? 'Meta não localizada' : 'Indisponível';
   const abertoFormatado = !indicadoresRsys || indicadoresRsys.aberto !== undefined
     ? formatCurrency(vendedor.valorPendente) : indicadoresRsys.abertoCarregando ? 'Consultando…' : 'Indisponível';
-  const cardIndicadores = (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <KPI icon={<DollarSign className="h-4 w-4" />} label="Faturado" value={formatCurrency(vendedor.faturamentoMesAtual)} color="emerald" />
-      <KPI icon={<Target className="h-4 w-4" />} label="Meta" value={metaFormatada} color="primary" />
-      <KPI icon={<Percent className="h-4 w-4" />} label="Atingimento" value={temMeta ? formatPercent(vendedor.percentualMetaFaturado) : '—'} color={temMeta ? vendedor.percentualMetaFaturado >= 100 ? 'emerald' : vendedor.percentualMetaFaturado >= 80 ? 'amber' : 'red' : 'default'} />
-      <KPI icon={<ReceiptText className="h-4 w-4" />} label="Em Aberto" value={abertoFormatado} color="amber" />
-    </div>
-  );
-  if (!stats && detalhePreparado) {
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{vendedor.nome}</DialogTitle>
-            <DialogDescription>
-              {detalhePreparado.falhou ? 'Não foi possível carregar o detalhe do vendedor.' : 'Carregando detalhe do vendedor…'}
-            </DialogDescription>
-          </DialogHeader>
-          {indicadoresRsys && cardIndicadores}
-          {detalhePreparado.falhou && <Button onClick={detalhePreparado.tentarNovamente}>Tentar novamente</Button>}
-        </DialogContent>
-      </Dialog>
-    );
-  }
-  if (!stats) return null;
+  if (!stats && !detalhePreparado) return null;
+  const statusLabel = {
+    acima: 'Acima da meta',
+    proximo: 'Próximo da meta',
+    abaixo: 'Abaixo da meta',
+  }[vendedor.status];
+  const percentual = vendedor.percentualMetaFaturado;
+  const progressoVisual = Math.max(0, Math.min(100, percentual));
+  const toneAtingimento = percentual >= 100 ? 'positive' : percentual >= 80 ? 'warning' : 'negative';
+  const temValorEmAberto = !indicadoresRsys || indicadoresRsys.aberto !== undefined;
 
-  const statusInfo = vendedor.status === 'acima'
-    ? { label: 'Acima da meta', cls: 'bg-emerald-500/20 text-emerald-500 border-emerald-500/30' }
-    : vendedor.status === 'proximo'
-    ? { label: 'Próximo da meta', cls: 'bg-amber-500/20 text-amber-500 border-amber-500/30' }
-    : { label: 'Abaixo da meta', cls: 'bg-red-500/20 text-red-500 border-red-500/30' };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="commercial-vendedor-dialog"
+        closeLabel="Fechar detalhes do vendedor"
+        onOpenAutoFocus={event => {
+          if (!titleRef.current) return;
+          event.preventDefault();
+          titleRef.current.focus({ preventScroll: true });
+        }}
+      >
+        <DialogHeader className="vendedor-dialog-header">
+          <div className="vendedor-dialog-rank" data-podium={ranking <= 3 ? ranking : undefined} aria-label={'Posição ' + ranking + ' no ranking'}>
+            #{ranking}
+          </div>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="vendedor-dialog-title">{vendedor.nome}</DialogTitle>
+          <DialogDescription className="sr-only">Desempenho do vendedor no período selecionado</DialogDescription>
+          {temMeta && <span className="vendedor-dialog-status" data-status={vendedor.status}>{statusLabel}</span>}
+        </DialogHeader>
 
-  // ============ THEMING (escopo 1005) ============
-  if (is1005 && !useSharedLayout) {
-    const rb: { bg: string; color: string; icon: LucideIcon | null } =
-      ranking === 1 ? { bg: `${C.amber}20`, color: C.amber, icon: Crown }
-      : ranking === 2 ? { bg: 'rgba(148,163,184,0.18)', color: C.sub, icon: Medal }
-      : ranking === 3 ? { bg: 'rgba(249,115,22,0.16)', color: '#F97316', icon: Award }
-      : { bg: 'rgba(148,163,184,0.18)', color: C.sub, icon: null };
-    const RbIcon = rb.icon;
-    const stColor = vendedor.status === 'acima' ? C.green : vendedor.status === 'proximo' ? C.amber : C.red;
-    const totalTop5 = stats.topClientes.reduce((s, c) => s + c.valor, 0) || 1;
+        <div className="vendedor-dialog-body" role="region" aria-label="Indicadores do vendedor" tabIndex={0}>
+          {(stats || indicadoresRsys) && (
+            <dl className="vendedor-dialog-grid vendedor-dialog-overview">
+              <KPI icon={DollarSign} label="Faturado" value={formatCurrency(vendedor.faturamentoMesAtual)} tone="positive" />
+              <KPI icon={Target} label="Meta" value={metaFormatada} tone="primary" unavailable={!temMeta} />
+              <KPI icon={Percent} label="Atingimento" value={temMeta ? formatPercent(percentual) : '—'} tone={toneAtingimento} unavailable={!temMeta} />
+              <KPI icon={ReceiptText} label="Em aberto" value={abertoFormatado} tone="warning" unavailable={!temValorEmAberto} />
+            </dl>
+          )}
 
-    // Meta inconsistente no ERP: atingimento absurdo (>500%) ou meta nula
-    const metaInconsistente = vendedor.metaMensal <= 0 || vendedor.percentualMetaFaturado > 500;
-    const metaLabel = metaInconsistente ? 'Não cadastrada' : formatCurrency(vendedor.metaMensal);
-    const atingLabel = metaInconsistente ? '—' : formatPercent(vendedor.percentualMetaFaturado);
-    const metaDiariaLabel = metaInconsistente ? '—' : formatCurrency(vendedor.metaDiaria);
-    const metaEsperadaLabel = metaInconsistente ? '—' : formatCurrency(vendedor.metaEsperada);
-    const diferencaLabel = metaInconsistente ? '—' : formatCurrency(vendedor.diferenca);
-
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent
-          className="max-w-4xl max-h-[90vh] p-0 gap-0 border-0 overflow-hidden"
-          style={{
-            background: C.bg0,
-            border: `1px solid ${C.border}`,
-          }}
-        >
-          <DialogHeader className="px-6 pt-6 pb-4" style={{ borderBottom: `1px solid ${C.border}` }}>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div
-                  className="h-12 w-12 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-                  style={{ background: rb.bg, color: rb.color }}
-                >
-                  {RbIcon ? <RbIcon className="w-5 h-5" /> : `#${ranking}`}
-                </div>
-                <div>
-                  <DialogTitle className="text-xl uppercase tracking-wide" style={{ color: C.text }}>
-                    {vendedor.nome}
-                  </DialogTitle>
-                  <DialogDescription className="mt-1" style={{ color: C.sub }}>
-                    Diagnóstico completo de performance do vendedor
-                  </DialogDescription>
-                </div>
-              </div>
-              <span
-                className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold"
-                style={{ background: `${stColor}1A`, color: stColor, border: `1px solid ${stColor}33` }}
-              >
-                {statusInfo.label}
-              </span>
-            </div>
-          </DialogHeader>
-
-          <ScrollArea className="max-h-[calc(90vh-120px)]">
-            <div className="p-6 space-y-5">
-              {/* KPIs principais */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <Kpi1005 icon={DollarSign} label="Faturado" value={formatCurrency(vendedor.faturamentoMesAtual)} accent={C.green} />
-                <Kpi1005 icon={Target} label="Meta" value={metaLabel} accent={metaInconsistente ? C.amber : C.blue} />
-                <Kpi1005
-                  icon={Percent}
-                  label="Atingimento"
-                  value={atingLabel}
-                  accent={metaInconsistente ? C.amber : vendedor.percentualMetaFaturado >= 100 ? C.green : vendedor.percentualMetaFaturado >= 80 ? C.amber : C.red}
-                />
-                <Kpi1005 icon={ReceiptText} label="Em Aberto" value={abertoFormatado} accent={C.amber} />
-              </div>
-
-              {metaInconsistente && (
-                <div
-                  className="flex items-start gap-2 px-3 py-2 rounded-lg text-xs"
-                  style={{ background: `${C.amber}14`, border: `1px solid ${C.amber}33`, color: C.text }}
-                >
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: C.amber }} />
-                  <span>
-                    Meta deste vendedor não está cadastrada corretamente no ERP para o período selecionado.
-                    Os indicadores de meta (atingimento, diferença, ritmo) foram ocultados para evitar leitura incorreta.
-                  </span>
-                </div>
-              )}
-
-              {/* Progresso da meta */}
-              <Panel1005>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-semibold flex items-center gap-2" style={{ color: C.text }}>
-                    <Target className="h-4 w-4" style={{ color: C.blue }} /> Progresso da Meta
-                  </span>
-                  <span className="font-mono" style={{ color: C.text }}>
-                    {formatCurrency(vendedor.faturamentoMesAtual)} / {metaLabel}
-                  </span>
-                </div>
-                <div className="mt-3 h-2 rounded-full overflow-hidden" style={{ background: 'rgba(148,163,184,0.12)' }}>
-                  <div
-                    className="h-full rounded-full transition-[width]"
-                    style={{
-                      width: metaInconsistente ? '0%' : `${Math.min(100, vendedor.percentualMetaFaturado)}%`,
-                      background: C.blue,
-                    }}
+          {stats ? (
+            <>
+              {temMeta && (
+                <section className="vendedor-dialog-panel vendedor-dialog-goal">
+                  <div className="vendedor-dialog-section-header">
+                    <h3><Target aria-hidden="true" /> Progresso da meta</h3>
+                    <div className="vendedor-dialog-numbers vendedor-dialog-goal-total">
+                      <strong>{formatCurrency(vendedor.faturamentoMesAtual)}</strong>
+                      <span> / {formatCurrency(vendedor.metaMensal)}</span>
+                    </div>
+                  </div>
+                  <Progress
+                    className="vendedor-dialog-meter"
+                    value={progressoVisual}
+                    aria-label="Progresso da meta"
+                    aria-valuenow={progressoVisual}
+                    aria-valuetext={formatPercent(percentual)}
                   />
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-3 text-xs">
-                  <Info1005 label="Meta diária" value={metaDiariaLabel} />
-                  <Info1005 label="Meta esperada hoje" value={metaEsperadaLabel} />
-                  <Info1005 label="Diferença" value={diferencaLabel} positive={!metaInconsistente && vendedor.diferenca >= 0} />
-                  <Info1005 label="Projeção fim do mês" value={formatCurrency(stats.projecaoFimMes)} />
-                </div>
-              </Panel1005>
-
-              {/* Operação */}
-              <div>
-                <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: C.text }}>
-                  <Package className="h-4 w-4" style={{ color: C.blue }} /> Operação no Período
-                </h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <Kpi1005 icon={ReceiptText} label="Pedidos" value={String(stats.qtdPedidos)} accent={C.blue} small />
-                  <Kpi1005 icon={Users} label="Clientes" value={String(stats.qtdClientes)} accent={C.violet} small />
-                  <Kpi1005 icon={TrendingUp} label="Ticket médio" value={formatCurrency(stats.ticket)} accent={C.green} small />
-                  <Kpi1005 icon={Calendar} label="Dias ativos" value={`${stats.diasAtivos} / ${diasUteisDecorridos}`} accent={C.blue} small />
-                  <Kpi1005 icon={TrendingDown} label="Devoluções" value={formatCurrency(stats.totalDevolucoes)} accent={C.red} small />
-                  <Kpi1005 icon={Percent} label="Taxa devolução" value={`${stats.taxaDevolucao.toFixed(2)}%`} accent={stats.taxaDevolucao > 5 ? C.red : C.green} small />
-                  <Kpi1005 icon={TrendingUp} label="Média/dia útil" value={formatCurrency(stats.mediaDiaria)} accent={C.green} small />
-                  <Kpi1005 icon={AlertTriangle} label="Ritmo p/ meta" value={metaInconsistente ? '—' : (stats.ritmoNecessario > 0 ? formatCurrency(stats.ritmoNecessario) + '/d' : '—')} accent={C.amber} small />
-                </div>
-              </div>
-
-              {/* Top clientes */}
-              <Panel1005>
-                <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: C.text }}>
-                  <Trophy className="h-4 w-4" style={{ color: C.amber }} /> Top 5 Clientes
-                </h3>
-                {stats.topClientes.length === 0 ? (
-                  <p className="text-sm" style={{ color: C.sub }}>Sem pedidos no período.</p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {stats.topClientes.map((c, i) => {
-                      const pct = (c.valor / totalTop5) * 100;
-                      const maxPct = (stats.topClientes[0].valor / totalTop5) * 100 || 1;
-                      const barW = (pct / maxPct) * 100;
-                      return (
-                        <div key={i} className="flex items-center gap-3 text-sm">
-                          <span
-                            className="h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0"
-                            style={{ background: 'rgba(148,163,184,0.12)', color: C.sub }}
-                          >
-                            {i + 1}
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex justify-between gap-2">
-                              <span className="truncate font-medium" style={{ color: C.text }}>{c.nome}</span>
-                              <span className="font-mono shrink-0" style={{ color: C.green }}>{formatCurrency(c.valor)}</span>
-                            </div>
-                            <div className="flex items-center justify-between text-[11px] mt-0.5" style={{ color: C.sub }}>
-                              <span>{c.uf || '—'} · {c.pedidos} pedido{c.pedidos !== 1 ? 's' : ''}</span>
-                              <span className="font-mono">{pct.toFixed(1)}% do Top 5</span>
-                            </div>
-                            <div className="mt-1 h-1 rounded-full overflow-hidden" style={{ background: 'rgba(148,163,184,0.10)' }}>
-                              <div className="h-full rounded-full" style={{ width: `${barW}%`, background: C.green }} />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </Panel1005>
-
-              {/* UFs */}
-              {stats.topUFs.length > 0 && (
-                <Panel1005>
-                  <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: C.text }}>
-                    <MapPin className="h-4 w-4" style={{ color: C.blue }} /> Distribuição por Estado
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {stats.topUFs.map(u => (
-                      <span
-                        key={u.uf}
-                        className="font-mono text-[11px] px-2.5 py-1 rounded-full"
-                        style={{ background: `${C.blue}14`, color: C.text, border: `1px solid ${C.blue}33` }}
-                      >
-                        <span style={{ color: C.sub }}>{u.uf}:</span> {formatCurrency(u.valor)}
-                      </span>
-                    ))}
-                  </div>
-                </Panel1005>
+                  <dl className="vendedor-dialog-grid vendedor-dialog-goal-metrics">
+                    <KPI label="Meta diária" value={formatCurrency(vendedor.metaDiaria)} />
+                    <KPI label="Meta esperada hoje" value={formatCurrency(vendedor.metaEsperada)} />
+                    <KPI label="Diferença" value={formatCurrency(vendedor.diferenca)} tone={vendedor.diferenca < 0 ? 'negative' : 'positive'} />
+                    <KPI label="Projeção fim do mês" value={formatCurrency(stats.projecaoFimMes)} />
+                  </dl>
+                </section>
               )}
 
-              {/* Insights IA */}
-              <Panel1005>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: C.text }}>
-                    <Sparkles className="h-4 w-4" style={{ color: C.violet }} /> Insights da IA
-                  </h3>
-                  <Button
-                    size="sm"
-                    onClick={gerarInsightsIA}
-                    disabled={aiLoading}
-                    style={{ background: C.blue, color: '#fff', border: 'none' }}
-                  >
+              <section className="vendedor-dialog-panel">
+                <div className="vendedor-dialog-section-header">
+                  <h3><Package aria-hidden="true" /> Operação no período</h3>
+                </div>
+                <dl className="vendedor-dialog-grid vendedor-dialog-operation">
+                  <KPI icon={ReceiptText} label="Pedidos" value={String(stats.qtdPedidos)} />
+                  <KPI icon={Users} label="Clientes" value={String(stats.qtdClientes)} />
+                  <KPI icon={TrendingUp} label="Ticket médio" value={formatCurrency(stats.ticket)} />
+                  <KPI icon={Calendar} label="Dias ativos" value={stats.diasAtivos + ' / ' + diasUteisDecorridos} />
+                  <KPI icon={TrendingDown} label="Devoluções" value={formatCurrency(stats.totalDevolucoes)} tone="negative" />
+                  <KPI icon={Percent} label="Taxa de devolução" value={formatNumber(stats.taxaDevolucao, 2) + '%'} tone={stats.taxaDevolucao > 5 ? 'negative' : 'positive'} />
+                  <KPI icon={TrendingUp} label="Média/dia útil" value={formatCurrency(stats.mediaDiaria)} />
+                  <KPI icon={AlertTriangle} label="Ritmo p/ meta" value={temMeta && stats.ritmoNecessario > 0 ? formatCurrency(stats.ritmoNecessario) + '/d' : '—'} tone="warning" />
+                </dl>
+              </section>
+
+              <div className="vendedor-dialog-breakdown" data-with-states={stats.topUFs.length > 0}>
+                <section className="vendedor-dialog-panel">
+                  <div className="vendedor-dialog-section-header">
+                    <h3><Trophy aria-hidden="true" /> Top 5 clientes</h3>
+                  </div>
+                  {stats.topClientes.length === 0 ? (
+                    <p className="vendedor-dialog-muted">Sem pedidos no período.</p>
+                  ) : (
+                    <ol className="vendedor-dialog-list">
+                      {stats.topClientes.map((cliente, index) => {
+                        const participacao = vendedor.faturamentoMesAtual > 0 ? cliente.valor / vendedor.faturamentoMesAtual * 100 : null;
+                        return (
+                          <li key={index} className="vendedor-dialog-client">
+                            <span className="vendedor-dialog-numbers vendedor-dialog-position" aria-hidden="true">{index + 1}</span>
+                            <div className="vendedor-dialog-client-data">
+                              <strong>{cliente.nome}</strong>
+                              <span>{cliente.uf || '—'} · {cliente.pedidos} {cliente.pedidos === 1 ? 'pedido' : 'pedidos'}</span>
+                            </div>
+                            <div className="vendedor-dialog-numbers vendedor-dialog-client-value">
+                              <strong>{formatCurrency(cliente.valor)}</strong>
+                              {participacao !== null && <span>{formatPercent(participacao)}</span>}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </section>
+
+                {stats.topUFs.length > 0 && (
+                  <section className="vendedor-dialog-panel">
+                    <div className="vendedor-dialog-section-header">
+                      <h3><MapPin aria-hidden="true" /> Distribuição por estado</h3>
+                    </div>
+                    <dl className="vendedor-dialog-list">
+                      {stats.topUFs.map(({ uf, valor }) => (
+                        <div className="vendedor-dialog-state" key={uf}>
+                          <dt>{uf}</dt>
+                          <dd className="vendedor-dialog-numbers">{formatCurrency(valor)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                )}
+              </div>
+
+              <section className="vendedor-dialog-panel">
+                <div className="vendedor-dialog-section-header">
+                  <h3><Sparkles aria-hidden="true" /> Insights da IA</h3>
+                  <Button variant="outline" size="sm" onClick={gerarInsightsIA} disabled={aiLoading}>
                     {aiLoading ? <><LoadingIndicator size="sm" className="h-3.5 w-3.5 mr-2" /> Analisando...</> : <><Sparkles className="h-3.5 w-3.5 mr-2" /> {aiInsights ? 'Gerar novamente' : 'Gerar análise'}</>}
                   </Button>
                 </div>
-                {!aiInsights && !aiLoading && !aiError && (
-                  <p className="text-sm" style={{ color: C.sub }}>
-                    Clique em "Gerar análise" para receber um diagnóstico personalizado da IA com recomendações para este vendedor.
-                  </p>
-                )}
-                {aiError && <p className="text-sm" style={{ color: C.red }}>{aiError}</p>}
+                {aiError && <p className="vendedor-dialog-message" role="alert">{aiError}</p>}
                 {aiInsights && (
-                  <div
-                    className="prose prose-sm dark:prose-invert max-w-none rounded-lg p-4"
-                    style={{ background: 'rgba(148,163,184,0.06)', border: `1px solid ${C.border}` }}
-                  >
+                  <div className="prose prose-sm dark:prose-invert max-w-none">
                     <ReactMarkdown>{aiInsights}</ReactMarkdown>
                   </div>
                 )}
-              </Panel1005>
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
-  // ============ LEGACY (demais empresas) ============
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="commercial-vendedor-dialog max-h-[90vh] max-w-4xl gap-0 overflow-hidden rounded-none border border-border p-0 sm:rounded-none">
-        <DialogHeader className="border-b px-5 py-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className={cn(
-                "flex h-10 w-10 items-center justify-center border text-sm font-bold",
-                ranking === 1 ? "bg-amber-500 text-black" :
-                ranking === 2 ? "bg-slate-300 text-slate-900" :
-                ranking === 3 ? "bg-amber-700 text-white" :
-                "bg-muted text-muted-foreground"
-              )}>
-                #{ranking}
-              </div>
-              <div>
-                <DialogTitle className="text-lg uppercase">{vendedor.nome}</DialogTitle>
-                <DialogDescription className="sr-only">
-                  Diagnóstico completo de performance do vendedor
-                </DialogDescription>
-              </div>
-            </div>
-            {temMeta && <Badge variant="outline" className={cn('rounded-sm', statusInfo.cls)}>{statusInfo.label}</Badge>}
-          </div>
-        </DialogHeader>
-
-        <ScrollArea className="max-h-[calc(90vh-120px)]">
-          <div className="space-y-4 p-5">
-            {cardIndicadores}
-
-            {/* Progresso da meta */}
-            {temMeta && <Card className="rounded-none shadow-none">
-              <CardContent className="p-4 space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-medium flex items-center gap-2"><Target className="h-4 w-4 text-primary" /> Progresso da Meta</span>
-                  <span className="font-mono">{formatCurrency(vendedor.faturamentoMesAtual)} / {formatCurrency(vendedor.metaMensal)}</span>
-                </div>
-                <Progress value={Math.min(100, vendedor.percentualMetaFaturado)} className="h-2" />
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 text-xs">
-                  <Info label="Meta diária" value={formatCurrency(vendedor.metaDiaria)} />
-                  <Info label="Meta esperada hoje" value={formatCurrency(vendedor.metaEsperada)} />
-                  <Info label="Diferença" value={formatCurrency(vendedor.diferenca)} positive={vendedor.diferenca >= 0} />
-                  <Info label="Projeção fim do mês" value={formatCurrency(stats.projecaoFimMes)} />
-                </div>
-              </CardContent>
-            </Card>}
-
-            {/* Operação */}
-            <div>
-              <h3 className="text-sm font-semibold mb-3 flex items-center gap-2"><Package className="h-4 w-4 text-primary" /> Operação no Período</h3>
-              <div className="grid grid-cols-2 gap-px border border-border bg-border md:grid-cols-4">
-                <KPI icon={<ReceiptText className="h-4 w-4" />} label="Pedidos" value={String(stats.qtdPedidos)} small />
-                <KPI icon={<Users className="h-4 w-4" />} label="Clientes" value={String(stats.qtdClientes)} small />
-                <KPI icon={<TrendingUp className="h-4 w-4" />} label="Ticket médio" value={formatCurrency(stats.ticket)} small />
-                <KPI icon={<Calendar className="h-4 w-4" />} label="Dias ativos" value={`${stats.diasAtivos} / ${diasUteisDecorridos}`} small />
-                <KPI icon={<TrendingDown className="h-4 w-4" />} label="Devoluções" value={formatCurrency(stats.totalDevolucoes)} small color="red" />
-                <KPI icon={<Percent className="h-4 w-4" />} label="Taxa devolução" value={`${stats.taxaDevolucao.toFixed(2)}%`} small color={stats.taxaDevolucao > 5 ? 'red' : 'emerald'} />
-                <KPI icon={<TrendingUp className="h-4 w-4" />} label="Média/dia útil" value={formatCurrency(stats.mediaDiaria)} small />
-                <KPI icon={<AlertTriangle className="h-4 w-4" />} label="Ritmo p/ meta" value={temMeta && stats.ritmoNecessario > 0 ? formatCurrency(stats.ritmoNecessario) + '/d' : '—'} small color="amber" />
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Top clientes */}
-            <div>
-              <h3 className="text-sm font-semibold mb-3 flex items-center gap-2"><Trophy className="h-4 w-4 text-amber-500" /> Top 5 Clientes</h3>
-              {stats.topClientes.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Sem pedidos no período.</p>
+              </section>
+            </>
+          ) : (
+            <div className="vendedor-dialog-panel vendedor-dialog-feedback">
+              {detalhePreparado?.falhou ? (
+                <>
+                  <p className="vendedor-dialog-message" role="alert">Não foi possível carregar o detalhe do vendedor.</p>
+                  <Button variant="outline" size="sm" onClick={detalhePreparado.tentarNovamente}>Tentar novamente</Button>
+                </>
               ) : (
-                <div className="space-y-2">
-                  {stats.topClientes.map((c, i) => {
-                    const pct = (c.valor / vendedor.faturamentoMesAtual) * 100;
-                    return (
-                      <div key={i} className="flex items-center gap-3 text-sm">
-                        <span className="w-5 text-muted-foreground tabular-nums">{i + 1}</span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex justify-between gap-2">
-                            <span className="truncate font-medium">{c.nome}</span>
-                            <span className="font-mono text-emerald-500 shrink-0">{formatCurrency(c.valor)}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>{c.uf || '—'} · {c.pedidos} pedido{c.pedidos !== 1 ? 's' : ''}</span>
-                            <span>{pct.toFixed(1)}%</span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <p className="vendedor-dialog-muted" role="status">Carregando detalhe do vendedor…</p>
               )}
             </div>
-
-            {/* UFs */}
-            {stats.topUFs.length > 0 && (
-              <div>
-                <h3 className="text-sm font-semibold mb-3 flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" /> Distribuição por Estado</h3>
-                <div className="flex flex-wrap gap-2">
-                  {stats.topUFs.map(u => (
-                    <Badge key={u.uf} variant="outline" className="rounded-sm font-mono">
-                      {u.uf}: {formatCurrency(u.valor)}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <Separator />
-
-            {/* Insights IA */}
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" /> Insights da IA
-                </h3>
-                <Button size="sm" onClick={gerarInsightsIA} disabled={aiLoading}>
-                  {aiLoading ? <><LoadingIndicator size="sm" className="h-3.5 w-3.5 mr-2" /> Analisando...</> : <><Sparkles className="h-3.5 w-3.5 mr-2" /> {aiInsights ? 'Gerar novamente' : 'Gerar análise'}</>}
-                </Button>
-              </div>
-              {!aiInsights && !aiLoading && !aiError && (
-                <p className="text-sm text-muted-foreground">Clique em "Gerar análise" para receber um diagnóstico personalizado da IA com recomendações para este vendedor.</p>
-              )}
-              {aiError && <p className="text-sm text-red-500">{aiError}</p>}
-              {aiInsights && (
-                <div className="prose prose-sm dark:prose-invert max-w-none border bg-muted/30 p-4">
-                  <ReactMarkdown>{aiInsights}</ReactMarkdown>
-                </div>
-              )}
-            </div>
-          </div>
-        </ScrollArea>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-/* ─────────── Componentes 1005 ─────────── */
-function Panel1005({ children }: { children: React.ReactNode }) {
+function KPI({
+  icon: Icon, label, value, tone, unavailable = false,
+}: {
+  icon?: LucideIcon;
+  label: string;
+  value: string;
+  tone?: 'primary' | 'positive' | 'warning' | 'negative';
+  unavailable?: boolean;
+}) {
   return (
-    <div
-      className="rounded-lg p-4"
-      style={{
-        background: C.card,
-        border: `1px solid ${C.border}`,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Kpi1005({ icon: Icon, label, value, accent, small }: { icon: LucideIcon; label: string; value: string; accent: string; small?: boolean }) {
-  return (
-    <div
-      className="rounded-lg p-3"
-      style={{
-        background: C.card,
-        border: `1px solid ${C.border}`,
-      }}
-    >
-      <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider mb-1" style={{ color: C.sub }}>
-        <Icon className="w-3.5 h-3.5" style={{ color: accent }} />
-        {label}
-      </div>
-      <div className={cn('font-mono font-bold tabular-nums', small ? 'text-sm' : 'text-lg')} style={{ color: accent }}>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function Info1005({ label, value, positive }: { label: string; value: string; positive?: boolean }) {
-  const color = positive === true ? C.green : positive === false ? C.red : C.text;
-  return (
-    <div>
-      <div style={{ color: C.sub }}>{label}</div>
-      <div className="font-mono font-semibold" style={{ color }}>{value}</div>
-    </div>
-  );
-}
-
-function KPI({ icon, label, value, color = 'default', small = false }: { icon: React.ReactNode; label: string; value: string; color?: 'default' | 'emerald' | 'red' | 'amber' | 'primary'; small?: boolean }) {
-  const colorCls = {
-    default: 'text-foreground',
-    emerald: 'text-emerald-500',
-    red: 'text-red-500',
-    amber: 'text-amber-500',
-    primary: 'text-primary',
-  }[color];
-  return (
-    <div className="border bg-card p-3 shadow-none">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">{icon}{label}</div>
-      <div className={cn("font-bold font-mono", small ? "text-sm" : "text-lg", colorCls)}>{value}</div>
-    </div>
-  );
-}
-
-function Info({ label, value, positive }: { label: string; value: string; positive?: boolean }) {
-  return (
-    <div>
-      <div className="text-muted-foreground">{label}</div>
-      <div className={cn("font-mono font-semibold", positive === true ? 'text-emerald-500' : positive === false ? 'text-red-500' : '')}>{value}</div>
+    <div className="vendedor-dialog-metric" data-tone={unavailable ? undefined : tone} data-unavailable={unavailable}>
+      <dt>{Icon && <Icon aria-hidden="true" />}{label}</dt>
+      <dd className="vendedor-dialog-numbers">{value}</dd>
     </div>
   );
 }

@@ -44,7 +44,9 @@ export function useIndicadoresPublicados<T extends Vendedor>(
       { cliente: scope?.cliente, uf: scope?.uf },
     ),
   });
-  if (!scope || !vendedor) return { vendedor, temMeta: true, metaTexto: '', abertoTexto: '' };
+  if (!scope || !vendedor) {
+    return { vendedor, temMeta: true, metaTexto: '', abertoTexto: '', indicadoresRsys: undefined };
+  }
   const metaMensal = meta.data ?? 0;
   const valorPendente = pendente.data ?? 0;
   const metaDiaria = diasUteis > 0 ? metaMensal / diasUteis : 0;
@@ -53,6 +55,12 @@ export function useIndicadoresPublicados<T extends Vendedor>(
   const valorTotal = faturado + valorPendente;
   const percentualMetaFaturado = metaMensal > 0 ? faturado / metaMensal * 100 : 0;
   return {
+    indicadoresRsys: {
+      meta: meta.data,
+      metaCarregando: enabled && meta.isPending,
+      aberto: pendente.data,
+      abertoCarregando: enabled && pendente.isPending,
+    },
     vendedor: {
       ...vendedor, metaMensal, valorPendente, valorTotal, metaDiaria, metaEsperada, percentualMetaFaturado,
       percentualMetaTotal: metaMensal > 0 ? valorTotal / metaMensal * 100 : 0,

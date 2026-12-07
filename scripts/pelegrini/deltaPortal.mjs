@@ -5,7 +5,20 @@ import { join } from 'node:path';
 
 export const hash = (content) => createHash('sha256').update(content).digest('hex');
 
-export async function lerScripts(base) {
+export async function lerScripts(base, html) {
+  if (html !== undefined) {
+    const path = join(base, 'assets');
+    const available = new Set(await readdir(path));
+    const scripts = new Map();
+    const pending = html.match(/[\w.-]+\.js\b/g) ?? [];
+    for (const name of pending) {
+      if (scripts.has(name) || !available.has(name)) continue;
+      const source = await readFile(join(path, name), 'utf8');
+      scripts.set(name, source);
+      pending.push(...(source.match(/[\w.-]+\.js\b/g) ?? []));
+    }
+    return scripts;
+  }
   const scripts = new Map();
   for (const name of await readdir(join(base, 'assets'))) {
     if (name.endsWith('.js')) scripts.set(name, await readFile(join(base, 'assets', name), 'utf8'));

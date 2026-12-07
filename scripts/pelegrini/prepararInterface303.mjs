@@ -34,15 +34,7 @@ const referenceManifest = JSON.parse(await readFile(join(reference, 'app-version
 assert.equal(referenceManifest.version, '2.15.8');
 assert(referenceManifest.commit.startsWith('8e7e71e2'));
 
-const allScripts = await lerScripts(base);
-const sources = new Map();
-const pending = [...(html.match(/[\w.-]+\.js\b/g) ?? [])];
-for (const name of pending) {
-  if (sources.has(name) || !allScripts.has(name)) continue;
-  const source = allScripts.get(name);
-  sources.set(name, source);
-  pending.push(...(source.match(/[\w.-]+\.js\b/g) ?? []));
-}
+const sources = await lerScripts(base, html);
 
 const changed = new Map();
 function patchScript(name, expected, transform) {

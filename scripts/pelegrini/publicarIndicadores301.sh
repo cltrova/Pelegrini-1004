@@ -28,6 +28,13 @@ case "$profile" in
         current="$root/releases/visao-geral-3.0.3-1d838ca/web-dist"
         work="$root/releases/interface-$version-${commit:0:7}"
         ;;
+    card-vendedor)
+        base_commit=572bce8dcd0ae1aad0df37cbe05cfd50375f90a9
+        base_version=3.0.4
+        version=3.0.5
+        current="$root/releases/interface-3.0.4-572bce8/web-dist"
+        work="$root/releases/card-vendedor-$version-${commit:0:7}"
+        ;;
     *) exit 2 ;;
 esac
 config="$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf"
@@ -78,16 +85,26 @@ expected = {
         'ConfiguracoesPage-BruZ4LLT-df5b212-1d838ca.js',
         'MetasVendedoresPage-Cy3fRN5--df5b212-1d838ca.js',
     },
+    'card-vendedor': {
+        'MetasVendedoresPage-Cy3fRN5--df5b212-1d838ca-572bce8.js',
+        'entrada-comum-B0fL7DoJ-572bce8.js',
+        'portal-CX-6ZvSu-df5b212-1d838ca-572bce8.js',
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
     'indicadores': (),
     'visao-geral': ('visao-geral-',),
     'interface': ('interface-global-', 'interface-modulos-', 'interface-dashboard-'),
+    'card-vendedor': ('card-vendedor-',),
 }[profile]
-if profile == 'interface':
+if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
     assert all(any(name.startswith('assets/' + prefix) for name in files) for prefix in css_prefixes)
+if profile == 'card-vendedor':
+    adapters = [name for name, record in reports['files'].items()
+                if name.startswith('assets/indicadoresVendedorRsys-') and record.get('original') is None]
+    assert len(adapters) == 1
 def digest(data):
     return sha256(data).hexdigest()
 for name, info in reports['files'].items():

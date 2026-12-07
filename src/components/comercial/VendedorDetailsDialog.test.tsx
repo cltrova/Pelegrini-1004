@@ -10,10 +10,6 @@ vi.mock('@/lib/aiApi', () => ({
   postAiJson,
 }));
 
-vi.mock('@/hooks/useEmpresaAtiva', () => ({
-  useEmpresaAtiva: () => ({ codEmpresaAtiva: '1005' }),
-}));
-
 describe('VendedorDetailsDialog', () => {
   it('mostra os valores do RSYS mesmo se o resumo detalhado ainda não chegou', () => {
     const props = {
@@ -88,10 +84,13 @@ describe('VendedorDetailsDialog', () => {
       />,
     );
 
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveClass('commercial-vendedor-dialog', 'rounded-none');
+    const dialog = screen.getByRole('dialog', { name: 'RAFAEL' });
+    expect(dialog).toHaveClass('commercial-vendedor-dialog');
     expect(dialog.getAttribute('style')).not.toContain('background');
-    expect(screen.getByText('RAFAEL')).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'RAFAEL' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Fechar detalhes do vendedor' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Indicadores do vendedor' })).toHaveAttribute('tabindex', '0');
+    expect(within(dialog).getByRole('progressbar', { name: 'Progresso da meta' })).toHaveAttribute('aria-valuetext', '46,3%');
     expect(screen.getByText('Cliente preparado')).toBeInTheDocument();
   });
 
