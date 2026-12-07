@@ -21,6 +21,13 @@ case "$profile" in
         current="$root/releases/indicadores-vendedor-3.0.2-df5b212/web-dist"
         work="$root/releases/visao-geral-$version-${commit:0:7}"
         ;;
+    interface)
+        base_commit=1d838caba30b84ada3da09815c743d523c7aa88e
+        base_version=3.0.3
+        version=3.0.4
+        current="$root/releases/visao-geral-3.0.3-1d838ca/web-dist"
+        work="$root/releases/interface-$version-${commit:0:7}"
+        ;;
     *) exit 2 ;;
 esac
 config="$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf"
@@ -61,18 +68,33 @@ assert (reports['version'], reports['commit'], reports['base']) == (version, com
 files = set(reports['files'])
 assert files == {file.relative_to(delta).as_posix() for file in delta.rglob('*') if file.is_file()
                  and file != delta / 'verificacao.json'}
-expected = (
-    {'portal-CX-6ZvSu-df5b212.js'} if profile == 'visao-geral'
-    else {'MetasVendedoresPage-Cy3fRN5-.js', 'portal-CX-6ZvSu.js'}
-)
+expected = {
+    'indicadores': {'MetasVendedoresPage-Cy3fRN5-.js', 'portal-CX-6ZvSu.js'},
+    'visao-geral': {'portal-CX-6ZvSu-df5b212.js'},
+    'interface': {
+        'portal-CX-6ZvSu-df5b212-1d838ca.js',
+        'entrada-comum-B0fL7DoJ.js',
+        'textarea-BJzvNOZ0.js',
+        'ConfiguracoesPage-BruZ4LLT-df5b212-1d838ca.js',
+        'MetasVendedoresPage-Cy3fRN5--df5b212-1d838ca.js',
+    },
+}[profile]
 assert set(reports['changed']) == expected
+css_prefixes = {
+    'indicadores': (),
+    'visao-geral': ('visao-geral-',),
+    'interface': ('interface-global-', 'interface-modulos-', 'interface-dashboard-'),
+}[profile]
+if profile == 'interface':
+    assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
+    assert all(any(name.startswith('assets/' + prefix) for name in files) for prefix in css_prefixes)
 def digest(data):
     return sha256(data).hexdigest()
 for name, info in reports['files'].items():
     relative = Path(name)
     asset = len(relative.parts) == 2 and relative.parts[0] == 'assets' and (
         relative.suffix == '.js'
-        or profile == 'visao-geral' and relative.name.startswith('visao-geral-') and relative.suffix == '.css'
+        or relative.name.startswith(css_prefixes) and relative.suffix == '.css'
     )
     assert asset or name in ('index.html', 'app-version.json')
     assert '..' not in relative.parts
@@ -142,7 +164,8 @@ reports = json.loads((work / 'verificacao.json').read_bytes())
 for path, record in reports['files'].items():
     assert sha256(read(path)).hexdigest() == record['after'], path
 html = (work / 'index.html').read_bytes()
-for path in ('/', '/comercial/dashboard', '/comercial/produtos', '/financeiro/variacao', '/financeiro/dre', '/operacional/estoque', '/configuracoes'):
+for path in ('/', '/login', '/comercial/dashboard', '/comercial/produtos', '/comercial/clientes', '/comercial/visitas',
+             '/financeiro/resumo', '/financeiro/variacao', '/financeiro/dre', '/operacional/estoque', '/configuracoes'):
     assert read(path) == html, path
 visitas = current / 'visitas.html'
 assert read('/visitas') == (visitas.read_bytes() if visitas.exists() else html)

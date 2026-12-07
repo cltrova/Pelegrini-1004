@@ -23,10 +23,10 @@ export function aplicarVersaoDoPortal(source, baseVersion, newVersion) {
   return source.slice(0, start) + label.replaceAll(baseVersion, newVersion) + source.slice(end);
 }
 
-export async function gravarDelta({ target, sources, changed, assets, html, alterarHtml, baseCommit, commit, version }) {
-  const regex = /[\w.-]+\.js\b/g;
+export async function gravarDelta({ target, sources, changed, assets, cssNames = new Map(), html, alterarHtml, baseCommit, commit, version }) {
+  const regex = /[\w.-]+\.(?:js|css)\b/g;
   const references = new Map([...sources].map(([name, content]) => [name, content.match(regex) ?? []]));
-  const affected = new Set(changed.keys());
+  const affected = new Set([...changed.keys(), ...cssNames.keys()]);
   let size;
   do {
     size = affected.size;
@@ -35,7 +35,10 @@ export async function gravarDelta({ target, sources, changed, assets, html, alte
     }
   } while (affected.size > size);
 
-  const names = new Map([...affected].map((name) => [name, name.slice(0, -3) + '-' + commit.slice(0, 7) + '.js']));
+  const names = new Map(cssNames);
+  for (const name of affected) {
+    if (sources.has(name)) names.set(name, name.slice(0, -3) + '-' + commit.slice(0, 7) + '.js');
+  }
   const originals = new Map([...names].map(([oldName, newName]) => [newName, oldName]));
   const rewrite = (content, map) => content.replace(regex, (name) => map.get(name) ?? name);
   const report = { base: baseCommit, commit, version, files: {}, changed: [...changed.keys()] };
@@ -44,6 +47,7 @@ export async function gravarDelta({ target, sources, changed, assets, html, alte
     report.files[file] = { ...metadata, after: hash(content) };
   }
   for (const [oldName, newName] of names) {
+    if (!sources.has(oldName)) continue;
     assert(!sources.has(newName), 'Nome de arquivo já existe: ' + newName);
     const content = changed.get(oldName) ?? sources.get(oldName);
     const next = rewrite(content, names);
