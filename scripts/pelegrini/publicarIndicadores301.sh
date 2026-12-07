@@ -1,0 +1,177 @@
+set -euo pipefail
+umask 077
+commit=$1
+mode=${2:-verificar}
+[[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+[[ "$mode" == ativar || "$mode" == verificar ]]
+root=/docker/pelegrini-web-vps
+base_commit=b478952269509ce9990e24174b874a183c540aec
+current="$root/releases/variacao-caixa-3.0.1.L9biIl/web-dist"
+config="$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf"
+work="$root/releases/indicadores-vendedor-3.0.2-${commit:0:7}"
+compose="$root/docker-compose.yml"
+web=pelegrini-web-vps-web-1
+next="$work/web-dist"
+delta="$work/.deploy/delta"
+previous="$work/.deploy/compose.previous.yml"
+staged="$work/.deploy/compose.next.yml"
+cd "$root"
+exec 8>.web-release.lock
+flock -x -w 20 8
+exec 9>/var/lock/pelegrini-web-deploy.lock
+flock -x -w 20 9
+dc() { docker compose --project-name pelegrini-web-vps --project-directory "$root" -f "$1" "${@:2}"; }
+mounted=$(docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' "$web")
+grep -Fx "$current /usr/share/nginx/html" <<< "$mounted" >/dev/null
+grep -Fx "$config /etc/nginx/conf.d/default.conf" <<< "$mounted" >/dev/null
+test ! -e "$previous"
+test ! -e "$staged"
+test ! -e "$next"
+test -s "$delta/verificacao.json"
+for script in "$delta"/assets/*.js; do node --input-type=module --check < "$script"; done
+cp -al "$current" "$next"
+python3 - "$commit" "$base_commit" "$compose" "$staged" "$current" "$next" "$delta" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import json
+import os
+import sys
+
+commit, base_commit = sys.argv[1:3]
+compose, staged, current, target, delta = map(Path, sys.argv[3:])
+reports = json.loads((delta / 'verificacao.json').read_bytes())
+base = json.loads((current / 'app-version.json').read_bytes())
+assert (base['version'], base['commit']) == ('3.0.1', base_commit)
+assert (reports['version'], reports['commit'], reports['base']) == ('3.0.2', commit, base_commit)
+files = set(reports['files'])
+assert files == {file.relative_to(delta).as_posix() for file in delta.rglob('*') if file.is_file()
+                 and file != delta / 'verificacao.json'}
+assert set(reports['changed']) == {'MetasVendedoresPage-Cy3fRN5-.js', 'portal-CX-6ZvSu.js'}
+def digest(data):
+    return sha256(data).hexdigest()
+for name, info in reports['files'].items():
+    relative = Path(name)
+    assert len(relative.parts) == 2 and relative.parts[0] == 'assets' and relative.suffix == '.js' or name in ('index.html', 'app-version.json')
+    assert '..' not in relative.parts
+    data = (delta / relative).read_bytes()
+    assert digest(data) == info['after'], name
+    if info.get('before'):
+        origin = current / ('assets/' + info['original'] if 'original' in info else name)
+        assert digest(origin.read_bytes()) == info['before'], name
+    destination = target / relative
+    if name not in ('index.html', 'app-version.json'):
+        assert not destination.exists(), name
+    temporary = destination.with_name(destination.name + '.next')
+    with temporary.open('xb') as stream:
+        stream.write(data)
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, destination)
+for path in current.iterdir():
+    if path.name in ('index.html', 'app-version.json', 'assets'):
+        continue
+    new = target / path.name
+    assert path.stat().st_ino == new.stat().st_ino or path.is_dir(), path.name
+text = compose.read_bytes()
+old_mount = f'{current}:/usr/share/nginx/html:ro'.encode()
+new_mount = f'{target}:/usr/share/nginx/html:ro'.encode()
+assert text.count(old_mount) == 1
+with staged.open('xb') as stream:
+    stream.write(text.replace(old_mount, new_mount, 1))
+print('Arquivos e versão-base conferidos. Configuração alterada somente na pasta estática.')
+PY
+dc "$compose" config --format json > "$work/.deploy/active.json"
+dc "$staged" config --format json > "$work/.deploy/staged.json"
+python3 - "$work/.deploy/active.json" "$work/.deploy/staged.json" "$current" "$next" <<'PY'
+from pathlib import Path
+import json, sys
+before, after = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:3])
+entries = [v for v in before['services']['web']['volumes'] if v['target'] == '/usr/share/nginx/html']
+assert len(entries) == 1 and entries[0]['source'] == sys.argv[3] and entries[0]['read_only']
+entries[0]['source'] = sys.argv[4]
+assert before == after, 'Mudança fora da interface.'
+PY
+tunnel=$(dc "$compose" ps -q tunnel)
+test -n "$tunnel"
+image=$(docker inspect --format '{{.Config.Image}}' "$web")
+network=$(docker inspect --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}' "$web")
+ip_of() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+wait_health() {
+    for attempt in $(seq 1 "$2"); do
+        if docker exec "$1" wget -q --spider http://127.0.0.1:8080/healthz 2>/dev/null; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+check() {
+    python3 - "$(ip_of "$1")" "$delta" "$current" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from urllib.request import urlopen
+import json, re, sys
+
+ip, work, current = sys.argv[1:]
+work, current = Path(work), Path(current)
+def read(path):
+    with urlopen(f'http://{ip}:8080/{path.lstrip("/")}', timeout=10) as response:
+        assert response.status == 200, path
+        return response.read()
+reports = json.loads((work / 'verificacao.json').read_bytes())
+for path, record in reports['files'].items():
+    assert sha256(read(path)).hexdigest() == record['after'], path
+html = (work / 'index.html').read_bytes()
+for path in ('/', '/comercial/dashboard', '/comercial/produtos', '/financeiro/variacao', '/financeiro/dre', '/operacional/estoque', '/configuracoes'):
+    assert read(path) == html, path
+visitas = current / 'visitas.html'
+assert read('/visitas') == (visitas.read_bytes() if visitas.exists() else html)
+originais = set()
+for asset in re.findall(rb'["\x27](/assets/[^"\x27]+)', html):
+    path = asset.decode().lstrip('/')
+    if path not in reports['files']:
+        assert read(path) == (current / path).read_bytes(), path
+        originais.add(path)
+assert originais
+print(f'Painel, Produtos, Financeiro, Estoque, Configurações, Visitas e {len(reports["files"])} arquivos conferidos.')
+PY
+}
+probe=
+changed=0
+finish() {
+    status=$?
+    trap - EXIT
+    set +e
+    if [ -n "$probe" ]; then docker stop "$probe" >/dev/null 2>&1; fi
+    if [ "$status" -ne 0 ] && [ "$changed" -eq 1 ]; then
+        back=$(mktemp "$root/.retorno-vendedor.XXXXXX")
+        if install -m 0600 "$previous" "$back" && mv -T "$back" "$compose" \
+            && dc "$compose" up -d --no-deps --pull never --force-recreate web && wait_health "$web" 30; then
+            echo 'A 3.0.1 foi restaurada automaticamente.' >&2
+        else
+            echo 'A reversão precisa ser conferida.' >&2
+        fi
+    fi
+    exit "$status"
+}
+trap finish EXIT
+probe=$(docker run -d --rm --network "$network" --read-only --user 101:101 --cap-drop ALL \
+  --tmpfs /var/cache/nginx:rw,noexec,nosuid,size=16m,uid=101,gid=101 \
+  --tmpfs /var/run:rw,noexec,nosuid,size=1m,uid=101,gid=101 \
+  --mount "type=bind,source=$next,target=/usr/share/nginx/html,readonly" \
+  --mount "type=bind,source=$config,target=/etc/nginx/conf.d/default.conf,readonly" "$image")
+wait_health "$probe" 20
+docker exec "$probe" nginx -t
+check "$probe"
+docker stop "$probe" >/dev/null
+probe=
+if [ "$mode" == verificar ]; then exit 0; fi
+cp --preserve=mode,ownership,timestamps "$compose" "$previous"
+pending=$(mktemp "$root/.indicadores-vendedor.XXXXXX")
+install -m 0600 "$staged" "$pending"
+mv -T "$pending" "$compose"
+changed=1
+dc "$compose" up -d --no-deps --pull never --force-recreate web
+wait_health "$web" 40
+check "$web"
+test "$(dc "$compose" ps -q tunnel)" = "$tunnel"
+changed=0
+date -u '+%Y-%m-%dT%H:%M:%SZ' > "$work/.deploy/activated"
+echo '3.0.2 ativada com o túnel e as rotas existentes.'

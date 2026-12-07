@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   metaVendedorNoPeriodo, useVendedorIndicadoresRsys, valorEmAbertoVendedorNoPeriodo,
 } from './useVendedorIndicadoresRsys';
+import { useIndicadoresPublicados } from '../../scripts/pelegrini/indicadoresVendedorPortal';
 
 const escopo = { empresa: '10041', filial: 2 } as const;
 const periodo = { inicio: '2026-11-01', fim: '2026-12-04' };
@@ -80,6 +81,32 @@ describe('indicadores do vendedor no RSYS', () => {
       unmount();
       client.clear();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('integra a janela publicada com os dois indicadores sem usar os zeros do ranking', async () => {
+    const client = new QueryClient();
+    const corpo = { CodEmpresa_bi: 10041, cod_empresa: 2, cod_pedido: 1 };
+    const buscar = vi.fn(async (path: string) => Response.json(path.includes('/pedidos-abertos?') ? [
+      { ...corpo, cod_vendedor_interno: '34', data_pedido: '2026-12-04', valor_pedido_aberto: 4318.5 },
+    ] : [
+      { ...corpo, cod_vendedor: '34', data_faturamento: '2026-12-04', tipo: 'PEDIDO', MetaVendedor: 215000 },
+    ]));
+    const { result, unmount } = renderHook(() => useIndicadoresPublicados(
+      useQuery, { empresa: '10041', filial: 'chevrolet', periodo },
+      { codigo: '34', metaMensal: 0, valorPendente: 0, faturamentoMesAtual: 53750 },
+      true, 'gerente', buscar, String, 20, 4,
+    ), { wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children) });
+    try {
+      expect(result.current.metaTexto).toBe('Consultando…');
+      await waitFor(() => {
+        expect(result.current.abertoTexto).toBe('4318.5');
+        expect(result.current.metaTexto).toBe('215000');
+      });
+      expect(result.current.vendedor).toMatchObject({ percentualMetaFaturado: 25, valorTotal: 58068.5 });
+    } finally {
+      unmount();
+      client.clear();
     }
   });
 });
