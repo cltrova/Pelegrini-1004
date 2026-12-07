@@ -15,6 +15,43 @@ vi.mock('@/hooks/useEmpresaAtiva', () => ({
 }));
 
 describe('VendedorDetailsDialog', () => {
+  it('mostra os valores do RSYS mesmo se o resumo detalhado ainda não chegou', () => {
+    const props = {
+      vendedor: {
+        codigo: 34, nome: 'VENDEDOR', metaMensal: 0, faturamentoMesAtual: 10000, valorPendente: 0,
+        valorTotal: 10000, percentualMetaFaturado: 0, percentualMetaTotal: 0,
+        diferenca: 10000, status: 'abaixo' as const, metaDiaria: 0, metaEsperada: 0,
+      },
+      ranking: 1,
+      pedidos: [],
+      devolucoes: [],
+      detalhePreparado: { falhou: false, tentarNovamente: vi.fn() },
+      diasUteisNoMes: 20,
+      diasUteisDecorridos: 4,
+      open: true,
+      onOpenChange: vi.fn(),
+    };
+    const { rerender } = render(<VendedorDetailsDialog {...props} indicadoresRsys={{
+      metaCarregando: true, abertoCarregando: false,
+    }} />);
+    expect(screen.getByText('Consultando…')).toBeInTheDocument();
+    expect(screen.getByText('Indisponível')).toBeInTheDocument();
+    expect(screen.queryByText(/R\$\s*0,00/)).not.toBeInTheDocument();
+
+    rerender(<VendedorDetailsDialog {...props} indicadoresRsys={{
+      meta: 40000, metaCarregando: false, aberto: 4318.5, abertoCarregando: false,
+    }} />);
+    expect(screen.getByText(/40\.000,00/)).toBeInTheDocument();
+    expect(screen.getByText(/4\.318,50/)).toBeInTheDocument();
+    expect(screen.getByText('25,0%')).toBeInTheDocument();
+
+    rerender(<VendedorDetailsDialog {...props} indicadoresRsys={{
+      meta: 0, metaCarregando: false, aberto: 0, abertoCarregando: false,
+    }} />);
+    expect(screen.getByText('Meta não localizada')).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*0,00/)).toBeInTheDocument();
+  });
+
   it('exibe o resumo preparado no layout compartilhado sem os itens brutos', () => {
     render(
       <VendedorDetailsDialog

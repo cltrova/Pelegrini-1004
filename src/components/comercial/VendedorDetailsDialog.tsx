@@ -60,6 +60,7 @@ interface Props {
   ranking: number;
   pedidos: PedidoDetalhe[];
   devolucoes: Devolucao[];
+  indicadoresRsys?: { meta?: number; metaCarregando: boolean; aberto?: number; abertoCarregando: boolean };
   detalhePreparado?: { dados?: DetalheVendedorPreparado; falhou: boolean; tentarNovamente: () => void };
   diasUteisNoMes: number;
   diasUteisDecorridos: number;
@@ -67,13 +68,32 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
-export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, detalhePreparado, diasUteisNoMes, diasUteisDecorridos, open, onOpenChange }: Props) {
+export function VendedorDetailsDialog({
+  vendedor: linha, ranking, pedidos, devolucoes, indicadoresRsys, detalhePreparado,
+  diasUteisNoMes, diasUteisDecorridos, open, onOpenChange,
+}: Props) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
   const is1005 = String(codEmpresaAtiva ?? '') === '1005';
   const useSharedLayout = true;
   const [aiLoading, setAiLoading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  const vendedor = useMemo<VendedorRow | null>(() => {
+    if (!linha || !indicadoresRsys) return linha;
+    const metaMensal = indicadoresRsys.meta ?? 0;
+    const metaDiaria = diasUteisNoMes > 0 ? metaMensal / diasUteisNoMes : 0;
+    const metaEsperada = metaDiaria * diasUteisDecorridos;
+    const valorPendente = indicadoresRsys.aberto ?? 0;
+    const valorTotal = linha.faturamentoMesAtual + valorPendente;
+    const percentualMetaFaturado = metaMensal > 0 ? linha.faturamentoMesAtual / metaMensal * 100 : 0;
+    return {
+      ...linha, metaMensal, metaDiaria, metaEsperada, valorPendente, valorTotal, percentualMetaFaturado,
+      percentualMetaTotal: metaMensal > 0 ? valorTotal / metaMensal * 100 : 0,
+      diferenca: linha.faturamentoMesAtual - metaEsperada,
+      status: percentualMetaFaturado >= 100 ? 'acima' : percentualMetaFaturado >= 90 ? 'proximo' : 'abaixo',
+    };
+  }, [linha, indicadoresRsys, diasUteisNoMes, diasUteisDecorridos]);
 
   const resumo = useMemo(() => {
     if (!vendedor) return null;
@@ -157,9 +177,9 @@ export function VendedorDetailsDialog({ vendedor, ranking, pedidos, devolucoes, 
         vendedor: {
           nome: vendedor.nome,
           ranking,
-          meta_mensal: Math.round(vendedor.metaMensal),
+          meta_mensal: indicadoresRsys && indicadoresRsys.meta === undefined ? null : Math.round(vendedor.metaMensal),
           faturado: Math.round(vendedor.faturamentoMesAtual),
-          valor_em_aberto: Math.round(vendedor.valorPendente),
+          valor_em_aberto: indicadoresRsys && indicadoresRsys.aberto === undefined ? null : Math.round(vendedor.valorPendente),
           atingimento_pct: +vendedor.percentualMetaFaturado.toFixed(1),
           status: vendedor.status,
           ticket_medio: Math.round(stats.ticket),
@@ -198,6 +218,20 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
   };
 
   if (!vendedor) return null;
+  const temMeta = !indicadoresRsys || vendedor.metaMensal > 0;
+  const metaFormatada = temMeta ? formatCurrency(vendedor.metaMensal)
+    : indicadoresRsys?.metaCarregando ? 'Consultando…'
+    : indicadoresRsys?.meta === 0 ? 'Meta não localizada' : 'Indisponível';
+  const abertoFormatado = !indicadoresRsys || indicadoresRsys.aberto !== undefined
+    ? formatCurrency(vendedor.valorPendente) : indicadoresRsys.abertoCarregando ? 'Consultando…' : 'Indisponível';
+  const cardIndicadores = (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <KPI icon={<DollarSign className="h-4 w-4" />} label="Faturado" value={formatCurrency(vendedor.faturamentoMesAtual)} color="emerald" />
+      <KPI icon={<Target className="h-4 w-4" />} label="Meta" value={metaFormatada} color="primary" />
+      <KPI icon={<Percent className="h-4 w-4" />} label="Atingimento" value={temMeta ? formatPercent(vendedor.percentualMetaFaturado) : '—'} color={temMeta ? vendedor.percentualMetaFaturado >= 100 ? 'emerald' : vendedor.percentualMetaFaturado >= 80 ? 'amber' : 'red' : 'default'} />
+      <KPI icon={<ReceiptText className="h-4 w-4" />} label="Em Aberto" value={abertoFormatado} color="amber" />
+    </div>
+  );
   if (!stats && detalhePreparado) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -208,6 +242,7 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
               {detalhePreparado.falhou ? 'Não foi possível carregar o detalhe do vendedor.' : 'Carregando detalhe do vendedor…'}
             </DialogDescription>
           </DialogHeader>
+          {indicadoresRsys && cardIndicadores}
           {detalhePreparado.falhou && <Button onClick={detalhePreparado.tentarNovamente}>Tentar novamente</Button>}
         </DialogContent>
       </Dialog>
@@ -288,7 +323,7 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
                   value={atingLabel}
                   accent={metaInconsistente ? C.amber : vendedor.percentualMetaFaturado >= 100 ? C.green : vendedor.percentualMetaFaturado >= 80 ? C.amber : C.red}
                 />
-                <Kpi1005 icon={ReceiptText} label="Em Aberto" value={formatCurrency(vendedor.valorPendente)} accent={C.amber} />
+                <Kpi1005 icon={ReceiptText} label="Em Aberto" value={abertoFormatado} accent={C.amber} />
               </div>
 
               {metaInconsistente && (
@@ -469,22 +504,16 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
                 </DialogDescription>
               </div>
             </div>
-            <Badge variant="outline" className={cn('rounded-sm', statusInfo.cls)}>{statusInfo.label}</Badge>
+            {temMeta && <Badge variant="outline" className={cn('rounded-sm', statusInfo.cls)}>{statusInfo.label}</Badge>}
           </div>
         </DialogHeader>
 
         <ScrollArea className="max-h-[calc(90vh-120px)]">
           <div className="space-y-4 p-5">
-            {/* KPIs principais */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <KPI icon={<DollarSign className="h-4 w-4" />} label="Faturado" value={formatCurrency(vendedor.faturamentoMesAtual)} color="emerald" />
-              <KPI icon={<Target className="h-4 w-4" />} label="Meta" value={formatCurrency(vendedor.metaMensal)} color="primary" />
-              <KPI icon={<Percent className="h-4 w-4" />} label="Atingimento" value={formatPercent(vendedor.percentualMetaFaturado)} color={vendedor.percentualMetaFaturado >= 100 ? 'emerald' : vendedor.percentualMetaFaturado >= 80 ? 'amber' : 'red'} />
-              <KPI icon={<ReceiptText className="h-4 w-4" />} label="Em Aberto" value={formatCurrency(vendedor.valorPendente)} color="amber" />
-            </div>
+            {cardIndicadores}
 
             {/* Progresso da meta */}
-            <Card className="rounded-none shadow-none">
+            {temMeta && <Card className="rounded-none shadow-none">
               <CardContent className="p-4 space-y-2">
                 <div className="flex items-center justify-between text-sm">
                   <span className="font-medium flex items-center gap-2"><Target className="h-4 w-4 text-primary" /> Progresso da Meta</span>
@@ -498,7 +527,7 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
                   <Info label="Projeção fim do mês" value={formatCurrency(stats.projecaoFimMes)} />
                 </div>
               </CardContent>
-            </Card>
+            </Card>}
 
             {/* Operação */}
             <div>
@@ -511,7 +540,7 @@ Sem introduções, sem rodeios, sem repetir dados óbvios. Use números apenas q
                 <KPI icon={<TrendingDown className="h-4 w-4" />} label="Devoluções" value={formatCurrency(stats.totalDevolucoes)} small color="red" />
                 <KPI icon={<Percent className="h-4 w-4" />} label="Taxa devolução" value={`${stats.taxaDevolucao.toFixed(2)}%`} small color={stats.taxaDevolucao > 5 ? 'red' : 'emerald'} />
                 <KPI icon={<TrendingUp className="h-4 w-4" />} label="Média/dia útil" value={formatCurrency(stats.mediaDiaria)} small />
-                <KPI icon={<AlertTriangle className="h-4 w-4" />} label="Ritmo p/ meta" value={stats.ritmoNecessario > 0 ? formatCurrency(stats.ritmoNecessario) + '/d' : '—'} small color="amber" />
+                <KPI icon={<AlertTriangle className="h-4 w-4" />} label="Ritmo p/ meta" value={temMeta && stats.ritmoNecessario > 0 ? formatCurrency(stats.ritmoNecessario) + '/d' : '—'} small color="amber" />
               </div>
             </div>
 
