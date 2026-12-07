@@ -42,6 +42,7 @@ import { resolverContagemTotalizadorPelegrini } from '@/utils/comercialKpiFallba
 import { ComercialCompactPage, ComercialDataViewport } from '@/components/comercial/compact';
 import { getMesesDoFiltro, getPeriodoReferencia, preservarPeriodoExplicito } from '@/utils/metasFilterPeriod';
 import '@/components/comercial/DashboardTabs.css';
+import '@/components/comercial/DashboardOverviewAppearance.css';
 
 type VendedorDetalheRow = {
   codigo: string | number;

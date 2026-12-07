@@ -1,0 +1,58 @@
+/* Acabamento da Visão geral publicado na 2.14.11. */
+.dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active']) {
+  --glass-ui-light: #ffffffdc;
+  --glass-ui-tint: #28679c26;
+  --glass-ui-rim: #ffffffeb;
+  --glass-ui-panel: hsl(var(--card));
+  --glass-ui-lens:
+    linear-gradient(145deg, var(--glass-ui-light), transparent 44%),
+    linear-gradient(327deg, var(--glass-ui-tint), transparent 60%);
+  --glass-ui-inset: inset 0 1px 0 var(--glass-ui-rim), inset 0 -1px 0 var(--glass-ui-tint);
+}
+
+.dark .dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active']) {
+  --glass-ui-light: #addbff38;
+  --glass-ui-tint: #2677b842;
+  --glass-ui-rim: #9dc5ee69;
+}
+
+@supports (color: color-mix(in srgb, white, transparent)) {
+  .dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active']) {
+    --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 75%, transparent);
+  }
+
+  .dark .dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active']) {
+    --glass-ui-panel: color-mix(in srgb, hsl(var(--card)) 73%, transparent);
+  }
+}
+
+.dashboard-commercial-page .dashboard-overview-viewport[data-state='active']
+  :is(.commercial-metric-strip, .commercial-dashboard-panel, .commercial-chart-frame, .pelegrini-ranking-card) {
+  /* A folha comercial da publicação atual zera as superfícies dos gráficos. */
+  background-color: var(--glass-ui-panel) !important;
+  background-image: var(--glass-ui-lens) !important;
+  box-shadow: var(--glass-ui-inset) !important;
+}
+
+.dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active']) .dashboard-tab-actions {
+  min-block-size: 2.25rem;
+  min-inline-size: 2.25rem;
+}
+
+.dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active'])
+  :is(.dashboard-tab-toolbar, .dashboard-overview-viewport[data-state='active'])
+  :is([role='tablist'], [role='tab'][aria-selected='true'], .commercial-filter-control,
+      .dashboard-tab-actions button, .dashboard-ranking-actions button:last-child,
+      button[aria-pressed='true']) {
+  background-image: var(--glass-ui-lens) !important;
+  box-shadow: var(--glass-ui-inset) !important;
+}
+
+.dashboard-commercial-page:has(.dashboard-overview-viewport[data-state='active'])
+  :is(.dashboard-tab-toolbar, .dashboard-overview-viewport[data-state='active'])
+  :is([role='tab'][aria-selected='true'], button[aria-pressed='true'],
+      .dashboard-tab-actions button[data-state='open']):not(:disabled, [aria-disabled='true']) {
+  outline: 1px solid hsl(var(--ring) / 0.9);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px hsl(var(--ring) / 0.16), var(--glass-ui-inset) !important;
+}

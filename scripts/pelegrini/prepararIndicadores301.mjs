@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { aplicarVersaoDoPortal, gravarDelta, hash, lerScripts } from './deltaPortal.mjs';
 
 const BASE = 'b478952269509ce9990e24174b874a183c540aec';
 // As âncoras abaixo pertencem aos arquivos da 3.0.1 com estes SHA-256.
@@ -13,8 +13,6 @@ const BASE_HASHES = {
   ['assets/' + DASHBOARD]: 'f876a63e42a5c65f882bf19a2aa309a1a3360c3d2b649cb1935a1098abeaf63b',
   ['assets/' + PORTAL]: '6ec9124fcd2326c7fd1463cb6f8538ef658a9fd6e4810a622d639390bdb3e597',
 };
-const hash = (content) => createHash('sha256').update(content).digest('hex');
-const imports = (content) => new Set(content.match(/[\w.-]+\.js\b/g) ?? []);
 const [base, target, clientFile, commit] = process.argv.slice(2);
 assert(base && target && clientFile && /^[0-9a-f]{40}$/.test(commit ?? ''), 'Informe a base, o destino, o cliente e o commit.');
 await mkdir(target, { recursive: false });
@@ -33,11 +31,7 @@ function replaceOnce(content, before, after) {
 const html = await read('index.html');
 const adapter = await readFile(clientFile, 'utf8');
 const adapterName = 'indicadoresVendedorRsys-' + hash(adapter).slice(0, 16) + '.js';
-await writeFile(join(target, 'assets', adapterName), adapter, { flag: 'wx' });
-const sources = new Map();
-for (const nome of await readdir(join(base, 'assets'))) {
-  if (nome.endsWith('.js')) sources.set(nome, await read('assets/' + nome));
-}
+const sources = await lerScripts(base);
 const fileDashboard = sources.get(DASHBOARD);
 const fetchAuthorization = fileDashboard.match(/async function Mo\(.{0,300}Authorization:("Bearer [^"]+")/u)?.[1];
 assert(fetchAuthorization, 'Transporte comercial da publicação divergente.');
@@ -66,48 +60,10 @@ dashboard = replaceOnce(dashboard, 'label:"Meta esperada hoje",value:u(a.metaEsp
 dashboard = replaceOnce(dashboard, 'label:"Diferença",value:u(a.diferenca)',
   'label:"Diferença",value:__indicadores.temMeta?u(a.diferenca):"—"');
 dashboard = 'import{useIndicadoresPublicados as __useIndicadores}from"./' + adapterName + '";\n' + dashboard;
-const oldPortal = sources.get(PORTAL);
-const versionStart = oldPortal.indexOf('function Uk(){return d.jsx("p",{"aria-label":"Versão 3.0.1"');
-assert(versionStart >= 0, 'Indicador de versão divergente.');
-const versionEnd = oldPortal.indexOf('}', oldPortal.indexOf('children:"3.0.1"', versionStart));
-assert(versionEnd > versionStart && versionEnd - versionStart < 300, 'Indicador de versão divergente.');
-const oldFooter = oldPortal.slice(versionStart, versionEnd);
-assert.equal(oldFooter.split('3.0.1').length, 3);
-const portal = replaceOnce(oldPortal, oldFooter, oldFooter.replaceAll('3.0.1', '3.0.2'));
-
-const changed = new Map([[DASHBOARD, dashboard], [PORTAL, portal]]);
-const references = new Map([...sources].map(([name, content]) => [name, imports(content)]));
-const affected = new Set(changed.keys());
-for (let n = 0; ; n++) {
-  const size = affected.size;
-  for (const [name, dependencies] of references) {
-    if ([...dependencies].some((dependency) => affected.has(dependency))) affected.add(name);
-  }
-  if (affected.size === size) break;
-  assert(n < sources.size, 'Não foi possível resolver as dependências.');
-}
-
-const newNames = new Map([...affected].map((name) => [name, name.slice(0, -3) + '-' + commit.slice(0, 7) + '.js']));
-const rewrite = (content, names) => content.replace(/[\w.-]+\.js\b/g, (name) => names.get(name) ?? name);
-const originals = new Map([...newNames].map(([oldName, newName]) => [newName, oldName]));
-const report = { base: BASE, commit, version: '3.0.2', files: {}, changed: [...changed.keys()] };
-for (const [oldName, newName] of newNames) {
-  assert(!sources.has(newName), 'Nome de arquivo já existe: ' + newName);
-  const content = changed.get(oldName) ?? sources.get(oldName);
-  const next = rewrite(content, newNames);
-  assert.equal(rewrite(next, originals), content, 'A alteração das referências precisa ser reversível.');
-  await writeFile(join(target, 'assets', newName), next, { flag: 'wx' });
-  report.files['assets/' + newName] = { original: oldName, before: hash(sources.get(oldName)), after: hash(next) };
-}
-
-const nextHtml = rewrite(html, newNames);
-assert.notEqual(nextHtml, html, 'O HTML não aponta para o pacote correto.');
-assert.equal(rewrite(nextHtml, originals), html);
-await writeFile(join(target, 'index.html'), nextHtml, { flag: 'wx' });
-const nextVersion = JSON.stringify({ version: report.version, commit, baseCommit: BASE, builtAt: new Date().toISOString() }, null, 2) + '\n';
-await writeFile(join(target, 'app-version.json'), nextVersion, { flag: 'wx' });
-report.files['index.html'] = { before: hash(html), after: hash(nextHtml) };
-report.files['app-version.json'] = { after: hash(nextVersion) };
-report.files['assets/' + adapterName] = { after: hash(adapter) };
-await writeFile(join(target, 'verificacao.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+const portal = aplicarVersaoDoPortal(sources.get(PORTAL), '3.0.1', '3.0.2');
+const report = await gravarDelta({
+  target, sources, html, baseCommit: BASE, commit, version: '3.0.2',
+  changed: new Map([[DASHBOARD, dashboard], [PORTAL, portal]]),
+  assets: new Map([[adapterName, adapter]]),
+});
 console.log('Pacote ' + report.version + ' sobre ' + BASE + ' com ' + Object.keys(report.files).length + ' arquivos.');

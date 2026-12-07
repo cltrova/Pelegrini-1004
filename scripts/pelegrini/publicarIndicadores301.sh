@@ -2,13 +2,28 @@ set -euo pipefail
 umask 077
 commit=$1
 mode=${2:-verificar}
+profile=${3:-indicadores}
 [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
 [[ "$mode" == ativar || "$mode" == verificar ]]
 root=/docker/pelegrini-web-vps
-base_commit=b478952269509ce9990e24174b874a183c540aec
-current="$root/releases/variacao-caixa-3.0.1.L9biIl/web-dist"
+case "$profile" in
+    indicadores)
+        base_commit=b478952269509ce9990e24174b874a183c540aec
+        base_version=3.0.1
+        version=3.0.2
+        current="$root/releases/variacao-caixa-3.0.1.L9biIl/web-dist"
+        work="$root/releases/indicadores-vendedor-$version-${commit:0:7}"
+        ;;
+    visao-geral)
+        base_commit=df5b212cfaedc8767ad13e3241827d4ca493db42
+        base_version=3.0.2
+        version=3.0.3
+        current="$root/releases/indicadores-vendedor-3.0.2-df5b212/web-dist"
+        work="$root/releases/visao-geral-$version-${commit:0:7}"
+        ;;
+    *) exit 2 ;;
+esac
 config="$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf"
-work="$root/releases/indicadores-vendedor-3.0.2-${commit:0:7}"
 compose="$root/docker-compose.yml"
 web=pelegrini-web-vps-web-1
 next="$work/web-dist"
@@ -30,28 +45,36 @@ test ! -e "$next"
 test -s "$delta/verificacao.json"
 for script in "$delta"/assets/*.js; do node --input-type=module --check < "$script"; done
 cp -al "$current" "$next"
-python3 - "$commit" "$base_commit" "$compose" "$staged" "$current" "$next" "$delta" <<'PY'
+python3 - "$commit" "$base_commit" "$base_version" "$version" "$profile" "$compose" "$staged" "$current" "$next" "$delta" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import json
 import os
 import sys
 
-commit, base_commit = sys.argv[1:3]
-compose, staged, current, target, delta = map(Path, sys.argv[3:])
+commit, base_commit, base_version, version, profile = sys.argv[1:6]
+compose, staged, current, target, delta = map(Path, sys.argv[6:])
 reports = json.loads((delta / 'verificacao.json').read_bytes())
 base = json.loads((current / 'app-version.json').read_bytes())
-assert (base['version'], base['commit']) == ('3.0.1', base_commit)
-assert (reports['version'], reports['commit'], reports['base']) == ('3.0.2', commit, base_commit)
+assert (base['version'], base['commit']) == (base_version, base_commit)
+assert (reports['version'], reports['commit'], reports['base']) == (version, commit, base_commit)
 files = set(reports['files'])
 assert files == {file.relative_to(delta).as_posix() for file in delta.rglob('*') if file.is_file()
                  and file != delta / 'verificacao.json'}
-assert set(reports['changed']) == {'MetasVendedoresPage-Cy3fRN5-.js', 'portal-CX-6ZvSu.js'}
+expected = (
+    {'portal-CX-6ZvSu-df5b212.js'} if profile == 'visao-geral'
+    else {'MetasVendedoresPage-Cy3fRN5-.js', 'portal-CX-6ZvSu.js'}
+)
+assert set(reports['changed']) == expected
 def digest(data):
     return sha256(data).hexdigest()
 for name, info in reports['files'].items():
     relative = Path(name)
-    assert len(relative.parts) == 2 and relative.parts[0] == 'assets' and relative.suffix == '.js' or name in ('index.html', 'app-version.json')
+    asset = len(relative.parts) == 2 and relative.parts[0] == 'assets' and (
+        relative.suffix == '.js'
+        or profile == 'visao-geral' and relative.name.startswith('visao-geral-') and relative.suffix == '.css'
+    )
+    assert asset or name in ('index.html', 'app-version.json')
     assert '..' not in relative.parts
     data = (delta / relative).read_bytes()
     assert digest(data) == info['after'], name
@@ -144,7 +167,7 @@ finish() {
         back=$(mktemp "$root/.retorno-vendedor.XXXXXX")
         if install -m 0600 "$previous" "$back" && mv -T "$back" "$compose" \
             && dc "$compose" up -d --no-deps --pull never --force-recreate web && wait_health "$web" 30; then
-            echo 'A 3.0.1 foi restaurada automaticamente.' >&2
+            echo "A $base_version foi restaurada automaticamente." >&2
         else
             echo 'A reversão precisa ser conferida.' >&2
         fi
@@ -174,4 +197,4 @@ check "$web"
 test "$(dc "$compose" ps -q tunnel)" = "$tunnel"
 changed=0
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$work/.deploy/activated"
-echo '3.0.2 ativada com o túnel e as rotas existentes.'
+echo "$version ativada com o túnel e as rotas existentes."
