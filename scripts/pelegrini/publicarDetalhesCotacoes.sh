@@ -43,7 +43,7 @@ finish() {
 trap finish EXIT
 
 mkdir "$backend"
-for file in cotacoes_abertas.sql cotacoes_historico.py vendas_perdidas_historico.py carregar_vendas_perdidas.py sincronizar_vendas_perdidas.py; do
+for file in cotacoes_abertas.sql cotacoes_historico.py cotacoes_totalizadores.py vendas_perdidas_historico.py carregar_vendas_perdidas.py sincronizar_vendas_perdidas.py; do
     install -m 0600 "$current/$file" "$backend/$file"
 done
 install -m 0600 "$pacote/cotacoes_abertas.py" "$backend/cotacoes_abertas.py"
@@ -51,6 +51,7 @@ mkdir -p "$stage"
 node "$pacote/prepararDetalhesCotacoes3048.mjs" "$base" "$stage/delta" "$pacote/itens-compilados.js" "$commit"
 
 pythonpath='/opt/pelegrini-estoque/worker-historico-filial/services/relatorios:/opt/pelegrini-relatorios-homologacao/lib'
+(cd "$backend" && PYTHONPATH="$pythonpath" /usr/bin/python3 -B -c 'import cotacoes_historico, vendas_perdidas_historico')
 testing=1
 systemd-run --quiet --collect --unit="$probe" --property="WorkingDirectory=$backend" \
     --property=ProtectSystem=strict --property=ProtectHome=yes --property=NoNewPrivileges=yes \
