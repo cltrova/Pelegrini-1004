@@ -51,6 +51,14 @@ case "$profile" in
         work="$root/releases/filtro-periodo-$version-${commit:0:7}"
         config="$root/releases/expedicao-3.0.23/site.conf"
         ;;
+    filtro-cotacoes)
+        base_commit=7fa5176c3e377ea81edf9402165a98e5513710fc
+        base_version=3.0.46
+        version=3.0.47
+        current="$root/releases/filtro-periodo-3.0.46-7fa5176/web-dist"
+        work="$root/releases/filtro-cotacoes-$version-${commit:0:7}"
+        config="$root/releases/expedicao-3.0.23/site.conf"
+        ;;
     *) exit 2 ;;
 esac
 config="${config:-$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf}"
@@ -116,6 +124,11 @@ expected = {
         '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f.js'
         for prefix in ('portal-CX-6ZvSu', 'VendasPerdidasPage-lehZ1Exc', 'cotacoesExcel-zjDzw4wJ')
     },
+    'filtro-cotacoes': {
+        prefix + '-df5b212-1d838ca-572bce8-9884884-be89656-1bd7cda-f2fb480-45a5560'
+        '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f-7fa5176.js'
+        for prefix in ('portal-CX-6ZvSu', 'CotacoesAbertasPage-CnxDbXFd')
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
@@ -125,6 +138,7 @@ css_prefixes = {
     'card-vendedor': ('card-vendedor-',),
     'periodo-mensal': (),
     'filtro-periodo': (),
+    'filtro-cotacoes': (),
 }[profile]
 if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
@@ -214,7 +228,7 @@ for path, record in reports['files'].items():
     assert sha256(read(path)).hexdigest() == record['after'], path
 html = (work / 'index.html').read_bytes()
 for path in ('/', '/login', '/comercial/dashboard', '/comercial/produtos', '/comercial/clientes', '/comercial/visitas',
-             '/comercial/perdidas', '/operacional/distribuidores',
+             '/comercial/cotacoes', '/comercial/perdidas', '/operacional/distribuidores',
              '/financeiro/resumo', '/financeiro/variacao', '/financeiro/dre', '/operacional/estoque', '/configuracoes'):
     assert read(path) == html, path
 visitas = current / 'visitas.html'

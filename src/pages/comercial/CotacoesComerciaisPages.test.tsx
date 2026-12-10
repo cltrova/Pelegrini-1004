@@ -480,11 +480,9 @@ const openRows: CotacaoComercial[] = [
 
 type CotacoesAbertasPageModule = { default: ComponentType };
 
-async function renderCotacoesAbertasPage(applyInitialSearch = true) {
+async function renderCotacoesAbertasPage() {
   const pageModule = await import(/* @vite-ignore */ './CotacoesAbertasPage') as CotacoesAbertasPageModule;
-  const result = render(<pageModule.default />);
-  if (applyInitialSearch) fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
-  return result;
+  return render(<pageModule.default />);
 }
 
 function mockOpenQuotesQuery(overrides: Record<string, unknown> = {}) {
@@ -501,7 +499,7 @@ function mockOpenQuotesQuery(overrides: Record<string, unknown> = {}) {
 describe('open quotes page', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 7, 25));
+    vi.setSystemTime(new Date('2026-08-25T15:00:00Z'));
     vi.clearAllMocks();
     vi.mocked(useEmpresaAtiva).mockReturnValue({ codEmpresaAtiva: '1004', isLoading: false } as never);
     vi.mocked(useFilialSelecionada).mockReturnValue({ filialAtiva: 'transmissao' } as never);
@@ -518,7 +516,7 @@ describe('open quotes page', () => {
   ])('shows the %s branch identity in the compact toolbar', async (filial, name, code) => {
     vi.mocked(useFilialSelecionada).mockReturnValue({ filialAtiva: filial } as never);
 
-    await renderCotacoesAbertasPage(false);
+    await renderCotacoesAbertasPage();
 
     const toolbar = screen.getByRole('button', { name: 'Mais filtros' }).closest('.workspace-toolbar') as HTMLElement;
     expect(within(toolbar).getByText(name)).toBeInTheDocument();
@@ -609,13 +607,15 @@ describe('open quotes page', () => {
     const refetch = vi.fn();
     mockOpenQuotesQuery({ refetch });
     await renderCotacoesAbertasPage();
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
     fireEvent.change(screen.getByLabelText('Buscar cotacoes'), { target: { value: 'oficina' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Atualizar dados da filial' }));
 
     expect(refetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-10');
     expect(screen.getByLabelText('Buscar cotacoes')).toHaveValue('oficina');
     expect(screen.getByRole('table')).toHaveTextContent('9101');
@@ -632,30 +632,28 @@ describe('open quotes page', () => {
     expect(screen.queryByText('Acompanhe as cotacoes pendentes no periodo selecionado.')).not.toBeInTheDocument();
   });
 
-  it('shows current-month defaults without querying until Apply and Clear restores pre-search', async () => {
-    await renderCotacoesAbertasPage(false);
+  it('consulta automaticamente o mês atual e exibe o período somente no filtro', async () => {
+    mockOpenQuotesQuery({ data: [], isPending: true });
+    await renderCotacoesAbertasPage();
 
-    expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
-    expect(screen.getByLabelText('Data final')).toHaveValue('2026-08-25');
-    expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith(null);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Data final')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    const filtros = within(screen.getByRole('dialog', { name: 'Filtros avancados de cotacoes' }));
+    expect(filtros.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
+    expect(filtros.getByLabelText('Data final')).toHaveValue('2026-08-25');
+    expect(screen.getByLabelText('Carregando cotacoes abertas')).toBeInTheDocument();
     expect(screen.queryByLabelText('Prioridades de cotacoes abertas')).not.toBeInTheDocument();
     expect(screen.queryByText('Maior tempo em aberto')).not.toBeInTheDocument();
     expect(screen.queryByText('Nenhuma cotacao aberta encontrada.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /exportar/i })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith({
       dataIni: '2026-08-01',
       dataFim: '2026-08-25',
       codVendedor: null,
       codCliente: null,
     });
-    expect(screen.queryByRole('heading', { name: 'Consulta ainda não realizada' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
-    expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith(null);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
   });
 
   it('loads the current month, displays quote KPIs, and keeps local search and aging out of the ERP query', async () => {
@@ -699,9 +697,9 @@ describe('open quotes page', () => {
   it('waits for Apply before sending period, seller, and customer controls to the ERP hook', async () => {
     await renderCotacoesAbertasPage();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
     fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-08-20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     fireEvent.click(screen.getByLabelText('ERLAN C.CH'));
     fireEvent.click(screen.getByLabelText('OFICINA CENTRAL'));
 
@@ -712,8 +710,8 @@ describe('open quotes page', () => {
       codCliente: null,
     });
 
-    fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+    expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
 
     expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith({
       dataIni: '2026-08-10',
@@ -746,18 +744,21 @@ describe('open quotes page', () => {
   it('clears pending and applied filters and returns to pre-search', async () => {
     await renderCotacoesAbertasPage();
 
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
     fireEvent.change(screen.getByLabelText('Buscar cotacoes'), { target: { value: 'oficina' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
     expect(screen.getByRole('table')).not.toHaveTextContent('9103');
 
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
 
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('Buscar cotacoes')).toHaveValue('');
-    expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith(null);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith({
+      dataIni: '2026-08-01', dataFim: '2026-08-25', codVendedor: null, codCliente: null,
+    });
+    expect(screen.getByRole('table')).toHaveTextContent('9103');
   });
 
   it('sorts filtered quotes by open days descending and then oldest quote date without mutating hook rows', async () => {
@@ -843,13 +844,12 @@ describe('open quotes page', () => {
 
     const view = await renderCotacoesAbertasPage();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
     fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-08-20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     fireEvent.click(screen.getByLabelText('ERLAN C.CH'));
     fireEvent.click(screen.getByLabelText('OFICINA CENTRAL'));
-    fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
 
     expect(vi.mocked(useCotacoesAbertas)).toHaveBeenLastCalledWith({
       dataIni: '2026-08-10',

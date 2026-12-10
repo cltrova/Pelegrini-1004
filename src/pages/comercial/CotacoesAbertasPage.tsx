@@ -24,6 +24,7 @@ import type { CotacaoComercial, CotacoesFiltros } from '@/types/cotacoesComercia
 import { calcularCotacoesKpis, filtrarCotacoes } from '@/utils/cotacoesComerciais';
 import { exportCotacoesExcel } from '@/utils/cotacoesExcel';
 import { resolveCotacoesFilial } from '@/utils/cotacoesFilial';
+import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
 
 interface PeriodoCotacoes {
   dataIni: string;
@@ -40,19 +41,9 @@ interface ResolvedOpenQuotesView {
 const emptyMotivos = new Map();
 const emptyRows: readonly CotacaoComercial[] = [];
 
-function formatDateInput(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 function createCurrentMonthPeriod(): PeriodoCotacoes {
-  const today = new Date();
-  return {
-    dataIni: formatDateInput(new Date(today.getFullYear(), today.getMonth(), 1)),
-    dataFim: formatDateInput(today),
-  };
+  const { inicio, fim } = periodoMensalSaoPaulo();
+  return { dataIni: inicio, dataFim: fim };
 }
 
 function createEmptyFilters(): CotacoesFiltros {
@@ -103,7 +94,7 @@ export default function CotacoesAbertasPage() {
   const codigoEmpresaBi = filial?.codigoEmpresaBi ?? null;
   const [historico, setHistorico] = useState(false);
   const [pendingPeriod, setPendingPeriod] = useState(createCurrentMonthPeriod);
-  const [appliedPeriod, setAppliedPeriod] = useState<PeriodoCotacoes | null>(null);
+  const [appliedPeriod, setAppliedPeriod] = useState(pendingPeriod);
   const [pendingFilters, setPendingFilters] = useState<CotacoesFiltros>(createEmptyFilters);
   const [appliedFilters, setAppliedFilters] = useState<CotacoesFiltros>(createEmptyFilters);
   const [selectedQuote, setSelectedQuote] = useState<CotacaoComercial | null>(null);
@@ -119,22 +110,22 @@ export default function CotacoesAbertasPage() {
     && (codigoEmpresaBi === '1004' || (codigoEmpresaBi === '10041'
       && import.meta.env.VITE_COTACOES_HISTORICO_CHEVROLET === 'true'));
   const exibirHistorico = historico && temHistorico;
-  const consulta = useMemo(() => !exibirHistorico && appliedPeriod ? ({
+  const consulta = useMemo(() => !exibirHistorico ? ({
     dataIni: appliedPeriod.dataIni,
     dataFim: appliedPeriod.dataFim,
     codVendedor: queryFilterValue(appliedFilters.vendedores),
     codCliente: queryFilterValue(appliedFilters.clientes),
   }) : null, [appliedFilters.clientes, appliedFilters.vendedores, appliedPeriod, exibirHistorico]);
-  const { data, isLoading, isFetching, isPlaceholderData, isError, error, refetch } = useCotacoesAbertas(filial ? consulta : null);
+  const { data, isLoading, isPending, isFetching, isPlaceholderData, isError, error, refetch } = useCotacoesAbertas(filial ? consulta : null);
   if (resolvedViewRef.current?.codigoEmpresaBi !== codigoEmpresaBi) {
     resolvedViewRef.current = null;
   }
   const hasSuccessfulResponse = filial !== null
     && !isLoadingEmpresa
     && consulta !== null
-    && appliedPeriod !== null
     && data !== undefined
     && !isLoading
+    && !isPending
     && !isPlaceholderData
     && !isError;
   if (hasSuccessfulResponse) {
@@ -147,8 +138,7 @@ export default function CotacoesAbertasPage() {
   }
   const resolvedView = filial && consulta ? resolvedViewRef.current : null;
   const hasResolvedRows = resolvedView !== null;
-  const showInitialLoading = filial !== null && consulta !== null && !hasResolvedRows
-    && (isLoadingEmpresa || isLoading || isFetching || isPlaceholderData);
+  const showInitialLoading = isLoadingEmpresa || (filial !== null && consulta !== null && !hasResolvedRows && !isError);
   const isRefreshing = consulta !== null && hasResolvedRows && (isLoading || isFetching || isPlaceholderData);
   const showBlockingError = consulta !== null && isError && !hasResolvedRows;
   const showRefreshError = consulta !== null && isError && hasResolvedRows;
@@ -161,7 +151,7 @@ export default function CotacoesAbertasPage() {
     () => sortOpenQuotes(filtrarCotacoes(rows, visibleFilters)),
     [rows, visibleFilters],
   );
-  const today = formatDateInput(new Date());
+  const today = periodoMensalSaoPaulo().fim;
   const kpis = useMemo(() => {
     const base = calcularCotacoesKpis(filteredRows, emptyMotivos);
     const tempoMedioEmAberto = filteredRows.length
@@ -184,7 +174,7 @@ export default function CotacoesAbertasPage() {
     const period = createCurrentMonthPeriod();
     const filters = createEmptyFilters();
     setPendingPeriod(period);
-    setAppliedPeriod(null);
+    setAppliedPeriod(period);
     setPendingFilters(filters);
     setAppliedFilters(filters);
     resolvedViewRef.current = null;
@@ -237,11 +227,13 @@ export default function CotacoesAbertasPage() {
         onApply={applyFilters}
         onClear={clearPendingFilters}
         isApplying={showInitialLoading || isRefreshing}
+        popoverPeriod={(
+          <CotacoesPeriodo label="Período de cotações" value={pendingPeriod} onChange={setPendingPeriod} />
+        )}
         toolbarContext={(
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             {filial && <CotacoesBranchContext context={filial} />}
             {alternateView}
-            <CotacoesPeriodo label="Periodo de cotacoes" value={pendingPeriod} onChange={setPendingPeriod} />
           </div>
         )}
         toolbarActions={(
@@ -285,12 +277,6 @@ export default function CotacoesAbertasPage() {
           <EmptyState
             title="Selecione uma filial"
             message="Selecione uma filial para consultar as cotacoes abertas."
-            className="min-h-72 border border-border px-4"
-          />
-        ) : !consulta ? (
-          <EmptyState
-            title="Consulta ainda não realizada"
-            message="Aplique os filtros para consultar as cotacoes abertas."
             className="min-h-72 border border-border px-4"
           />
         ) : showBlockingError ? (
