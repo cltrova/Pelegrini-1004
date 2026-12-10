@@ -70,8 +70,10 @@ async function preparar() {
     'className:painelItens?"commercial-overlay w-full overflow-y-auto sm:max-w-2xl":"commercial-overlay w-full overflow-y-auto sm:max-w-md"');
   shared = substituir(shared, 'className:"mt-5 space-y-4",children:[e.jsxs("section"',
     'className:"mt-5 space-y-4",children:[painelItens,e.jsxs("section"');
-  shared = substituir(shared, 'className:"grid grid-cols-2 gap-2",children:[e.jsxs("div"',
-    'className:"grid grid-cols-2 gap-2",children:[!painelItens&&e.jsxs("div"');
+  const totalNaGrade = 'className:"grid grid-cols-2 gap-2",children:[e.jsxs("div",' +
+    '{className:"rounded-md border border-border bg-background/50 p-3",children:[e.jsxs("p",' +
+    '{className:"flex items-center gap-1.5 text-xs text-muted-foreground",children:[e.jsx(be,';
+  shared = substituir(shared, totalNaGrade, totalNaGrade.replace('children:[e.jsxs("div"', 'children:[!painelItens&&e.jsxs("div"'));
 
   await mkdir(target);
   await mkdir(join(target, 'assets'));
