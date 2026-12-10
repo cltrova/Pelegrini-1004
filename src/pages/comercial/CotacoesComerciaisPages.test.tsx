@@ -1147,13 +1147,15 @@ describe('lost sales page', () => {
 
     const view = await renderVendasPerdidasPage();
 
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
-    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-08-20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    const filtros = within(screen.getByRole('dialog', { name: 'Filtros avancados de cotacoes' }));
+    fireEvent.change(filtros.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
+    fireEvent.change(filtros.getByLabelText('Data final'), { target: { value: '2026-08-20' } });
     fireEvent.click(screen.getByLabelText('ERLAN C.CH'));
     fireEvent.click(screen.getByLabelText('OFICINA CENTRAL'));
-    fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith(expect.objectContaining({ dataIni: '2026-08-01' }));
+    fireEvent.click(filtros.getByRole('button', { name: 'Aplicar filtros' }));
+    expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
 
     expect(screen.getByRole('table')).toHaveTextContent('9201');
     expect(screen.getByRole('table')).toHaveTextContent('9202');
@@ -1227,8 +1229,12 @@ describe('lost sales page', () => {
     mockLostQuotesQuery({ data: [], isPending: true });
     await renderVendasPerdidasPage();
 
-    expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
-    expect(screen.getByLabelText('Data final')).toHaveValue('2026-08-25');
+    expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Data final')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    const filtros = within(screen.getByRole('dialog', { name: 'Filtros avancados de cotacoes' }));
+    expect(filtros.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
+    expect(filtros.getByLabelText('Data final')).toHaveValue('2026-08-25');
     expect(vi.mocked(useMotivosPerda10041)).toHaveBeenLastCalledWith([]);
     expect(screen.queryByLabelText('Concentracao de vendas perdidas')).not.toBeInTheDocument();
     expect(screen.queryByText('Motivo mais frequente')).not.toBeInTheDocument();
@@ -1350,13 +1356,15 @@ describe('lost sales page', () => {
   it('clears pending and applied filters and returns to pre-search', async () => {
     await renderVendasPerdidasPage();
 
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
     fireEvent.change(screen.getByLabelText('Buscar cotacoes'), { target: { value: 'oficina' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-08-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
     expect(within(screen.getByRole('table')).queryByText('9203')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
 
+    fireEvent.click(screen.getByRole('button', { name: 'Mais filtros' }));
     expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('Buscar cotacoes')).toHaveValue('');
     expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith({

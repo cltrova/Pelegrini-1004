@@ -43,6 +43,14 @@ case "$profile" in
         work="$root/releases/periodo-mensal-$version-${commit:0:7}"
         config="$root/releases/expedicao-3.0.23/site.conf"
         ;;
+    filtro-periodo)
+        base_commit=ca6b13f2441b686bfd60cd1425f018de08ae7783
+        base_version=3.0.45
+        version=3.0.46
+        current="$root/releases/periodo-mensal-3.0.45-ca6b13f/web-dist"
+        work="$root/releases/filtro-periodo-$version-${commit:0:7}"
+        config="$root/releases/expedicao-3.0.23/site.conf"
+        ;;
     *) exit 2 ;;
 esac
 config="${config:-$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf}"
@@ -103,6 +111,11 @@ expected = {
         '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7.js'
         for prefix in ('portal-CX-6ZvSu', 'VendasPerdidasPage-lehZ1Exc', 'cotacoesExcel-zjDzw4wJ', 'DistributorEvolutionTab-Dz_pdDcw')
     },
+    'filtro-periodo': {
+        prefix + '-df5b212-1d838ca-572bce8-9884884-be89656-1bd7cda-f2fb480-45a5560'
+        '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f.js'
+        for prefix in ('portal-CX-6ZvSu', 'VendasPerdidasPage-lehZ1Exc', 'cotacoesExcel-zjDzw4wJ')
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
@@ -111,6 +124,7 @@ css_prefixes = {
     'interface': ('interface-global-', 'interface-modulos-', 'interface-dashboard-'),
     'card-vendedor': ('card-vendedor-',),
     'periodo-mensal': (),
+    'filtro-periodo': (),
 }[profile]
 if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)

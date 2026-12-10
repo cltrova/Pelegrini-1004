@@ -240,7 +240,7 @@ export default function VendasPerdidasPage() {
         onApply={applyFilters}
         onClear={clearFilters}
         isApplying={showInitialLoading || isRefreshing}
-        toolbarContext={(
+        popoverPeriod={(
           <CotacoesPeriodo label="Período de vendas perdidas" value={pendingPeriod} onChange={setPendingPeriod} />
         )}
         toolbarActions={(

@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Filter, RotateCcw, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingIndicator } from '@/components/common/LoadingState';
@@ -26,6 +26,7 @@ interface CotacoesFiltersProps {
   onApply: (filters: CotacoesFiltros) => void;
   onClear: () => void;
   isApplying?: boolean;
+  popoverPeriod?: ReactNode;
   toolbarContext?: ReactNode;
   toolbarActions?: ReactNode;
 }
@@ -125,9 +126,11 @@ export function CotacoesFilters({
   onApply,
   onClear,
   isApplying = false,
+  popoverPeriod,
   toolbarContext,
   toolbarActions,
 }: CotacoesFiltersProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const isOpenQuotes = mode === 'abertas';
   const selectedFilterCount = [
     pendingFilters.vendedores.length > 0,
@@ -142,6 +145,7 @@ export function CotacoesFilters({
   const updateFilters = (changes: Partial<CotacoesFiltros>) => {
     onPendingFiltersChange({ ...pendingFilters, ...changes });
   };
+  const applyFilters = () => onApply(copyFilters(pendingFilters));
 
   const searchControl = (
     <div className="min-w-[13rem] flex-1">
@@ -238,7 +242,7 @@ export function CotacoesFilters({
     <>
       <WorkspaceToolbar className="border-b border-border pb-2" actions={(
         <>
-          <Popover>
+          <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
             <PopoverTrigger asChild>
               <WorkspaceIconButton
                 label="Mais filtros"
@@ -249,7 +253,20 @@ export function CotacoesFilters({
               </WorkspaceIconButton>
             </PopoverTrigger>
             <PopoverContent align="end" className="commercial-overlay w-80 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto p-3" aria-label="Filtros avancados de cotacoes">
-              <div className="space-y-4">{secondaryControls}</div>
+              <div className="space-y-4">
+                {popoverPeriod}
+                {secondaryControls}
+                {popoverPeriod && (
+                  <div className="flex justify-end border-t border-border pt-3">
+                    <Button type="button" size="sm" disabled={isApplying} onClick={() => {
+                      applyFilters();
+                      setFiltersOpen(false);
+                    }}>
+                      Aplicar filtros
+                    </Button>
+                  </div>
+                )}
+              </div>
             </PopoverContent>
           </Popover>
           {toolbarActions}
@@ -263,7 +280,7 @@ export function CotacoesFilters({
         search={searchControl}
         actions={(
           <>
-            <Button type="button" size="sm" className="h-9 min-w-24" onClick={() => onApply(copyFilters(pendingFilters))} disabled={isApplying}>
+            <Button type="button" size="sm" className="h-9 min-w-24" onClick={applyFilters} disabled={isApplying}>
               {isApplying && <LoadingIndicator size="sm" />}
               Aplicar
             </Button>
