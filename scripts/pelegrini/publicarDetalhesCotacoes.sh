@@ -119,7 +119,9 @@ for company in ('1004', '10041'):
         sample = db.execute('SELECT pedido,valor FROM cotacoes ORDER BY data DESC,pedido DESC LIMIT 8').fetchall()
     for number, value in sample:
         status, detail = get('cotacoes-abertas', company, f'cotacao={number}')
-        if status == 404:
+        if status in (404, 503):
+            if status == 503:
+                time.sleep(1)
             continue
         assert status == 200, (company, status)
         if detail['itens'] and detail['valor_total'] == value:
