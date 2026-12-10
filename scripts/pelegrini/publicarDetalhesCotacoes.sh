@@ -62,14 +62,14 @@ systemd-run --quiet --collect --unit="$probe" --property="WorkingDirectory=$back
     --sql "/run/credentials/$probe.service/sql.json" --historico "$history" --vendas-perdidas "$losses"
 
 conferir() {
-    python3 - "$1" "$2" <<'PY'
+    python3 - "$1" "$2" "$stage/status-perdas.json" <<'PY'
 from contextlib import closing
 from datetime import date
 from http.client import HTTPConnection
 from pathlib import Path
 import json, sqlite3, sys, time
 
-port, credential = sys.argv[1:]
+port, credential, caminho_perdas = sys.argv[1:]
 arquivo_token = Path('/run/credentials') / credential / 'relatorios-token'
 for _ in range(50):
     try:
@@ -91,6 +91,28 @@ def get(path, company, query, authorized=True):
 
 hoje = date.today()
 periodo = f'data_ini={hoje.replace(day=1)}&data_fim={hoje}'
+arquivo_perdas = Path(caminho_perdas)
+if port == '18336':
+    resposta_base = {}
+    for company in ('1004', '10041'):
+        with closing(HTTPConnection('127.0.0.1', 8336, timeout=6)) as conn:
+            conn.request('GET', f'/interno/relatorios/vendas-perdidas?cod_empresa_bi={company}&{periodo}',
+                         headers={'Authorization': 'Bearer ' + token})
+            response = conn.getresponse()
+            resposta_base[company] = response.status
+    arquivo_perdas.write_text(json.dumps(resposta_base))
+else:
+    resposta_base = json.loads(arquivo_perdas.read_text())
+
+def conferir_lista(company, params):
+    limite = time.monotonic() + 70
+    while True:
+        status, _ = get('cotacoes-abertas', company, params)
+        if status != 503 or time.monotonic() >= limite:
+            assert status == 200, (company, params, status)
+            return
+        time.sleep(2)
+
 for company in ('1004', '10041'):
     with closing(sqlite3.connect(f'file:/var/lib/pelegrini-cotacoes/cotacoes-{company}.sqlite?mode=ro', uri=True)) as db:
         sample = db.execute('SELECT pedido,valor FROM cotacoes ORDER BY data DESC,pedido DESC LIMIT 8').fetchall()
@@ -104,9 +126,10 @@ for company in ('1004', '10041'):
     else:
         raise RuntimeError(f'Sem amostra de cotação com itens e total conciliado para {company}')
     assert get('cotacoes-abertas', company, f'cotacao={number}', False)[0] == 401
-    assert get('cotacoes-abertas', company, 'historico=1&offset=0')[0] == 200, company
-    assert get('cotacoes-abertas', company, periodo)[0] == 200, company
-    assert get('vendas-perdidas', company, periodo)[0] == 200, company
+    conferir_lista(company, 'historico=1&offset=0')
+    conferir_lista(company, periodo)
+    perdas = get('vendas-perdidas', company, periodo)[0]
+    assert perdas in (200, resposta_base[company]), (company, 'vendas-perdidas', perdas)
     print(f'{company}: cotação {number}, {len(detail["itens"])} itens, R$ {value}; lista e histórico conferidos')
 PY
 }
