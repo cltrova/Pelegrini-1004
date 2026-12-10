@@ -8,6 +8,7 @@ import { normalizeDistributorRows, type DistributorBrand } from '@/components/op
 export interface DistributorEvolutionFilters {
   dataInicio: string;
   dataFim: string;
+  fechamentoAnterior?: string;
   marcas: DistributorBrand[];
   considerarPedidosAbertos: boolean;
   considerarTransferenciaCompra: boolean;
@@ -35,10 +36,11 @@ export function buildDistributorEvolutionPath(filters: DistributorEvolutionFilte
 export const distribuidoresPreparados = import.meta.env.VITE_DISTRIBUIDORES_PREPARADOS === 'true';
 
 export function buildPreparedDistributorEvolutionPath(filters: DistributorEvolutionFilters): string {
+  const fim = filters.fechamentoAnterior ?? filters.dataFim;
   const params = new URLSearchParams({
     cod_empresa_bi: '1004',
-    inicio: filters.dataInicio,
-    fim: filters.dataFim,
+    inicio: filters.dataInicio > fim && filters.fechamentoAnterior ? fim : filters.dataInicio,
+    fim,
     marcas: filters.marcas.join(','),
     operacao_de: String(filters.operacaoFiscalInicial),
     operacao_ate: String(filters.operacaoFiscalFinal),
@@ -47,6 +49,7 @@ export function buildPreparedDistributorEvolutionPath(filters: DistributorEvolut
     imputar_transferencia_venda: String(filters.imputarTransferenciaVenda),
     formato: 'compacto',
   });
+  if (filters.fechamentoAnterior) params.set('incluir_parcial', 'true');
   return `/api/operacional/preparado/distribuidores?${params}`;
 }
 
@@ -69,17 +72,28 @@ async function fetchDistributorEvolution(url: string, signal: AbortSignal) {
   if (response.headers.get('x-proxy-upstream-error') === 'true') {
     throw new Error('A API não conseguiu gerar o relatório de distribuidores.');
   }
-  return normalizeDistributorRows(await response.json());
+  const payload = await response.json();
+  const fimConsultado = typeof payload?.fim_consultado === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.fim_consultado)
+    ? payload.fim_consultado as string : undefined;
+  return { rows: normalizeDistributorRows(payload), fimConsultado };
 }
 
 export function useDistributorEvolution(filters: DistributorEvolutionFilters, enabled: boolean) {
   const { empresa } = useEmpresaAtiva();
   const path = distribuidoresPreparados ? buildPreparedDistributorEvolutionPath(filters) : buildDistributorEvolutionPath(filters);
-  return useQuery({
-    queryKey: ['estoque-evolucao-distribuidores', path],
+  const query = useQuery({
+    queryKey: ['estoque-evolucao-distribuidores', path, filters.dataInicio],
     queryFn: ({ signal }) => fetchDistributorEvolution(distribuidoresPreparados ? path : buildApiProxyUrl(empresa!, path), signal),
     enabled: enabled && Boolean(empresa),
     staleTime: distribuidoresPreparados ? 0 : 15 * 60 * 1000,
     retry: false,
   });
+  const fimConsultado = query.data?.fimConsultado;
+  const data = query.data?.rows;
+  const mesInicial = filters.dataInicio.slice(0, 7);
+  return {
+    ...query,
+    data: filters.fechamentoAnterior ? data?.filter((row) => row.mes >= mesInicial) : data,
+    fimConsultado: fimConsultado && fimConsultado >= filters.dataInicio ? fimConsultado : undefined,
+  };
 }

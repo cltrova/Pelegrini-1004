@@ -86,6 +86,7 @@ const STATUS: Record<string, CotacaoStatus> = {
   recusado: 'recusada',
   vencida: 'vencida',
   vencido: 'vencida',
+  vendaperdida: 'venda_perdida',
 };
 
 function chaveNormalizada(value: string): string {
@@ -209,7 +210,7 @@ export function normalizarCotacao(raw: RawCotacao, origem: CotacaoOrigem, hoje: 
   }
   const dataCotacao = dataCotacaoNormalizada ?? '';
   const status = statusCanonico(pick(raw, 'Status', 'Situacao'));
-  const aceitos: CotacaoStatus[] = origem === 'abertas' ? ['aberta'] : ['cancelada', 'recusada', 'vencida'];
+  const aceitos: CotacaoStatus[] = origem === 'abertas' ? ['aberta'] : ['cancelada', 'recusada', 'vencida', 'venda_perdida'];
   if (!status || !aceitos.includes(status)) {
     throw new CotacaoInvalidaError(`Status de cotacao invalido para origem ${origem}: ${texto(pick(raw, 'Status', 'Situacao'))}`);
   }

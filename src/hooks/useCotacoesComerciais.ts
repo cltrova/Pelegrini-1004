@@ -6,6 +6,7 @@ import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { resolveCotacoesFilial } from '@/utils/cotacoesFilial';
 import { vendedorForcaP1004 } from '@/utils/vendedores1004';
 import { CotacaoInvalidaError, normalizarCotacao } from '@/utils/cotacoesComerciais';
+import { diaSeguinteIso } from '@/utils/periodoMensalSaoPaulo';
 import type { Empresa } from '@/hooks/useEmpresaConfig';
 import type { CotacaoComercial, CotacaoOrigem } from '@/types/cotacoesComerciais';
 
@@ -148,9 +149,13 @@ export async function fetchCotacoes(
     const preparada = origem === 'abertas'
       ? import.meta.env.VITE_COTACOES_PREPARADAS === 'true' && path.startsWith('/comercial/cotacoes-abertas?')
       : usaPerdasPreparadas(codigo, path);
+    const fimExclusivo = origem === 'perdidas' && !preparada;
+    const requestPath = fimExclusivo
+      ? buildCotacoesPath(origem, { ...filtros, dataFim: diaSeguinteIso(filtros.dataFim) }, codigo, configuredPath)
+      : path;
     const session = preparada ? (await supabase.auth.getSession()).data.session : null;
     const url = preparada ? '/api/comercial/preparado' + path.slice('/comercial'.length)
-      : buildApiProxyUrl(empresa, path);
+      : buildApiProxyUrl(empresa, requestPath);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -201,7 +206,11 @@ export async function fetchCotacoes(
     }
     try {
       const hoje = new Date();
-      const cotacoes = extractRows(payload).map((row) => normalizarCotacao(row, origem, hoje));
+      const linhas = extractRows(payload).map((row) => normalizarCotacao(row, origem, hoje));
+      // A API legada recebe o limite exclusivo. Recorte também a resposta de rotas que aceitam a data inclusiva.
+      const cotacoes = fimExclusivo
+        ? linhas.filter(({ dataCotacao }) => dataCotacao >= filtros.dataIni && dataCotacao <= filtros.dataFim)
+        : linhas;
       if (String(empresa?.cod_empresa_bi ?? '').trim() !== '10041') return cotacoes;
       return cotacoes.filter((cotacao) => !vendedorForcaP1004({
         codigo: cotacao.codVendedor,

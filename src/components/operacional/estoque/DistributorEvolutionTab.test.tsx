@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const queryState = vi.hoisted(() => ({
   data: [
@@ -63,6 +63,7 @@ import { DistributorEvolutionTab } from './DistributorEvolutionTab';
 
 describe('DistributorEvolutionTab', () => {
   beforeEach(() => {
+    vi.setSystemTime(new Date('2026-08-14T15:00:00Z'));
     queryState.data = [
       { mes: '2026-07', marca: 'ZF', cod_marca: '11', cod_grupo: '1', grupo: 'ZF Pesado', classe: '1', valor_estoque: 100, percentual_estoque: 50, duracao_estoque: 30, valor_vendas: 40, percentual_vendas: 50, percentual_acumulado_vendas: 50, margem_venda: 20, prazo_medio_venda: 10, valor_devolucoes: 2, valor_compras: 25, percentual_compras: 100, prazo_medio_compra: 8, percentual_diferenca_compra_cmv: 5 },
       { mes: '2026-08', marca: 'ZF', cod_marca: '11', cod_grupo: '1', grupo: 'ZF Pesado', classe: '1', valor_estoque: 120, percentual_estoque: 60, duracao_estoque: 28, valor_vendas: 50, percentual_vendas: 60, percentual_acumulado_vendas: 60, margem_venda: 22, prazo_medio_venda: 9, valor_devolucoes: 1, valor_compras: 30, percentual_compras: 100, prazo_medio_compra: 7, percentual_diferenca_compra_cmv: 4 },
@@ -80,6 +81,8 @@ describe('DistributorEvolutionTab', () => {
     xlsxState.writeFile.mockClear();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it('mostra resumo, comparativo mensal e detalhamento do grupo', () => {
     render(<DistributorEvolutionTab active />);
 
@@ -93,7 +96,8 @@ describe('DistributorEvolutionTab', () => {
     expect(screen.queryByLabelText('Data inicial')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Marcas analisadas' })).not.toBeInTheDocument();
     fireEvent.click(filterButton);
-    expect(screen.getByLabelText('Data inicial')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
+    expect(screen.getByLabelText('Data final')).toHaveValue('2026-08-14');
     expect(screen.getByRole('group', { name: 'Marcas analisadas' })).toBeInTheDocument();
     const filterPanel = screen.getByRole('dialog', { name: 'Filtros dos distribuidores' });
     expect(filterPanel).toHaveClass('z-40');

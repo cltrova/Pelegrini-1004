@@ -1015,11 +1015,9 @@ const lostReasons: MotivoPerdaRegistro[] = [
 
 type VendasPerdidasPageModule = { default: ComponentType };
 
-async function renderVendasPerdidasPage(applyInitialSearch = true) {
+async function renderVendasPerdidasPage() {
   const pageModule = await import(/* @vite-ignore */ './VendasPerdidasPage') as VendasPerdidasPageModule;
-  const result = render(<pageModule.default />);
-  if (applyInitialSearch) fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
-  return result;
+  return render(<pageModule.default />);
 }
 
 function mockLostQuotesQuery(overrides: Record<string, unknown> = {}) {
@@ -1047,7 +1045,7 @@ function mockLostReasonsQuery(overrides: Record<string, unknown> = {}) {
 describe('lost sales page', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 7, 25));
+    vi.setSystemTime(new Date('2026-08-25T15:00:00Z'));
     vi.clearAllMocks();
     mockLostQuotesQuery();
     mockLostReasonsQuery();
@@ -1225,32 +1223,24 @@ describe('lost sales page', () => {
     });
   }, 60_000);
 
-  it('shows current-month defaults without querying until Apply and Clear restores pre-search', async () => {
-    await renderVendasPerdidasPage(false);
+  it('consulta o mês atual automaticamente e não exibe zero enquanto aguarda os dados', async () => {
+    mockLostQuotesQuery({ data: [], isPending: true });
+    await renderVendasPerdidasPage();
 
     expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('Data final')).toHaveValue('2026-08-25');
-    expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith(null);
     expect(vi.mocked(useMotivosPerda10041)).toHaveBeenLastCalledWith([]);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Concentracao de vendas perdidas')).not.toBeInTheDocument();
     expect(screen.queryByText('Motivo mais frequente')).not.toBeInTheDocument();
     expect(screen.queryByText('Nenhuma venda perdida encontrada.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /exportar/i })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith({
       dataIni: '2026-08-01',
       dataFim: '2026-08-25',
       codVendedor: null,
       codCliente: null,
     });
-    expect(vi.mocked(useMotivosPerda10041)).toHaveBeenLastCalledWith(['9201', '9202', '9203']);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
-    expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith(null);
-    expect(vi.mocked(useMotivosPerda10041)).toHaveBeenLastCalledWith([]);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
   });
 
   it('loads the current month and joins registered reasons by canonical id for table, KPI, and Excel', async () => {
@@ -1369,10 +1359,10 @@ describe('lost sales page', () => {
 
     expect(screen.getByLabelText('Data inicial')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('Buscar cotacoes')).toHaveValue('');
-    expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith(null);
-    expect(vi.mocked(useMotivosPerda10041)).toHaveBeenLastCalledWith([]);
-    expect(screen.getByRole('heading', { name: 'Consulta ainda não realizada' })).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(vi.mocked(useVendasPerdidas)).toHaveBeenLastCalledWith({
+      dataIni: '2026-08-01', dataFim: '2026-08-25', codVendedor: null, codCliente: null,
+    });
+    expect(within(screen.getByRole('table')).getByText('9203')).toBeInTheDocument();
   });
 
   it('surfaces ERP configuration failures and retries ERP plus reasons', async () => {

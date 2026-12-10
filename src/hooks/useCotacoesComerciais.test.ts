@@ -375,6 +375,20 @@ describe('consultas de cotacoes comerciais', () => {
     fetchMock.mockRestore();
   });
 
+  it('inclui o dia final de Vendas Perdidas e mantém fora do resultado o dia seguinte', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([
+      { CodCotacao: '1', DataCotacao: '2026-08-31T15:03:00', Status: 'venda_perdida' },
+      { CodCotacao: '2', DataCotacao: '2026-09-01T00:00:00', Status: 'RECUSADA' },
+    ])));
+    try {
+      await expect(fetchCotacoes(empresa, 'perdidas', filtros)).resolves.toMatchObject([{ idCotacao: '1', status: 'venda_perdida' }]);
+      const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://portal.test');
+      expect(url.searchParams.get('path') ?? url.search).toContain('data_fim=2026-09-01');
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('classifica como payload uma linha sem identificador canonico de cotacao', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       dados: [{ CodCotacao: ' \t ', DataCotacao: '2026-08-01', Status: 'ABERTA' }],

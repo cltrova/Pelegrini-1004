@@ -38,7 +38,11 @@ class HistoricoVendasPerdidasTest(unittest.TestCase):
             self.assertEqual((original['ValorTotal'], original['Status'], original['NomeVendedor']),
                              (81, 'venda_perdida', 'Equipe'))
 
-            for fim_filtrado, vendedor, cliente in ((ini, 18, 'C000001'), (fim, 14, 'C000001'), (fim, 18, 'C000002')):
+            destino = BytesIO()
+            gravar_periodo(arquivo, '1004', ini, ini, 18, 'C000001', destino, agora=ORIGEM)
+            self.assertEqual(json.loads(destino.getvalue()), [original])
+
+            for fim_filtrado, vendedor, cliente in ((fim, 14, 'C000001'), (fim, 18, 'C000002')):
                 destino = BytesIO()
                 gravar_periodo(arquivo, '1004', ini, fim_filtrado, vendedor, cliente, destino, agora=ORIGEM)
                 self.assertEqual(destino.getvalue(), b'[]')

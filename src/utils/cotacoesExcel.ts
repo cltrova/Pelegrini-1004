@@ -48,6 +48,7 @@ const STATUS_LABELS: Record<CotacaoComercial['status'], string> = {
   aberta: 'Aberta',
   cancelada: 'Cancelada',
   recusada: 'Recusada',
+  venda_perdida: 'Venda perdida',
   vencida: 'Vencida',
 };
 

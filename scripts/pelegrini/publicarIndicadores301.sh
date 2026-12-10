@@ -35,9 +35,17 @@ case "$profile" in
         current="$root/releases/interface-3.0.4-572bce8/web-dist"
         work="$root/releases/card-vendedor-$version-${commit:0:7}"
         ;;
+    periodo-mensal)
+        base_commit=e34392b1dc778a0cb2f36855874594b5ed315135
+        base_version=3.0.44
+        version=3.0.45
+        current="$root/releases/tv-display-3.0.44/web-dist"
+        work="$root/releases/periodo-mensal-$version-${commit:0:7}"
+        config="$root/releases/expedicao-3.0.23/site.conf"
+        ;;
     *) exit 2 ;;
 esac
-config="$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf"
+config="${config:-$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf}"
 compose="$root/docker-compose.yml"
 web=pelegrini-web-vps-web-1
 next="$work/web-dist"
@@ -90,6 +98,11 @@ expected = {
         'entrada-comum-B0fL7DoJ-572bce8.js',
         'portal-CX-6ZvSu-df5b212-1d838ca-572bce8.js',
     },
+    'periodo-mensal': {
+        prefix + '-df5b212-1d838ca-572bce8-9884884-be89656-1bd7cda-f2fb480-45a5560'
+        '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7.js'
+        for prefix in ('portal-CX-6ZvSu', 'VendasPerdidasPage-lehZ1Exc', 'cotacoesExcel-zjDzw4wJ', 'DistributorEvolutionTab-Dz_pdDcw')
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
@@ -97,10 +110,15 @@ css_prefixes = {
     'visao-geral': ('visao-geral-',),
     'interface': ('interface-global-', 'interface-modulos-', 'interface-dashboard-'),
     'card-vendedor': ('card-vendedor-',),
+    'periodo-mensal': (),
 }[profile]
 if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
     assert all(any(name.startswith('assets/' + prefix) for name in files) for prefix in css_prefixes)
+if profile == 'periodo-mensal':
+    helpers = [name for name, record in reports['files'].items()
+               if name.startswith('assets/periodo-mensal-pelegrini-') and record.get('original') is None]
+    assert len(helpers) == 1
 if profile == 'card-vendedor':
     adapters = [name for name, record in reports['files'].items()
                 if name.startswith('assets/indicadoresVendedorRsys-') and record.get('original') is None]
@@ -182,6 +200,7 @@ for path, record in reports['files'].items():
     assert sha256(read(path)).hexdigest() == record['after'], path
 html = (work / 'index.html').read_bytes()
 for path in ('/', '/login', '/comercial/dashboard', '/comercial/produtos', '/comercial/clientes', '/comercial/visitas',
+             '/comercial/perdidas', '/operacional/distribuidores',
              '/financeiro/resumo', '/financeiro/variacao', '/financeiro/dre', '/operacional/estoque', '/configuracoes'):
     assert read(path) == html, path
 visitas = current / 'visitas.html'

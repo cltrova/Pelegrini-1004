@@ -51,4 +51,16 @@ describe('buildDistributorEvolutionPath', () => {
       formato: 'compacto',
     });
   });
+
+  it('solicita o fechamento parcial do mês atual pelo contrato da API preparada', () => {
+    const path = buildPreparedDistributorEvolutionPath({
+      dataInicio: '2026-12-01', dataFim: '2026-12-09', fechamentoAnterior: '2026-11-30',
+      marcas: ['ZF'], considerarPedidosAbertos: true, considerarTransferenciaCompra: false,
+      imputarTransferenciaVenda: false, operacaoFiscalInicial: 0, operacaoFiscalFinal: 99999,
+    });
+    const params = new URLSearchParams(path.split('?')[1]);
+    expect(params.get('inicio')).toBe('2026-11-30');
+    expect(params.get('fim')).toBe('2026-11-30');
+    expect(params.get('incluir_parcial')).toBe('true');
+  });
 });

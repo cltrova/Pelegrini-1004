@@ -1,7 +1,7 @@
 """Entrega os registros conciliados de Vendas Perdidas da VPS."""
 from collections import Counter
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
 
@@ -48,8 +48,8 @@ def normalizar(registro, empresa, ocorrencias):
 
 
 def gravar_periodo(arquivo, empresa, inicio, fim, vendedor, cliente, destino, *, agora=None):
-    criterios = ['data >= ?', 'data <= ?']
-    valores = [inicio.isoformat(), fim.isoformat() + 'T00:00:00']
+    criterios = ['data >= ?', 'data < ?']
+    valores = [inicio.isoformat(), (fim + timedelta(days=1)).isoformat()]
     if vendedor is not None:
         criterios.append(NOMES['Vendedores'][2] + '=?')
         valores.append(vendedor)

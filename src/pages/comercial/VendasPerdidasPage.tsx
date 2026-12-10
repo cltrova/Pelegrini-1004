@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { CircleAlert, Download, RefreshCw } from 'lucide-react';
-import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { CotacaoDetailDrawer } from '@/components/comercial/cotacoes/CotacaoDetailDrawer';
 import { CotacoesFilters, CotacoesPeriodo, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
@@ -31,6 +30,7 @@ import {
   MOTIVO_PERDA_LABELS,
 } from '@/utils/cotacoesComerciais';
 import { exportCotacoesExcel } from '@/utils/cotacoesExcel';
+import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
 
 interface PeriodoCotacoes {
   dataIni: string;
@@ -62,19 +62,9 @@ function canonicalQuoteId(value: unknown): string {
   return String(value ?? '').trim();
 }
 
-function formatDateInput(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 function createCurrentMonthPeriod(): PeriodoCotacoes {
-  const today = new Date();
-  return {
-    dataIni: formatDateInput(new Date(today.getFullYear(), today.getMonth(), 1)),
-    dataFim: formatDateInput(today),
-  };
+  const { inicio, fim } = periodoMensalSaoPaulo();
+  return { dataIni: inicio, dataFim: fim };
 }
 
 function createEmptyFilters(): CotacoesFiltros {
@@ -113,24 +103,24 @@ function CotacoesLoading() {
 
 export default function VendasPerdidasPage() {
   const [pendingPeriod, setPendingPeriod] = useState(createCurrentMonthPeriod);
-  const [appliedPeriod, setAppliedPeriod] = useState<PeriodoCotacoes | null>(null);
+  const [appliedPeriod, setAppliedPeriod] = useState(pendingPeriod);
   const [pendingFilters, setPendingFilters] = useState<CotacoesFiltros>(createEmptyFilters);
   const [appliedFilters, setAppliedFilters] = useState<CotacoesFiltros>(createEmptyFilters);
   const [selectedQuote, setSelectedQuote] = useState<CotacaoComercial | null>(null);
   const [detailQuote, setDetailQuote] = useState<CotacaoComercial | null>(null);
   const resolvedViewRef = useRef<ResolvedLostSalesView | null>(null);
 
-  const consulta = useMemo(() => appliedPeriod ? ({
+  const consulta = useMemo(() => ({
     dataIni: appliedPeriod.dataIni,
     dataFim: appliedPeriod.dataFim,
     codVendedor: queryFilterValue(appliedFilters.vendedores),
     codCliente: queryFilterValue(appliedFilters.clientes),
-  }) : null, [appliedFilters.clientes, appliedFilters.vendedores, appliedPeriod]);
+  }), [appliedFilters.clientes, appliedFilters.vendedores, appliedPeriod]);
 
   const erpQuery = useVendasPerdidas(consulta);
-  const candidateRows = consulta
-    && erpQuery.data !== undefined
+  const candidateRows = erpQuery.data !== undefined
     && !erpQuery.isLoading
+    && !erpQuery.isPending
     && !erpQuery.isPlaceholderData
     && !erpQuery.isError
     ? erpQuery.data
@@ -147,7 +137,7 @@ export default function VendasPerdidasPage() {
       && reasonsQuery.data !== undefined
       ? reasonsQuery.data
       : null;
-  if (candidateRows !== null && candidateReasons !== null && appliedPeriod !== null) {
+  if (candidateRows !== null && candidateReasons !== null) {
     resolvedViewRef.current = {
       rows: candidateRows,
       reasons: candidateReasons,
@@ -155,7 +145,7 @@ export default function VendasPerdidasPage() {
       period: appliedPeriod,
     };
   }
-  const resolvedView = consulta ? resolvedViewRef.current : null;
+  const resolvedView = resolvedViewRef.current;
   const hasResolvedView = resolvedView !== null;
   const rows = resolvedView?.rows ?? emptyRows;
   const reasonRows = resolvedView?.reasons ?? emptyReasons;
@@ -195,7 +185,7 @@ export default function VendasPerdidasPage() {
     const period = createCurrentMonthPeriod();
     const filters = createEmptyFilters();
     setPendingPeriod(period);
-    setAppliedPeriod(null);
+    setAppliedPeriod(period);
     setPendingFilters(filters);
     setAppliedFilters(filters);
     resolvedViewRef.current = null;
@@ -218,10 +208,10 @@ export default function VendasPerdidasPage() {
   };
 
   const hasError = erpQuery.isError || (reasonsQuery.isError && !reasonsUnavailable);
-  const showBlockingError = consulta !== null && hasError && !hasResolvedView;
-  const showRefreshError = consulta !== null && hasError && hasResolvedView;
-  const showInitialLoading = consulta !== null && !hasResolvedView && (erpQuery.isLoading || reasonsQuery.isLoading);
-  const isRefreshing = consulta !== null && hasResolvedView && (
+  const showBlockingError = hasError && !hasResolvedView;
+  const showRefreshError = hasError && hasResolvedView;
+  const showInitialLoading = !hasError && !hasResolvedView;
+  const isRefreshing = hasResolvedView && (
     erpQuery.isLoading
     || erpQuery.isFetching
     || erpQuery.isPlaceholderData
@@ -255,11 +245,9 @@ export default function VendasPerdidasPage() {
         )}
         toolbarActions={(
           <>
-            {consulta && (
-              <WorkspaceIconButton label="Atualizar vendas perdidas" disabled={showInitialLoading || isRefreshing} onClick={retryQueries}>
-                {showInitialLoading || isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
-              </WorkspaceIconButton>
-            )}
+            <WorkspaceIconButton label="Atualizar vendas perdidas" disabled={showInitialLoading || isRefreshing} onClick={retryQueries}>
+              {showInitialLoading || isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" />}
+            </WorkspaceIconButton>
             <WorkspaceIconButton
               label="Exportar lista para Excel"
               disabled={!resolvedView || showInitialLoading || showBlockingError || filteredRows.length === 0}
@@ -282,13 +270,13 @@ export default function VendasPerdidasPage() {
         </div>
       )}
 
-      {consulta && reasonsUnavailable && hasResolvedView && (
+      {reasonsUnavailable && hasResolvedView && (
         <div role="status" className="border border-border px-3 py-1.5 text-xs text-muted-foreground">
           Justificativas indisponíveis. Os motivos exibidos vêm do RSYS.
         </div>
       )}
 
-      {consulta && !showInitialLoading && !showBlockingError && (
+      {!showInitialLoading && !showBlockingError && (
         <>
           <CotacoesKpis mode="perdidas" kpis={kpis} />
           <CotacoesGestorPanel mode="perdidas" rows={filteredRows} motivos={filteredReasons} onSelectCotacao={setDetailQuote} />
@@ -296,13 +284,7 @@ export default function VendasPerdidasPage() {
       )}
 
       <ComercialDataViewport ariaLabel="Resultados de vendas perdidas" className="commercial-table-frame">
-        {!consulta ? (
-          <EmptyState
-            title="Consulta ainda não realizada"
-            message="Aplique os filtros para consultar as vendas perdidas."
-            className="min-h-72 border border-border px-4"
-          />
-        ) : showBlockingError ? (
+        {showBlockingError ? (
           <ErrorState
             title={errorTitle}
             message={error instanceof Error ? error.message : 'Não foi possível carregar as vendas perdidas.'}

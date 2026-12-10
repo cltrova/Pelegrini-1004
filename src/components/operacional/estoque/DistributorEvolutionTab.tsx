@@ -19,10 +19,10 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { formatCalendarDate, formatCurrency } from '@/utils/formatters';
+import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
 import { distribuidoresPreparados, useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import {
-  buildClosedMonthsRange,
   buildDistributorEvolution,
   buildDistributorRowsFromProducts,
   calculateVariation,
@@ -62,9 +62,11 @@ function monthLabel(month: string, long = false): string {
 }
 
 function defaultFilters(): DistributorEvolutionFilters {
-  const range = buildClosedMonthsRange();
+  const { inicio, fim, fechamentoAnterior } = periodoMensalSaoPaulo();
   return {
-    ...range,
+    dataInicio: inicio,
+    dataFim: fim,
+    fechamentoAnterior: distribuidoresPreparados ? fechamentoAnterior : undefined,
     marcas: [...DISTRIBUTOR_BRANDS],
     considerarPedidosAbertos: true,
     considerarTransferenciaCompra: false,
@@ -180,6 +182,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
   const [selected, setSelected] = useState<DistributorMonthSummary | null>(null);
   const [mobileBrand, setMobileBrand] = useState<DistributorBrand>('MWM');
   const query = useDistributorEvolution(filters, active);
+  const fimEfetivo = query.fimConsultado ?? filters.dataFim;
   const productsQuery = useComercialProdutos(
     { periodo: { inicio: filters.dataInicio, fim: filters.dataFim }, ignorarEquipePadrao: true },
     { enabled: active && !distribuidoresPreparados && Boolean(query.error), keepPreviousData: false },
@@ -252,7 +255,18 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
           <div><h3 className="text-sm font-semibold">Filtros do relatório</h3><p className="text-xs text-muted-foreground">Padrões equivalentes ao RSYS.</p></div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div><Label className="text-xs" htmlFor="distributor-start">Data inicial</Label><Input className="h-9" id="distributor-start" onChange={(event) => setPending((current) => ({ ...current, dataInicio: event.target.value }))} type="date" value={pending.dataInicio} /></div>
-            <div><Label className="text-xs" htmlFor="distributor-end">Data final</Label><Input className="h-9" id="distributor-end" onChange={(event) => setPending((current) => ({ ...current, dataFim: event.target.value }))} type="date" value={pending.dataFim} /></div>
+            <div>
+              <Label className="text-xs" htmlFor="distributor-end">Data final</Label>
+              <Input
+                className="h-9"
+                id="distributor-end"
+                onChange={(event) => setPending((current) => ({
+                  ...current, dataFim: event.target.value, fechamentoAnterior: undefined,
+                }))}
+                type="date"
+                value={pending.fechamentoAnterior ? fimEfetivo : pending.dataFim}
+              />
+            </div>
           </div>
           <div>
             <Label className="text-xs">Marcas</Label>
@@ -282,7 +296,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
             {isRefreshing ? <LoadingIndicator size="sm" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
           </WorkspaceIconButton>
           {!showInitialLoading && !query.error && rows.length > 0 && (
-            <WorkspaceIconButton label="Exportar distribuidores para Excel" onClick={() => void exportWorkbook(rows, filters)}>
+            <WorkspaceIconButton label="Exportar distribuidores para Excel" onClick={() => void exportWorkbook(rows, { ...filters, dataFim: fimEfetivo })}>
               <Download aria-hidden="true" className="h-4 w-4" />
             </WorkspaceIconButton>
           )}
@@ -291,7 +305,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
       )}>
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
           <CalendarRange aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>{formatCalendarDate(filters.dataInicio)} a {formatCalendarDate(filters.dataFim)} · {filters.marcas.length} marcas</span>
+          <span>{formatCalendarDate(filters.dataInicio)} a {formatCalendarDate(fimEfetivo)} · {filters.marcas.length} marcas</span>
         </div>
       </WorkspaceToolbar>
     </div>
