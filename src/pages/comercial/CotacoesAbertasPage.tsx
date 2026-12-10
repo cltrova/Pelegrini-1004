@@ -309,6 +309,7 @@ export default function CotacoesAbertasPage() {
         mode="abertas"
         cotacao={visibleSelectedQuote}
         motivos={emptyMotivos}
+        empresaCotacao={codigoEmpresaBi}
       />
     </ComercialCompactPage>
   );

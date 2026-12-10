@@ -1,4 +1,5 @@
 import { CircleAlert, Clock3, Gauge, Landmark, UserRound } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { EnterpriseBadge } from '@/components/enterprise/EnterpriseBadge';
 import { Progress } from '@/components/ui/progress';
 import {
@@ -15,6 +16,7 @@ import {
   consolidarMotivoPerda,
 } from '@/utils/cotacoesComerciais';
 import { formatCalendarDate, formatCurrency, formatInteger } from '@/utils/formatters';
+import { CotacaoItens } from './CotacaoItens';
 
 type MotivosPerdaMap = ReadonlyMap<string, Pick<MotivoPerdaRegistro, 'motivo' | 'observacao'>>;
 
@@ -24,15 +26,17 @@ interface CotacaoDetailDrawerProps {
   mode: CotacaoOrigem;
   cotacao: CotacaoComercial | null;
   motivos: MotivosPerdaMap;
+  empresaCotacao?: string | null;
 }
 
-export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos }: CotacaoDetailDrawerProps) {
+export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos, empresaCotacao }: CotacaoDetailDrawerProps) {
   const prioridade = cotacao ? calcularCotacaoPrioridade(cotacao, mode) : null;
   const motivo = cotacao ? consolidarMotivoPerda(cotacao, motivos) : null;
+  const exibirItens = mode === 'abertas' && Boolean(empresaCotacao);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="commercial-overlay w-full overflow-y-auto sm:max-w-md">
+      <SheetContent side="right" className={cn('commercial-overlay w-full overflow-y-auto', exibirItens ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         {cotacao && prioridade && (
           <>
             <SheetHeader>
@@ -41,6 +45,9 @@ export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos
             </SheetHeader>
 
             <div className="mt-5 space-y-4">
+              {open && mode === 'abertas' && empresaCotacao && (
+                <CotacaoItens empresa={empresaCotacao} numero={cotacao.numeroCotacao} valorLista={cotacao.valor} />
+              )}
               <section className="rounded-lg border border-border bg-card p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -59,13 +66,13 @@ export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos
               </section>
 
               <section className="grid grid-cols-2 gap-2">
-                <div className="rounded-md border border-border bg-background/50 p-3">
+                {!exibirItens && <div className="rounded-md border border-border bg-background/50 p-3">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Landmark aria-hidden="true" className="h-3.5 w-3.5" />
                     Valor
                   </p>
                   <p className="mt-1 font-semibold tabular-nums">{formatCurrency(cotacao.valor)}</p>
-                </div>
+                </div>}
                 <div className="rounded-md border border-border bg-background/50 p-3">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />

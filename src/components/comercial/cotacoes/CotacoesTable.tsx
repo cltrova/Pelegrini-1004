@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Eye, MessageSquarePlus, Pencil } from 'lucide-react';
 import { EnterpriseBadge, type EnterpriseTone } from '@/components/enterprise/EnterpriseBadge';
 import { Button } from '@/components/ui/button';
@@ -93,6 +93,20 @@ function DetailAction({
   );
 }
 
+function QuoteNumber({ row, onOpen, children }: {
+  row: CotacaoComercial;
+  onOpen?: (row: CotacaoComercial) => void;
+  children: ReactNode;
+}) {
+  if (!onOpen) return children;
+  return (
+    <Button type="button" variant="link" className="h-auto p-0 font-semibold tabular-nums"
+      aria-label={`Abrir cotação ${row.numeroCotacao}`} onClick={() => onOpen(row)}>
+      {children}
+    </Button>
+  );
+}
+
 function StatusBadge({ status, overdue }: { status: CotacaoStatus; overdue: boolean }) {
   return (
     <span className="inline-flex flex-wrap justify-end gap-1 md:justify-center">
@@ -117,6 +131,7 @@ export function CotacoesTable({ mode, rows, motivos, onEditMotivo, onSelectCotac
   const start = currentPage * PAGE_SIZE;
   const visibleRows = rows.slice(start, start + PAGE_SIZE);
   const isOpenQuotes = mode === 'abertas';
+  const openQuoteByNumber = isOpenQuotes ? onSelectCotacao : undefined;
   const isOverdue = ({ status, dataValidade }: CotacaoComercial) => (
     status === 'aberta' && Boolean(referenceDate && dataValidade && dataValidade < referenceDate)
   );
@@ -164,7 +179,9 @@ export function CotacoesTable({ mode, rows, motivos, onEditMotivo, onSelectCotac
               <tbody>
                 {visibleRows.map((row) => (
                   <tr key={row.idCotacao} data-attention={isOverdue(row) || statusTones[row.status] === 'negative' ? 'true' : undefined} className="h-10 border-b border-border/70 last:border-b-0">
-                    <td className="px-3 py-2 font-semibold tabular-nums">{row.numeroCotacao}</td>
+                    <td className="px-3 py-2 font-semibold tabular-nums">
+                      <QuoteNumber row={row} onOpen={openQuoteByNumber}>{row.numeroCotacao}</QuoteNumber>
+                    </td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{formatCalendarDate(row.dataCotacao)}</td>
                     {isOpenQuotes && <td className="whitespace-nowrap px-3 py-2 tabular-nums">{formatCalendarDate(row.dataValidade)}</td>}
                     <td className="max-w-[15rem] px-3 py-2"><span className="block truncate" title={row.nomeCliente}>{row.nomeCliente || '--'}</span></td>
@@ -190,7 +207,9 @@ export function CotacoesTable({ mode, rows, motivos, onEditMotivo, onSelectCotac
           <article key={row.idCotacao} className="pelegrini-panel border p-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-semibold tabular-nums">Cotacao {row.numeroCotacao}</p>
+                <p className="font-semibold tabular-nums">
+                  <QuoteNumber row={row} onOpen={openQuoteByNumber}>Cotação {row.numeroCotacao}</QuoteNumber>
+                </p>
                 <p className="truncate text-sm text-muted-foreground" title={row.nomeCliente}>{row.nomeCliente || '--'}</p>
               </div>
               <StatusBadge status={row.status} overdue={isOverdue(row)} />

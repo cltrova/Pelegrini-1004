@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ComponentType, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CotacoesFilters, type CotacoesFilterOption } from '@/components/comercial/cotacoes/CotacoesFilters';
@@ -9,6 +10,7 @@ import { CotacoesTable } from '@/components/comercial/cotacoes/CotacoesTable';
 import { MotivoPerdaDialog } from '@/components/comercial/cotacoes/MotivoPerdaDialog';
 import { useCotacoesAbertas, useVendasPerdidas } from '@/hooks/useCotacoesComerciais';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
+import { supabase } from '@/integrations/supabase/client';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import {
   useMotivosPerda10041,
@@ -428,6 +430,53 @@ describe('shared commercial quote components', () => {
     expect(screen.getByText('Preço')).toBeInTheDocument();
     expect(screen.getByText('Concorrente ofereceu desconto.')).toBeInTheDocument();
   });
+
+  it('opens the numbered quote and shows the RSYS items and total for its branch', async () => {
+    const client = new QueryClient();
+    const session = vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'quote-session' } },
+      error: null,
+    } as Awaited<ReturnType<typeof supabase.auth.getSession>>);
+    const fetchQuote = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      numero_cotacao: '9012',
+      cod_empresa_bi: '10041',
+      valor_total: '19.90',
+      itens: [{
+        id: 19, codigo: '214', descricao: 'Filtro de óleo',
+        quantidade: '1.500', valor_unitario: '10.0000', valor_total: '15.00',
+      }],
+    }));
+
+    function QuoteHarness() {
+      const [cotacao, setCotacao] = useState<CotacaoComercial | null>(null);
+      return (
+        <>
+          <CotacoesTable mode="abertas" rows={[rows[0]]} motivos={new Map()} onSelectCotacao={setCotacao} />
+          <CotacaoDetailDrawer open={!!cotacao} onOpenChange={() => setCotacao(null)} mode="abertas"
+            cotacao={cotacao} motivos={new Map()} empresaCotacao="10041" />
+        </>
+      );
+    }
+
+    try {
+      render(<QueryClientProvider client={client}><QuoteHarness /></QueryClientProvider>);
+      expect(fetchQuote).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Abrir cotação 9012' }));
+      const drawer = screen.getByRole('dialog', { name: 'Cotação 9012' });
+      expect(await within(drawer).findByText('Filtro de óleo')).toBeInTheDocument();
+      expect(within(drawer).getByText('1,5')).toBeInTheDocument();
+      expect(within(drawer).getByText(/19,90/)).toBeInTheDocument();
+      expect(within(drawer).getByText(/15,00/)).toBeInTheDocument();
+      expect(fetchQuote).toHaveBeenCalledWith(
+        '/api/comercial/preparado/cotacoes-abertas?cod_empresa_bi=10041&cotacao=9012',
+        expect.objectContaining({ headers: { Authorization: 'Bearer quote-session' } }),
+      );
+    } finally {
+      client.clear();
+      session.mockRestore();
+      fetchQuote.mockRestore();
+    }
+  });
 });
 
 const openRows: CotacaoComercial[] = [
@@ -482,7 +531,10 @@ type CotacoesAbertasPageModule = { default: ComponentType };
 
 async function renderCotacoesAbertasPage() {
   const pageModule = await import(/* @vite-ignore */ './CotacoesAbertasPage') as CotacoesAbertasPageModule;
-  return render(<pageModule.default />);
+  const client = new QueryClient();
+  return render(<pageModule.default />, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
 }
 
 function mockOpenQuotesQuery(overrides: Record<string, unknown> = {}) {

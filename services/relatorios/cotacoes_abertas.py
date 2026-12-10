@@ -7,6 +7,7 @@ from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 from pathlib import Path
+from re import fullmatch
 from shutil import copyfileobj
 import sqlite3
 from tempfile import SpooledTemporaryFile
@@ -21,6 +22,22 @@ ROTA = '/interno/relatorios/cotacoes-abertas'
 ROTA_PERDAS = '/interno/relatorios/vendas-perdidas'
 ESCOPOS = {'1004': (1, 11), '10041': (2, 252)}
 SQL = Path(__file__).with_suffix('.sql').read_text(encoding='utf-8')
+# Compartilha os critérios de cotação aberta e as restrições do usuário RSYS com a lista.
+_inicio_filtros = SQL.index('from  Pedidos P')
+SQL_DETALHE = (
+    'SET DEADLOCK_PRIORITY LOW; SET LOCK_TIMEOUT 1000;\n'
+    + SQL[:SQL.index('SELECT P.CodPedido,')]
+    + '''DECLARE @pedido int = %s;
+        SELECT Q.ValorTotalPedido, M.NumLancamento, M.CodProduto, M.Descricao,
+               M.QuantAtendida, M.ValorUnitario, M.ValorTotal
+        FROM dbo.Pedidos Q
+        LEFT JOIN dbo.MovEstoque M ON M.Empresa=Q.Empresa AND M.CodPedido=Q.CodPedido
+        WHERE Q.Empresa=@filial AND Q.CodPedido=@pedido AND EXISTS (SELECT 1
+    '''
+    + SQL[_inicio_filtros:SQL.index('Order by\n')].replace(
+        'where (P.TipoPedido = 2)', 'where P.CodPedido = @pedido AND (P.TipoPedido = 2)', 1)
+    + ') ORDER BY M.NumSeqItem, M.NumLancamento OPTION (MAXDOP 1, RECOMPILE);'
+)
 
 
 def filtros_periodo(params):
@@ -52,9 +69,29 @@ def consultar(credencial, tunel, params):
     ], origem
 
 
+def consultar_detalhe(credencial, tunel, empresa, pedido):
+    filial, usuario = ESCOPOS[empresa]
+    with closing(conectar(credencial, empresa, timeout=3, porta_tunel=tunel)) as db, closing(db.cursor()) as cursor:
+        cursor.execute(SQL_DETALHE, (None, None, filial, usuario, '', 'Z999999', pedido))
+        linhas = cursor.fetchall()
+    if not linhas:
+        return None
+    return {
+        'cod_empresa_bi': empresa, 'numero_cotacao': str(pedido), 'valor_total': linhas[0][0],
+        'itens': [
+            {'id': lancamento, 'codigo': str(codigo).strip() if codigo is not None else '',
+             'descricao': (descricao or '').strip(), 'quantidade': quantidade,
+             'valor_unitario': unitario, 'valor_total': total}
+            for _, lancamento, codigo, descricao, quantidade, unitario, total in linhas
+            if lancamento is not None
+        ],
+    }
+
+
 def servidor(token, credencial, tunel, porta, historico=None, vendas_perdidas=None):
     acesso = ('Bearer ' + token).encode('ascii')
     consultas = BoundedSemaphore(1)
+    detalhes = BoundedSemaphore(2)
 
     class Consulta(BaseHTTPRequestHandler):
         timeout = 8
@@ -114,6 +151,24 @@ def servidor(token, credencial, tunel, porta, historico=None, vendas_perdidas=No
             finally:
                 consultas.release()
 
+        def enviar_detalhe(self, params):
+            if set(params) != {'cod_empresa_bi', 'cotacao'} or params['cod_empresa_bi'] not in ESCOPOS:
+                raise ValueError('Filtro de cotação inválido')
+            numero = params['cotacao']
+            if not fullmatch(r'[1-9][0-9]{0,9}', numero) or int(numero) > 2_147_483_647:
+                raise ValueError('Número de cotação inválido')
+            if credencial is None or tunel is None or not detalhes.acquire(blocking=False):
+                return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+            try:
+                inicio = perf_counter()
+                dados = consultar_detalhe(credencial, tunel, params['cod_empresa_bi'], int(numero))
+                if dados is None:
+                    return self.enviar(404, {'code': 'NOT_FOUND'})
+                return self.enviar(200, dados, origem=datetime.now(timezone.utc),
+                                   tempo=(perf_counter() - inicio) * 1000)
+            finally:
+                detalhes.release()
+
         def do_GET(self):
             url = urlsplit(self.path)
             if url.path not in (ROTA, ROTA_PERDAS):
@@ -123,17 +178,19 @@ def servidor(token, credencial, tunel, porta, historico=None, vendas_perdidas=No
                 return self.enviar(401, {'code': 'UNAUTHORIZED'})
             try:
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=5)
-                if set(pares) - {'cod_empresa_bi', 'data_ini', 'data_fim', 'cliente', 'vendedor', 'historico', 'offset'} or any(
+                if set(pares) - {'cod_empresa_bi', 'data_ini', 'data_fim', 'cliente', 'vendedor', 'historico', 'offset', 'cotacao'} or any(
                     len(valores) != 1 for valores in pares.values()
                 ):
                     raise ValueError('Filtro desconhecido ou repetido')
                 params = {chave: valores[0] for chave, valores in pares.items()}
                 if url.path == ROTA_PERDAS:
-                    if 'historico' in params or 'offset' in params:
-                        raise ValueError('Filtro histórico inválido para Vendas Perdidas')
+                    if {'historico', 'offset', 'cotacao'} & params.keys():
+                        raise ValueError('Filtro inválido para Vendas Perdidas')
                     if vendas_perdidas is None:
                         return self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                     return self.enviar_periodo(params, perdas=True)
+                if 'cotacao' in params:
+                    return self.enviar_detalhe(params)
                 if 'historico' in params:
                     if params['historico'] != '1' or set(params) - {'historico', 'cod_empresa_bi', 'offset'}:
                         raise ValueError('Filtro histórico inválido')
