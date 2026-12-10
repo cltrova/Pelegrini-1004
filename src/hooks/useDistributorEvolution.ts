@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { buildApiProxyUrl } from '@/utils/apiEndpointResolver';
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { normalizeDistributorRows, type DistributorBrand } from '@/components/operacional/estoque/distributorEvolutionData';
+import { fechamentoDoMesAnterior, estoqueNoFechamento } from '@/utils/fechamentoEstoqueDistribuidores';
 
 export interface DistributorEvolutionFilters {
   dataInicio: string;
@@ -79,21 +80,41 @@ async function fetchDistributorEvolution(url: string, signal: AbortSignal) {
 }
 
 export function useDistributorEvolution(filters: DistributorEvolutionFilters, enabled: boolean) {
-  const { empresa } = useEmpresaAtiva();
+  const { empresa, usuarioId } = useEmpresaAtiva();
   const path = distribuidoresPreparados ? buildPreparedDistributorEvolutionPath(filters) : buildDistributorEvolutionPath(filters);
   const query = useQuery({
-    queryKey: ['estoque-evolucao-distribuidores', path, filters.dataInicio],
+    queryKey: ['estoque-evolucao-distribuidores', usuarioId, path, filters.dataInicio],
     queryFn: ({ signal }) => fetchDistributorEvolution(distribuidoresPreparados ? path : buildApiProxyUrl(empresa!, path), signal),
     enabled: enabled && Boolean(empresa),
     staleTime: distribuidoresPreparados ? 0 : 15 * 60 * 1000,
     retry: false,
   });
   const fimConsultado = query.data?.fimConsultado;
-  const data = query.data?.rows;
+  const registros = query.data?.rows;
   const mesInicial = filters.dataInicio.slice(0, 7);
+  const data = filters.fechamentoAnterior ? registros?.filter((row) => row.mes >= mesInicial) : registros;
+  const dataBase = fechamentoDoMesAnterior(data?.at(-1)?.mes);
+  const estoqueNaResposta = estoqueNoFechamento(registros, dataBase);
+  const filtrosBase = dataBase && { ...filters, dataInicio: dataBase, dataFim: dataBase, fechamentoAnterior: undefined };
+  const caminhoBase = filtrosBase && (distribuidoresPreparados
+    ? buildPreparedDistributorEvolutionPath(filtrosBase)
+    : buildDistributorEvolutionPath(filtrosBase));
+  const consultaBase = useQuery({
+    queryKey: ['estoque-evolucao-distribuidores-base', usuarioId, caminhoBase],
+    queryFn: ({ signal }) => fetchDistributorEvolution(
+      distribuidoresPreparados ? caminhoBase! : buildApiProxyUrl(empresa!, caminhoBase!), signal,
+    ),
+    enabled: enabled && Boolean(empresa && caminhoBase) && estoqueNaResposta === undefined,
+    staleTime: 15 * 60 * 1000,
+    retry: false,
+  });
+  const estoqueBase = estoqueNaResposta === undefined
+    ? estoqueNoFechamento(consultaBase.data?.rows, dataBase)
+    : estoqueNaResposta;
   return {
     ...query,
-    data: filters.fechamentoAnterior ? data?.filter((row) => row.mes >= mesInicial) : data,
+    data,
     fimConsultado: fimConsultado && fimConsultado >= filters.dataInicio ? fimConsultado : undefined,
+    referenciaEstoque: dataBase && estoqueBase != null ? { data: dataBase, valor: estoqueBase } : undefined,
   };
 }

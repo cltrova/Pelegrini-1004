@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildDistributorEvolutionPath, buildPreparedDistributorEvolutionPath } from './useDistributorEvolution';
+import { fechamentoDoMesAnterior, estoqueNoFechamento } from '@/utils/fechamentoEstoqueDistribuidores';
 
 describe('buildDistributorEvolutionPath', () => {
   it('envia o contrato oficial da analise de distribuidores', () => {
@@ -62,5 +63,18 @@ describe('buildDistributorEvolutionPath', () => {
     expect(params.get('inicio')).toBe('2026-11-30');
     expect(params.get('fim')).toBe('2026-11-30');
     expect(params.get('incluir_parcial')).toBe('true');
+  });
+
+  it('usa exatamente o mês anterior na virada do ano e preserva posições incompletas', () => {
+    const fechamento = fechamentoDoMesAnterior('2027-01');
+    expect(fechamento).toBe('2026-12-31');
+    const linhas = [
+      { mes: '2026-12', valor_estoque: 12 },
+      { mes: '2026-12', valor_estoque: 8 },
+      { mes: '2026-11', valor_estoque: 99 },
+    ];
+    expect(estoqueNoFechamento(linhas, fechamento)).toBe(20);
+    expect(estoqueNoFechamento(linhas.slice(2), fechamento)).toBeUndefined();
+    expect(estoqueNoFechamento([...linhas, { mes: '2026-12', valor_estoque: null }], fechamento)).toBeNull();
   });
 });

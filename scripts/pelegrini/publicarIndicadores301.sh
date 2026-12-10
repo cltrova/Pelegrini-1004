@@ -59,6 +59,14 @@ case "$profile" in
         work="$root/releases/filtro-cotacoes-$version-${commit:0:7}"
         config="$root/releases/expedicao-3.0.23/site.conf"
         ;;
+    variacao-fornecedores)
+        base_commit=c06b2111d0e95e7f9ffcee035302942e242c5a0d
+        base_version=3.0.47
+        version=3.0.48
+        current="$root/releases/filtro-cotacoes-3.0.47-c06b211/web-dist"
+        work="$root/releases/variacao-fornecedores-$version-${commit:0:7}"
+        config="$root/releases/expedicao-3.0.23/site.conf"
+        ;;
     *) exit 2 ;;
 esac
 config="${config:-$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf}"
@@ -129,6 +137,11 @@ expected = {
         '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f-7fa5176.js'
         for prefix in ('portal-CX-6ZvSu', 'CotacoesAbertasPage-CnxDbXFd')
     },
+    'variacao-fornecedores': {
+        prefix + '-df5b212-1d838ca-572bce8-9884884-be89656-1bd7cda-f2fb480-45a5560'
+        '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f-7fa5176-c06b211.js'
+        for prefix in ('portal-CX-6ZvSu', 'DistributorEvolutionTab-Dz_pdDcw')
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
@@ -139,6 +152,7 @@ css_prefixes = {
     'periodo-mensal': (),
     'filtro-periodo': (),
     'filtro-cotacoes': (),
+    'variacao-fornecedores': (),
 }[profile]
 if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
@@ -146,6 +160,10 @@ if profile in ('interface', 'card-vendedor'):
 if profile == 'periodo-mensal':
     helpers = [name for name, record in reports['files'].items()
                if name.startswith('assets/periodo-mensal-pelegrini-') and record.get('original') is None]
+    assert len(helpers) == 1
+if profile == 'variacao-fornecedores':
+    helpers = [name for name, record in reports['files'].items()
+               if name.startswith('assets/fechamento-estoque-distribuidores-') and record.get('original') is None]
     assert len(helpers) == 1
 if profile == 'card-vendedor':
     adapters = [name for name, record in reports['files'].items()

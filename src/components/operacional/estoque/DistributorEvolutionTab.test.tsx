@@ -9,6 +9,7 @@ const queryState = vi.hoisted(() => ({
   ],
   isLoading: false,
   isFetching: false,
+  referenciaEstoque: undefined as { data: string; valor: number } | undefined,
   error: null as Error | null,
   refetch: vi.fn(),
 }));
@@ -71,6 +72,7 @@ describe('DistributorEvolutionTab', () => {
     queryState.error = null;
     queryState.isLoading = false;
     queryState.isFetching = false;
+    queryState.referenciaEstoque = undefined;
     queryState.refetch.mockReset();
     productsState.produtos = [];
     productsState.isLoading = false;
@@ -125,6 +127,19 @@ describe('DistributorEvolutionTab', () => {
     expect(screen.getByRole('dialog', { name: /ZF.*agosto de 2026/i }))
       .toHaveClass('operational-overlay');
     expect(screen.getByText('Margem de venda')).toBeInTheDocument();
+  });
+
+  it('usa o fechamento anterior para a variação e mostra apenas o mês atual na tabela', () => {
+    queryState.data = [queryState.data[1]];
+    queryState.referenciaEstoque = { data: '2026-07-31', valor: 100 };
+    render(<DistributorEvolutionTab active />);
+
+    const resumo = within(screen.getByLabelText('Resumo dos distribuidores'));
+    expect(resumo.getByText('+20%')).toHaveClass('text-success');
+    expect(resumo.getByText('vs. jul de 26')).toHaveAttribute('title', expect.stringContaining('31/07/2026'));
+    const tabela = within(screen.getByRole('table', { name: 'Comparativo mensal dos distribuidores' }));
+    expect(tabela.getByRole('columnheader', { name: 'ago de 26' })).toBeInTheDocument();
+    expect(tabela.queryByRole('columnheader', { name: 'jul de 26' })).not.toBeInTheDocument();
   });
 
   it('colore variacoes negativas em vermelho e positivas em verde', () => {

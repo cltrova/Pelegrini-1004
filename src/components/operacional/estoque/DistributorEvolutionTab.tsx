@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@/lib/utils';
 import { formatCalendarDate, formatCurrency } from '@/utils/formatters';
 import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
+import type { FechamentoEstoqueDistribuidores } from '@/utils/fechamentoEstoqueDistribuidores';
 import { distribuidoresPreparados, useDistributorEvolution, type DistributorEvolutionFilters } from '@/hooks/useDistributorEvolution';
 import { useComercialProdutos } from '@/hooks/useComercialProdutos';
 import {
@@ -113,7 +114,12 @@ function Delta({ value, semantic = true }: { value: number | null; semantic?: bo
   )}>{value > 0 ? '+' : ''}{percent.format(value)}</span>;
 }
 
-function MetricStrip({ summary, preview }: { summary: DistributorMonthSummary; preview: boolean }) {
+function MetricStrip({ summary, preview, referenciaEstoque }: {
+  summary: DistributorMonthSummary;
+  preview: boolean;
+  referenciaEstoque?: FechamentoEstoqueDistribuidores;
+}) {
+  const variacaoEstoque = calculateVariation(summary.valor_estoque, referenciaEstoque?.valor);
   const items = [
     ['Estoque', preview ? 'Indisponível' : formatMoney(summary.valor_estoque)],
     ['Vendas', formatMoney(summary.valor_vendas)],
@@ -127,7 +133,12 @@ function MetricStrip({ summary, preview }: { summary: DistributorMonthSummary; p
     </div>)}
     <div className="min-w-0 px-3 py-2">
       <span className="block text-[10px] uppercase text-muted-foreground">Variação do estoque</span>
-      <strong className="block text-sm font-semibold tabular-nums text-foreground">{preview ? 'Indisponível' : <Delta value={summary.variacao_valor_estoque} />}</strong>
+      <strong className="block text-sm font-semibold tabular-nums text-foreground">{preview ? 'Indisponível' : <Delta value={variacaoEstoque} />}</strong>
+      {!preview && variacaoEstoque !== null && referenciaEstoque && (
+        <span className="block text-[10px] text-muted-foreground" title={`Fechamento em ${formatCalendarDate(referenciaEstoque.data)} · ${formatCurrency(referenciaEstoque.valor)}`}>
+          vs. {monthLabel(referenciaEstoque.data.slice(0, 7))}
+        </span>
+      )}
     </div>
   </div>;
 }
@@ -315,7 +326,7 @@ export function DistributorEvolutionTab({ active }: { active: boolean }) {
       : !rows.length ? <div className="flex flex-1 items-center justify-center p-4 text-sm text-muted-foreground">Nenhum dado encontrado para os filtros selecionados.</div>
       : <div className="flex min-h-0 flex-1 flex-col overflow-y-auto premium-scrollbar">
         {isPreview && <div className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground" role="status"><strong>Visualização provisória.</strong> Fonte: Produtos. Vendas e devoluções são reais; os demais indicadores aguardam o relatório oficial.</div>}
-        <MetricStrip preview={isPreview} summary={evolution.summary} />
+        <MetricStrip preview={isPreview} summary={evolution.summary} referenciaEstoque={query.referenciaEstoque} />
         <section className="hidden min-w-0 shrink-0 border-b border-border/60 p-3 md:block">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-semibold">Comparativo mensal</h2>
