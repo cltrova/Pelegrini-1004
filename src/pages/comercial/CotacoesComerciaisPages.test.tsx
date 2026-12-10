@@ -467,6 +467,10 @@ describe('shared commercial quote components', () => {
       expect(within(drawer).getByText('1,5')).toBeInTheDocument();
       expect(within(drawer).getByText(/19,90/)).toBeInTheDocument();
       expect(within(drawer).getByText(/15,00/)).toBeInTheDocument();
+      const validade = within(drawer).getByText('Validade', { exact: true }).parentElement;
+      const vendedor = within(drawer).getByText('Vendedor', { exact: true }).parentElement;
+      expect(validade?.parentElement).toHaveClass('grid-cols-2');
+      expect(validade?.nextElementSibling).toBe(vendedor);
       expect(fetchQuote).toHaveBeenCalledWith(
         '/api/comercial/preparado/cotacoes-abertas?cod_empresa_bi=10041&cotacao=9012',
         expect.objectContaining({ headers: { Authorization: 'Bearer quote-session' } }),

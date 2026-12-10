@@ -33,6 +33,17 @@ export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos
   const prioridade = cotacao ? calcularCotacaoPrioridade(cotacao, mode) : null;
   const motivo = cotacao ? consolidarMotivoPerda(cotacao, motivos) : null;
   const exibirItens = mode === 'abertas' && Boolean(empresaCotacao);
+  const vendedor = cotacao && (
+    <div className={cn('min-w-0 border border-border', exibirItens
+      ? 'rounded-md bg-background/50 p-3'
+      : 'rounded-lg bg-card p-4')}>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <UserRound aria-hidden="true" className="h-3.5 w-3.5" />
+        Vendedor
+      </p>
+      <p className="mt-1 break-words font-semibold">{cotacao.nomeVendedor || '--'}</p>
+    </div>
+  );
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -88,15 +99,10 @@ export function CotacaoDetailDrawer({ open, onOpenChange, mode, cotacao, motivos
                   <p className="text-xs text-muted-foreground">Validade</p>
                   <p className="mt-1 font-semibold tabular-nums">{formatCalendarDate(cotacao.dataValidade)}</p>
                 </div>
+                {exibirItens && vendedor}
               </section>
 
-              <section className="rounded-lg border border-border bg-card p-4">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <UserRound aria-hidden="true" className="h-3.5 w-3.5" />
-                  Vendedor
-                </p>
-                <p className="mt-1 font-semibold">{cotacao.nomeVendedor || '--'}</p>
-              </section>
+              {!exibirItens && vendedor}
 
               {mode === 'perdidas' && (
                 <section className="rounded-lg border border-border bg-card p-4">

@@ -75,6 +75,14 @@ case "$profile" in
         work="$root/releases/detalhes-cotacoes-$version-${commit:0:7}"
         config="$root/releases/expedicao-3.0.23/site.conf"
         ;;
+    vendedor-cotacao)
+        base_commit=b40c54e7a7b5defa25bb30f7c09a2adf40b6ff9a
+        base_version=3.0.49
+        version=3.0.50
+        current="$root/releases/detalhes-cotacoes-3.0.49-b40c54e/web-dist"
+        work="$root/releases/vendedor-cotacao-$version-${commit:0:7}"
+        config="$root/releases/expedicao-3.0.23/site.conf"
+        ;;
     *) exit 2 ;;
 esac
 config="${config:-$root/releases/financeiro-r19-2.15.12.QpzzyL/site.conf}"
@@ -155,6 +163,11 @@ expected = {
         '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f-7fa5176-c06b211-8501283.js'
         for prefix in ('portal-CX-6ZvSu', 'CotacoesAbertasPage-CnxDbXFd', 'cotacoesExcel-zjDzw4wJ')
     },
+    'vendedor-cotacao': {
+        prefix + '-df5b212-1d838ca-572bce8-9884884-be89656-1bd7cda-f2fb480-45a5560'
+        '-78b2603-paginacao-9c5a9c2-a6ad42d-70b0e3c-9b8efc7-ca6b13f-7fa5176-c06b211-8501283-b40c54e.js'
+        for prefix in ('portal-CX-6ZvSu', 'cotacoesExcel-zjDzw4wJ')
+    },
 }[profile]
 assert set(reports['changed']) == expected
 css_prefixes = {
@@ -167,6 +180,7 @@ css_prefixes = {
     'filtro-cotacoes': (),
     'variacao-fornecedores': (),
     'detalhes-cotacoes': (),
+    'vendedor-cotacao': (),
 }[profile]
 if profile in ('interface', 'card-vendedor'):
     assert len([name for name in files if name.endswith('.css')]) == len(css_prefixes)
