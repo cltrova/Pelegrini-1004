@@ -22,7 +22,7 @@ export const respostaGrafo = z.object({
 export type DadosGrafo = z.infer<typeof respostaGrafo>;
 export type TipoNo = 'cliente' | z.infer<typeof grupo>['tipo'];
 export type Ponto = { x: number; y: number };
-export type No = Ponto & { id: string; nome: string; tipo: TipoNo; raio: number };
+export type No = Ponto & { id: string; nome: string; tipo: TipoNo; raio: number; quantidadeClientes?: number };
 export type Aresta = { cliente: No; grupo: No };
 
 export const categorias = {
@@ -34,6 +34,7 @@ export const categorias = {
 
 const anguloDourado = Math.PI * (3 - Math.sqrt(5));
 const celula = 64;
+const compararCodigos = new Intl.Collator('pt-BR', { numeric: true }).compare;
 const chave = (x: number, y: number) => `${Math.floor(x / celula)}:${Math.floor(y / celula)}`;
 
 export function textoBusca(texto: string) {
@@ -62,23 +63,26 @@ export function montarLayout(dados: DadosGrafo) {
     lista.push(no);
     grade.set(indice, lista);
   }
-  function naArea(x: number, y: number, alcance: number) {
+  function naJanela(xMin: number, yMin: number, xMax: number, yMax: number) {
     const candidatos: No[] = [];
-    for (let linha = Math.floor((y - alcance) / celula); linha <= Math.floor((y + alcance) / celula); linha++) {
-      for (let coluna = Math.floor((x - alcance) / celula); coluna <= Math.floor((x + alcance) / celula); coluna++) {
+    for (let linha = Math.floor(yMin / celula); linha <= Math.floor(yMax / celula); linha++) {
+      for (let coluna = Math.floor(xMin / celula); coluna <= Math.floor(xMax / celula); coluna++) {
         const lista = grade.get(`${coluna}:${linha}`);
         if (lista) candidatos.push(...lista);
       }
     }
     return candidatos;
   }
+  function naArea(x: number, y: number, alcance: number) {
+    return naJanela(x - alcance, y - alcance, x + alcance, y + alcance);
+  }
 
   const clientes = new Map(dados.clientes.map(item => [item.id, item]));
   const ordem = [...dados.grupos].sort((a, b) =>
     b.quantidadeClientes - a.quantidadeClientes || a.nome.localeCompare(b.nome, 'pt-BR'));
-  const circulos: (Ponto & { raio: number })[] = [];
+  const circulos: (Ponto & { id: string; raio: number })[] = [];
   for (const grupo of ordem.filter(item => item.tipo === 'segmento')) {
-    const ids = [...(porGrupo.get(grupo.id) ?? [])].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+    const ids = [...(porGrupo.get(grupo.id) ?? [])].sort(compararCodigos);
     const raioNo = raio(grupo.faturamentoCentavos);
     const raioCirculo = raioNo + 22 + 7 * Math.sqrt(ids.length);
     let ponto = { x: 0, y: 0 };
@@ -86,8 +90,8 @@ export function montarLayout(dados: DadosGrafo) {
       const distancia = 25 * Math.sqrt(passo);
       ponto = { x: distancia * Math.cos(passo * anguloDourado), y: distancia * Math.sin(passo * anguloDourado) };
     }
-    circulos.push({ ...ponto, raio: raioCirculo });
-    inserir({ id: grupo.id, nome: grupo.nome, tipo: grupo.tipo, ...ponto, raio: raioNo });
+    circulos.push({ id: grupo.id, ...ponto, raio: raioCirculo });
+    inserir({ id: grupo.id, nome: grupo.nome, tipo: grupo.tipo, ...ponto, raio: raioNo, quantidadeClientes: ids.length });
     ids.forEach((idCliente, i) => {
       const item = clientes.get(idCliente);
       if (!item) return;
@@ -114,7 +118,7 @@ export function montarLayout(dados: DadosGrafo) {
       ponto = { x: centro.x + distancia * Math.cos(passo * anguloDourado),
         y: centro.y + distancia * Math.sin(passo * anguloDourado) };
     }
-    inserir({ id: grupo.id, nome: grupo.nome, tipo: grupo.tipo, ...ponto, raio: r });
+    inserir({ id: grupo.id, nome: grupo.nome, tipo: grupo.tipo, ...ponto, raio: r, quantidadeClientes: pontos.length });
   }
 
   for (const { clienteId, grupoId } of dados.conexoes) {
@@ -140,7 +144,7 @@ export function montarLayout(dados: DadosGrafo) {
     limites.yMin = Math.min(limites.yMin, y - r);
     limites.yMax = Math.max(limites.yMax, y + r);
   }
-  return { nos, arestas, ligacoes, vizinhos, limites, naArea };
+  return { nos, arestas, ligacoes, vizinhos, limites, circulos, naArea, naJanela, totalClientes: clientes.size };
 }
 
 export type LayoutGrafo = ReturnType<typeof montarLayout>;

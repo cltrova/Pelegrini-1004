@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
-import { Maximize, Minus, Plus } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { Maximize, Minus, Network, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { desenharMapa, desenharRealce, enquadrar, localizarNo, type Camera, type Vista } from './desenho';
+import { desenharMapa, desenharRealce, enquadrar, localizarNo, type Camera, type RotuloMapa, type Vista } from './desenho';
 import type { LayoutGrafo, Ponto } from './modelo';
 
 interface Props {
@@ -31,7 +31,10 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
   const hover = useRef<string | null>(null);
   const frame = useRef<number | null>(null);
   const repintarFundo = useRef(false);
-  const estado = useRef({ layout, selecionado });
+  const rotulos = useRef<RotuloMapa[]>([]);
+  const emVisaoGeral = useRef(true);
+  const [mostrarConexoes, setMostrarConexoes] = useState(false);
+  const estado = useRef({ layout, selecionado, mostrarConexoes });
 
   const atualizar = useCallback((mapa: boolean) => {
     repintarFundo.current ||= mapa;
@@ -40,7 +43,8 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
       frame.current = null;
       const atual = estado.current;
       if (repintarFundo.current && fundo.current) {
-        desenharMapa(fundo.current, atual.layout, camera.current, vista.current, atual.selecionado);
+        rotulos.current = desenharMapa(fundo.current, atual.layout, camera.current, vista.current,
+          atual.selecionado, atual.mostrarConexoes) ?? [];
       }
       repintarFundo.current = false;
       if (realce.current) desenharRealce(realce.current, atual.layout, camera.current, vista.current, atual.selecionado ?? hover.current);
@@ -48,16 +52,17 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
   }, []);
 
   const reiniciar = useCallback(() => {
+    emVisaoGeral.current = true;
     camera.current = enquadrar(estado.current.layout, vista.current);
     hover.current = null;
     atualizar(true);
   }, [atualizar]);
 
   useEffect(() => {
-    estado.current = { layout, selecionado };
+    estado.current = { layout, selecionado, mostrarConexoes };
     hover.current = null;
     atualizar(true);
-  }, [atualizar, layout, selecionado]);
+  }, [atualizar, layout, mostrarConexoes, selecionado]);
 
   useEffect(() => {
     vista.current.escura = escura;
@@ -72,13 +77,14 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
       if (largura < 1 || altura < 1) return;
       const anterior = vista.current;
       const densidade = Math.min(window.devicePixelRatio || 1, 2);
+      if (largura === anterior.largura && altura === anterior.altura && densidade === anterior.densidade) return;
       vista.current = { largura, altura, densidade, escura: anterior.escura };
       for (const canvas of [fundo.current, realce.current]) {
         if (!canvas) continue;
         canvas.width = Math.round(largura * densidade);
         canvas.height = Math.round(altura * densidade);
       }
-      if (anterior.largura) {
+      if (!emVisaoGeral.current) {
         camera.current.x += (largura - anterior.largura) / 2;
         camera.current.y += (altura - anterior.altura) / 2;
         atualizar(true);
@@ -93,6 +99,7 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
   useEffect(() => {
     const no = foco && estado.current.layout.nos.get(foco.id);
     if (!no) return;
+    emVisaoGeral.current = false;
     const zoom = Math.max(camera.current.zoom, 1.45);
     const { largura, altura } = vista.current;
     camera.current = { x: largura / 2 - no.x * zoom, y: altura / 2 - no.y * zoom, zoom };
@@ -105,8 +112,10 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
     const atual = camera.current;
     const minimo = enquadrar(estado.current.layout, vista.current).zoom / 2;
     const zoom = Math.min(6, Math.max(minimo, atual.zoom * fator));
+    if (zoom === atual.zoom) return;
     const razao = zoom / atual.zoom;
     camera.current = { zoom, x: ponto.x - (ponto.x - atual.x) * razao, y: ponto.y - (ponto.y - atual.y) * razao };
+    emVisaoGeral.current = false;
     hover.current = null;
     atualizar(true);
   }, [atualizar]);
@@ -135,6 +144,10 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
     return { x: event.clientX - caixa.left, y: event.clientY - caixa.top };
   }
 
+  function noNoPonto(ponto: Ponto, toque: boolean) {
+    return localizarNo(layout, camera.current, ponto, toque, rotulos.current, selecionado);
+  }
+
   function mover(event: PointerEvent<HTMLCanvasElement>) {
     const ponto = posicao(event);
     const atual = arraste.current;
@@ -143,6 +156,7 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
       const dy = ponto.y - atual.inicio.y;
       if (atual.moveu || Math.hypot(dx, dy) > 4) {
         atual.moveu = true;
+        emVisaoGeral.current = false;
         camera.current = { ...atual.camera, x: atual.camera.x + dx, y: atual.camera.y + dy };
         hover.current = null;
         atualizar(true);
@@ -150,7 +164,7 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
       return;
     }
     if (selecionado || event.pointerType === 'touch') return;
-    const id = localizarNo(layout, camera.current, ponto, false)?.id ?? null;
+    const id = noNoPonto(ponto, false)?.id ?? null;
     event.currentTarget.style.cursor = id ? 'pointer' : '';
     if (id === hover.current) return;
     hover.current = id;
@@ -165,7 +179,7 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
       toque.current = null;
       return;
     }
-    const no = localizarNo(layout, camera.current, posicao(event), event.pointerType === 'touch');
+    const no = noNoPonto(posicao(event), event.pointerType === 'touch');
     onSelecionar(no?.id ?? null);
     if (event.pointerType === 'touch' && no) {
       const agora = performance.now();
@@ -199,7 +213,7 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
           atualizar(false);
         }}
         onDoubleClick={event => {
-          const no = localizarNo(layout, camera.current, posicao(event), false);
+          const no = noNoPonto(posicao(event), false);
           if (no) onDetalhar(no.id);
         }}
         onKeyDown={event => {
@@ -210,12 +224,17 @@ export function GrafoCanvas({ layout, escura, selecionado, foco, onSelecionar, o
           const movimento = movimentos[event.key];
           if (!movimento) return;
           event.preventDefault();
+          emVisaoGeral.current = false;
           camera.current.x += movimento.x;
           camera.current.y += movimento.y;
           atualizar(true);
         }}
       />
-      <div className="absolute bottom-3 right-3 flex flex-col gap-1 rounded-lg border border-border bg-card/95 p-1">
+      <div className="absolute bottom-3 right-3 flex flex-col gap-1 rounded-lg border border-border bg-card/95 p-1 shadow-md" role="group" aria-label="Controles do mapa">
+        <Button variant={mostrarConexoes ? 'secondary' : 'ghost'} size="icon" className="size-8"
+          aria-label="Mostrar conexões gerais" aria-pressed={mostrarConexoes}
+          title={mostrarConexoes ? 'Ocultar conexões gerais' : 'Mostrar conexões gerais'}
+          onClick={() => setMostrarConexoes(atual => !atual)}><Network className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Aproximar" title="Aproximar" onClick={() => aproximar(1.35)}><Plus className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Afastar" title="Afastar" onClick={() => aproximar(1 / 1.35)}><Minus className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8" aria-label="Voltar à visão geral" title="Voltar à visão geral" onClick={() => { onSelecionar(null); reiniciar(); }}><Maximize className="size-4" /></Button>

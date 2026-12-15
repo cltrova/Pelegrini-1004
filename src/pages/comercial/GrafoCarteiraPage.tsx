@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Network, Search, X } from 'lucide-react';
+import { ArrowUpRight, Search, X } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { ZodError } from 'zod';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -85,14 +85,14 @@ function Carteira({ dados, filial }: { dados: DadosGrafo; filial: string }) {
   const [detalhe, setDetalhe] = useState<string | null>(null);
   const [foco, setFoco] = useState<{ id: string } | null>(null);
   const indice = useMemo(() => dados.clientes.map(item => ({
-    ...item, busca: textoBusca(`${item.nome} ${item.razaoSocial ?? ''} ${item.codigo}`),
+    ...item, codigoBusca: textoBusca(item.codigo), busca: textoBusca(`${item.nome} ${item.razaoSocial ?? ''} ${item.codigo}`),
   })), [dados.clientes]);
   const termo = textoBusca(busca);
   const resultados = useMemo(() => {
     if (!termo) return [];
     const palavras = termo.split(/\s+/);
     return indice.filter(item => palavras.every(palavra => item.busca.includes(palavra)))
-      .sort((a, b) => Number(b.codigo === termo) - Number(a.codigo === termo)).slice(0, 8);
+      .sort((a, b) => Number(b.codigoBusca === termo) - Number(a.codigoBusca === termo)).slice(0, 8);
   }, [indice, termo]);
   const atual = selecionado ? layout.nos.get(selecionado) : undefined;
 
@@ -114,54 +114,49 @@ function Carteira({ dados, filial }: { dados: DadosGrafo; filial: string }) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-base font-semibold"><Network className="size-4 text-primary" aria-hidden="true" /> Grafo mapa da carteira</h1>
-          <p className="text-xs text-muted-foreground">{filial} · {dataBr(dados.periodo.inicio)} a {dataBr(dados.periodo.fim)}</p>
-        </div>
-        <div className="relative w-full sm:w-72" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setPesquisando(false);
-        }}>
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-          <Input
-            type="search" aria-label="Buscar cliente por nome ou código" placeholder="Buscar cliente por nome ou código"
-            className="h-9 pl-8 text-sm"
-            value={busca} onFocus={() => setPesquisando(true)}
-            onChange={event => { setBusca(event.target.value); setPesquisando(true); }}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && pesquisando && resultados[0]) {
-                event.preventDefault();
-                centralizar(resultados[0].id, resultados[0].nome);
-              }
-              if (event.key === 'ArrowDown' && resultados.length) {
-                event.preventDefault();
-                event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('li button')?.focus();
-              }
-            }}
-          />
-          {pesquisando && termo && (
-            <div className="commercial-overlay absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-sm">
-              {resultados.length ? (
-                <ul aria-label="Resultados da busca">
-                  {resultados.map(item => (
-                    <li key={item.id}>
-                      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-                        onClick={() => centralizar(item.id, item.nome)}>
-                        <span className="shrink-0 tabular-nums text-muted-foreground">{item.codigo}</span>
-                        <span className="min-w-0 truncate">{item.nome}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Nenhum cliente encontrado</p>}
-            </div>
-          )}
-        </div>
-      </header>
-      <div className="relative flex min-h-0 flex-1 flex-col bg-background [background-image:radial-gradient(hsl(var(--muted-foreground)/0.17)_1px,transparent_1px)] [background-size:24px_24px]">
-        <GrafoCanvas layout={layout} escura={escura} selecionado={selecionado} foco={foco} onSelecionar={setSelecionado} onDetalhar={setDetalhe} />
-        <ul aria-label="Legenda do mapa" className="pointer-events-none absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-card/95 px-2.5 py-1.5 text-xs text-muted-foreground sm:left-3 sm:top-3">
+    <section className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background [background-image:radial-gradient(hsl(var(--muted-foreground)/0.13)_1px,transparent_1px)] [background-size:32px_32px]">
+      <h1 className="sr-only">Grafo mapa da carteira</h1>
+      <GrafoCanvas layout={layout} escura={escura} selecionado={selecionado} foco={foco} onSelecionar={setSelecionado} onDetalhar={setDetalhe} />
+      <div role="search" className="absolute right-3 top-3 z-10 w-[min(19rem,calc(100%-1.5rem))]" onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPesquisando(false);
+      }}>
+        <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+        <Input
+          type="search" aria-label="Buscar cliente por nome ou código" placeholder="Buscar cliente por nome ou código"
+          className="h-9 bg-card/95 pl-8 text-sm shadow-md"
+          value={busca} onFocus={() => setPesquisando(true)}
+          onChange={event => { setBusca(event.target.value); setPesquisando(true); }}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && pesquisando && resultados[0]) {
+              event.preventDefault();
+              centralizar(resultados[0].id, resultados[0].nome);
+            }
+            if (event.key === 'ArrowDown' && resultados.length) {
+              event.preventDefault();
+              event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('li button')?.focus();
+            }
+          }}
+        />
+        {pesquisando && termo && (
+          <div className="commercial-overlay absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-sm">
+            {resultados.length ? (
+              <ul aria-label="Resultados da busca">
+                {resultados.map(item => (
+                  <li key={item.id}>
+                    <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                      onClick={() => centralizar(item.id, item.nome)}>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">{item.codigo}</span>
+                      <span className="min-w-0 truncate">{item.nome}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Nenhum cliente encontrado</p>}
+          </div>
+        )}
+      </div>
+      <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-4.75rem)] rounded-lg border border-border bg-card/95 px-3 py-2 text-xs shadow-md">
+        <ul aria-label="Legenda do mapa" className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {tipos.map(tipo => (
             <li key={tipo} className="inline-flex items-center gap-1.5">
               <span className="size-2 rounded-full" style={{ background: categorias[tipo][escura ? 'cor' : 'clara'] }} />
@@ -169,19 +164,21 @@ function Carteira({ dados, filial }: { dados: DadosGrafo; filial: string }) {
             </li>
           ))}
         </ul>
-        {atual && (
-          <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md border border-border bg-card/95 p-1">
-            <Button variant="ghost" size="sm" className="min-w-0" onClick={() => setDetalhe(atual.id)} aria-label={`Abrir detalhes de ${atual.nome}`}>
-              <span className="truncate">{atual.nome}</span><ArrowUpRight className="size-4 shrink-0" />
-            </Button>
-            <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Limpar seleção" onClick={() => setSelecionado(null)}><X className="size-4" /></Button>
-          </div>
-        )}
+        <p className="mt-1 text-muted-foreground">
+          <span className="sr-only">{filial} · </span>
+          {numero.format(dados.clientes.length)} clientes · {numero.format(dados.conexoes.length)} conexões
+          <span className="hidden sm:inline"> · {dataBr(dados.periodo.inicio)} a {dataBr(dados.periodo.fim)}</span>
+        </p>
       </div>
-      <footer className="flex shrink-0 flex-wrap justify-between gap-x-3 border-t border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-        <span>{numero.format(dados.clientes.length)} clientes · {numero.format(dados.conexoes.length)} conexões</span>
-        <span className="hidden sm:inline">Arraste para mover · Clique para destacar · Duplo clique para detalhes</span>
-      </footer>
+      {atual && (
+        <div className="absolute bottom-24 left-3 flex max-w-[calc(100%-4.75rem)] items-center gap-1 rounded-lg border border-border bg-card/95 p-1 shadow-md sm:bottom-[4.75rem]">
+          <Button variant="ghost" size="sm" className="min-w-0" onClick={() => setDetalhe(atual.id)} aria-label={`Abrir detalhes de ${atual.nome}`}>
+            <span className="size-2 shrink-0 rounded-full" style={{ background: categorias[atual.tipo][escura ? 'cor' : 'clara'] }} />
+            <span className="truncate">{atual.nome}</span><ArrowUpRight className="size-4 shrink-0" />
+          </Button>
+          <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Limpar seleção" onClick={() => setSelecionado(null)}><X className="size-4" /></Button>
+        </div>
+      )}
       {detalhe && <Detalhes key={detalhe} id={detalhe} dados={dados} layout={layout} onClose={() => setDetalhe(null)} />}
     </section>
   );

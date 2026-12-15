@@ -67,9 +67,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('busca por código, abre os vínculos, limpa a seleção e isola a troca de empresa', async () => {
-  const { fetcher, rerender, cache } = renderizar();
+it('mantém a busca no mapa sem cabeçalho e isola a troca de empresa', async () => {
+  const { fetcher, rerender, cache, container } = renderizar();
   const busca = await screen.findByRole('searchbox');
+  expect(container.querySelector('header')).toBeNull();
   expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('cod_empresa_bi=10041'),
     expect.objectContaining({ headers: { Authorization: 'Bearer sessao-teste' } }));
   fireEvent.change(busca, { target: { value: '77' } });
@@ -102,6 +103,12 @@ it('redesenha somente o realce no hover e abre detalhes do grupo com dois clique
   await waitFor(() => expect(desenharRealce).toHaveBeenLastCalledWith(expect.anything(), expect.anything(),
     expect.anything(), expect.anything(), 'segmento:oficina'));
   expect(desenharMapa).toHaveBeenCalledTimes(total);
+  const conexoes = screen.getByRole('button', { name: 'Mostrar conexões gerais' });
+  expect(conexoes).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(conexoes);
+  expect(conexoes).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => expect(desenharMapa).toHaveBeenLastCalledWith(expect.anything(), expect.anything(),
+    expect.anything(), expect.anything(), null, true));
   fireEvent.pointerDown(canvas, coordenadas);
   fireEvent.pointerUp(canvas, coordenadas);
   expect(screen.getByRole('button', { name: 'Abrir detalhes de Oficina' })).toBeVisible();
