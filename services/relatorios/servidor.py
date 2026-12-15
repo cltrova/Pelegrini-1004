@@ -13,13 +13,14 @@ from threading import BoundedSemaphore, Event, Lock
 from time import monotonic, perf_counter
 from urllib.parse import parse_qs, urlsplit
 
-from historico import RelatorioVencido, VALIDADE, VersaoTrocada, linhas_json
+from historico import FILIAIS, RelatorioVencido, VALIDADE, VersaoTrocada, linhas_json
 from produtos_painel import ABAS, ORDENS_RECEITA
 from exportacoes_receita import ExportacoesReceita
 
 
 ROTA = '/interno/relatorios/vendas-perdidas'
 ROTA_PRODUTOS = '/interno/relatorios/produtos'
+ROTA_GRAFO = '/interno/relatorios/grafo-carteira'
 ROTA_EXPORTACOES_RECEITA = '/interno/relatorios/exportacoes-receita'
 ROTA_ESTOQUE_ASSISTENTE = '/interno/relatorios/estoque-assistente'
 ROTA_ESTOQUE = '/interno/relatorios/estoque'
@@ -194,7 +195,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
              pedidos_faturados=None, exportacoes_receita=None, giro_compras=None, cache_analise_giro=None,
-             distribuidores=None):
+             distribuidores=None, grafo=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -216,6 +217,8 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
         rotas[ROTA_PRODUTIVIDADE] = {'10041': produtividade}
     if produtos is not None:
         rotas[ROTA_PRODUTOS] = produtos
+    if grafo is not None:
+        rotas[ROTA_GRAFO] = dict.fromkeys(FILIAIS, grafo)
     if estoque is not None:
         rotas[ROTA_ESTOQUE] = estoque
         if cache_assistente is not None:
@@ -371,7 +374,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                            FILTROS_ESTOQUE_RETROATIVO if url.path == ROTA_ESTOQUE_RETROATIVO else
                            FILTROS_DRE if url.path in (ROTA_DRE, ROTA_RESULTADO_DFC, ROTA_PATRIMONIO_DFC) else
                            PARAMETROS | {'vendedor', 'visao'} | FILTROS_PAINEL if url.path == ROTA_PRODUTOS else
-                           {'cod_empresa_bi'} if url.path == ROTA_ESTOQUE_ASSISTENTE else PARAMETROS)
+                           {'cod_empresa_bi'} if url.path in (ROTA_ESTOQUE_ASSISTENTE, ROTA_GRAFO) else PARAMETROS)
                 aceita_central = url.path == ROTA_ESTOQUE and central is not None
                 pares = parse_qs(url.query, keep_blank_values=True, max_num_fields=256 if aceita_central else len(filtros))
                 pagina_central = aceita_central and pares.get('painel') == ['central']
@@ -422,6 +425,17 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(403, {'code': 'FORBIDDEN'})
                 return
             base = rotas[url.path][empresa]
+            if url.path == ROTA_GRAFO:
+                from grafo_carteira import VALIDADE_GRAFO
+
+                try:
+                    resultado = base.obter(empresa)
+                except RelatorioVencido:
+                    self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
+                else:
+                    self.enviar(200, resultado['dados'], origem=resultado['origem'],
+                                versao=resultado['versao'], validade=VALIDADE_GRAFO)
+                return
             if base is None:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
@@ -591,7 +605,7 @@ def main():
     from contextlib import ExitStack, closing
     import logging
     from pathlib import Path
-    from historico import FILIAIS, Historico
+    from historico import Historico
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--diretorio', type=Path, required=True)
@@ -687,7 +701,9 @@ def main():
             for empresa, filial in FILIAIS.items()
         }
         produtos = None
+        grafo = None
         if options.produtos_sql_credencial:
+            from grafo_carteira import atualizar_grafo
             from produtos import Produtos
             from sincronizar_produtos import executar_atualizacoes
 
@@ -699,6 +715,8 @@ def main():
             cleanup.enter_context(executar_atualizacoes(produtos, options.produtos_sql_credencial,
                                                         porta_tunel=options.produtos_porta_tunel,
                                                         abrir_base=abrir_base))
+            grafo = cleanup.enter_context(atualizar_grafo(produtos, options.produtos_sql_credencial,
+                                                         options.produtos_porta_tunel))
             if options.preparar_distribuidores:
                 from distribuidores_atualizacao import atualizar_distribuidores
 
@@ -728,7 +746,7 @@ def main():
             pasta_exportacoes = cleanup.enter_context(TemporaryDirectory(prefix='exportacoes-receita.', dir=options.diretorio))
             exportacoes_receita = ExportacoesReceita(pasta_exportacoes)
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
-                      produtos=produtos, estoque=estoque, cache_estoque=cache_estoque,
+                      produtos=produtos, estoque=estoque, cache_estoque=cache_estoque, grafo=grafo,
                       central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita,
                       giro_compras=options.giro_compras_diretorio, cache_analise_giro=cache_analise_giro) as api:
             api.serve_forever()

@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Clock,
   LayoutDashboard,
+  Network,
   Package,
   Users,
   XCircle,
@@ -13,6 +14,7 @@ import { resolvePelegriniTheme } from '@/config/pelegriniTheme';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { filialPermiteRelatoriosVisitas } from '@/utils/acessoRelatoriosVisitas';
+import { resolveCotacoesFilial } from '@/utils/cotacoesFilial';
 import {
   PelegriniModuleSidebar,
   type PelegriniSidebarItem,
@@ -52,6 +54,9 @@ export function ComercialSidebar() {
   const theme = resolvePelegriniTheme(filialAtiva || codEmpresaAtiva);
   const comercialMenuItems = getComercialMenuItems(codEmpresaAtiva || '');
   const showFutureItems = !hasCotacoesComerciais(codEmpresaAtiva || '');
+  if (!carregandoFilial && (isMaster || isGerencial) && resolveCotacoesFilial(codEmpresaAtiva, filialAtiva)) {
+    comercialMenuItems.push({ label: 'Grafo mapa da carteira', icon: Network, path: '/comercial/grafo-carteira' });
+  }
   if (!carregandoFilial && (isMaster || isGerencial) && filialPermiteRelatoriosVisitas(codEmpresaAtiva, filialAtiva)) {
     comercialMenuItems.push({ label: 'Relatórios de visitas', icon: ClipboardList, path: '/comercial/visitas' });
   }

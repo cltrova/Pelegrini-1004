@@ -14,6 +14,7 @@ const routes: Record<string, () => Promise<unknown>> = {
   '/comercial/metas-diarias': dashboard,
   '/comercial/autenticacao': dashboard,
   '/comercial/clientes': clientes,
+  '/comercial/grafo-carteira': () => import('./pages/comercial/GrafoCarteiraPage'),
   '/comercial/queda-clientes': clientes,
   '/comercial/produtos': produtos,
   '/comercial/marcas': produtos,

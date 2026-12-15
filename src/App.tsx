@@ -35,6 +35,7 @@ const SaldoAVencerPage = lazy(() => import('./pages/financeiro/SaldoAVencerPage'
 // ComercialDashboardPage removido do roteamento: layout antigo (MetasVendedoresPage) restaurado para todas as empresas.
 const MetasVendedoresPage = lazy(() => import('./pages/comercial/MetasVendedoresPage'));
 const ClientesAnalysePage = lazy(() => import('./pages/comercial/ClientesAnalysePage'));
+const GrafoCarteiraPage = lazy(() => import('./pages/comercial/GrafoCarteiraPage'));
 const GeografiaVendedorPage = lazy(() => import('./pages/comercial/GeografiaVendedorPage'));
 const ProdutosPage = lazy(() => import('./pages/comercial/ProdutosPage'));
 const ComissaoPage = lazy(() => import('./pages/comercial/ComissaoPage'));
@@ -307,6 +308,11 @@ const App = () => (
                 } />
                 <Route path="metas-diarias" element={<Navigate to="/comercial/dashboard" replace />} />
                 <Route path="clientes" element={<ClientesAnalysePage />} />
+                <Route path="grafo-carteira" element={
+                  <RequirePelegrini redirectTo="/comercial/dashboard">
+                    <RequireRole allowedRoles={['master', 'gerencial']}><GrafoCarteiraPage /></RequireRole>
+                  </RequirePelegrini>
+                } />
                 <Route path="vendas-e-resultados/geografia" element={<Navigate to="/comercial/clientes?aba=geografica" replace />} />
                 <Route path="produtos" element={<ProdutosPage />} />
                 <Route path="marcas" element={<Navigate to="/comercial/produtos" replace />} />

@@ -11,6 +11,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
   ['/api/comercial/preparado/vendas-perdidas', { module: 'modulo_comercial', upstream: '/interno/relatorios/vendas-perdidas' }],
   ['/api/comercial/preparado/produtos', { module: 'modulo_comercial', upstream: '/interno/relatorios/produtos' }],
+  ['/api/comercial/preparado/grafo-carteira', { module: 'modulo_comercial', upstream: '/interno/relatorios/grafo-carteira' }],
   ['/api/comercial/preparado/pedidos-abertos', { module: 'modulo_comercial', upstream: '/interno/relatorios/pedidos-abertos' }],
   ['/api/comercial/preparado/pedidos-faturados', { module: 'modulo_comercial', upstream: '/interno/relatorios/pedidos-faturados' }],
   ['/api/comercial/preparado/comissoes', { module: 'modulo_comercial', upstream: '/interno/relatorios/comissoes' }],
@@ -67,6 +68,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const route = target && routes.get(target.pathname);
     if (!route || target?.origin !== 'http://localhost') return fail(404, 'NOT_FOUND');
     const produtos = route.upstream === '/interno/relatorios/produtos';
+    const grafo = route.upstream === '/interno/relatorios/grafo-carteira';
     const exportacao = produtos && target.searchParams.has('exportacao');
     const detalheVendedor = produtos && target.searchParams.getAll('painel').includes('dashboard-vendedor');
     if (incoming.method !== 'GET' && !(exportacao && incoming.method === 'POST')) {
@@ -76,6 +78,9 @@ export function createReportsGateway(token: string, port: number, env = process.
     const company = companies[0];
     const branch = company === '1004' || company === '10041' ? branchByCompany.get(company) : undefined;
     if (!branch || companies.length !== 1) return fail(422, 'INVALID_FILTER');
+    if (grafo && [...target.searchParams.keys()].some(nome => nome !== 'cod_empresa_bi')) {
+      return fail(422, 'INVALID_FILTER');
+    }
 
     const assistenteEstoque = route.upstream === '/interno/relatorios/estoque'
       && target.searchParams.getAll('painel').includes('assistente');
@@ -113,7 +118,7 @@ export function createReportsGateway(token: string, port: number, env = process.
     const started = performance.now();
     let usuario: string | undefined;
     const failure = await authorizePortal(incoming.headersDistinct.authorization, [route.module],
-      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders || detalheVendedor,
+      env, fetchPortal, client.signal, branch, true, stockModuleLookup, resultadoDfc || resumo || invoicedOrders || detalheVendedor || grafo,
       exportacao ? id => { usuario = id; } : undefined);
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
@@ -142,7 +147,7 @@ export function createReportsGateway(token: string, port: number, env = process.
       return;
     }
 
-    const destination = produtos ? productsPort : quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
+    const destination = produtos || grafo ? productsPort : quotes ? 8336 : productivity ? productivityPort : retroactiveStock ? retroactiveStockPort : livroContabil ? drePort
       : pendingOrders ? pendingOrdersPort : invoicedOrders ? invoicedOrdersPort : commissions ? commissionsPort : resumo ? resumoPort
       : distributors ? distributorsPort
       : route.module === 'modulo_operacional' ? stockPort : port;
@@ -159,7 +164,7 @@ export function createReportsGateway(token: string, port: number, env = process.
       reply.on('error', () => fail(503, 'DATA_UNAVAILABLE'));
       if (reply.statusCode === 200 && !exportacao) {
         const age = Date.now() - Date.parse(String(reply.headers['x-data-as-of']));
-        if (!(age >= 0 && age < 60_000)) {
+        if (!(age >= 0 && age < (grafo ? 600_000 : 60_000))) {
           reply.resume();
           fail(503, 'DATA_UNAVAILABLE');
           return;

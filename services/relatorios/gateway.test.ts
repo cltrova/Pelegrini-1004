@@ -30,6 +30,42 @@ function portal(role: string, moduloUsuario = true, moduloEmpresa = true) {
   }) satisfies typeof fetch;
 }
 
+test('o grafo exige acesso gerencial ao Comercial e consulta apenas a empresa autorizada', async t => {
+  let papel = 'vendedor';
+  let modulo = true;
+  let minutos = 2;
+  let chamadas = 0;
+  const fonte = await listen(t, createServer((req, res) => {
+    chamadas++;
+    assert.equal(req.url, '/interno/relatorios/grafo-carteira?cod_empresa_bi=10041');
+    assert.equal(req.headers.authorization, `Bearer ${shared}`);
+    res.writeHead(200, {
+      'X-Data-As-Of': new Date(Date.now() - minutos * 60_000).toISOString(),
+      'Cache-Control': 'private, no-store',
+    }).end('{"empresa":"10041","clientes":[],"grupos":[],"conexoes":[]}');
+  }));
+  const port = await listen(t, createReportsGateway(shared, fonte,
+    { ...env, RELATORIOS_PRODUTOS_PORT: String(fonte) }, input => portal(papel, modulo)(input)));
+  const endpoint = `http://127.0.0.1:${port}/api/comercial/preparado/grafo-carteira`;
+  const ler = (filtro = '10041') => fetch(`${endpoint}?cod_empresa_bi=${filtro}`, { headers: { authorization: jwt } });
+  assert.equal((await fetch(`${endpoint}?cod_empresa_bi=10041`)).status, 401);
+  assert.equal((await ler()).status, 403);
+  papel = 'gerencial';
+  modulo = false;
+  assert.equal((await ler()).status, 403);
+  modulo = true;
+  assert.equal((await ler('1004')).status, 403);
+  assert.equal((await ler('10041&cod_empresa_bi=1004')).status, 422);
+  assert.equal((await ler('10041&inicio=2000-01-01')).status, 422);
+  assert.equal(chamadas, 0);
+  const autorizado = await ler();
+  assert.equal(autorizado.status, 200);
+  assert.equal(autorizado.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await autorizado.json()).empresa, '10041');
+  minutos = 12;
+  assert.equal((await ler()).status, 503);
+});
+
 test('a exportação transmite só a identidade autorizada e preserva o anexo', async t => {
   const fonte = await listen(t, createServer((req, res) => {
     assert.ok(req.url?.startsWith('/interno/relatorios/exportacoes-receita?cod_empresa_bi=10041&'));

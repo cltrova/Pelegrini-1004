@@ -1,5 +1,5 @@
  import { NavLink, useLocation, useNavigate } from 'react-router-dom';
- import { LayoutDashboard, Calendar, Users, Home, Clock, MoreHorizontal, XCircle, ClipboardList } from 'lucide-react';
+ import { LayoutDashboard, Calendar, Users, Home, Clock, MoreHorizontal, XCircle, ClipboardList, Network } from 'lucide-react';
  import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
  import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
  import { ThemeToggle } from '@/components/common/ThemeToggle';
@@ -7,6 +7,7 @@
  import { useAuth } from '@/contexts/AuthContext';
  import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
  import { filialPermiteRelatoriosVisitas } from '@/utils/acessoRelatoriosVisitas';
+ import { resolveCotacoesFilial } from '@/utils/cotacoesFilial';
  
  interface NavItem {
    icon: React.ComponentType<{ className?: string }>;
@@ -31,9 +32,12 @@
    const showQuoteNavigation = codEmpresaAtiva === '1004' || codEmpresaAtiva === '10041';
    const mostrarRelatoriosVisitas = !carregandoFilial && (isMaster || isGerencial)
      && filialPermiteRelatoriosVisitas(codEmpresaAtiva, filialAtiva);
+   const mostrarGrafo = !carregandoFilial && (isMaster || isGerencial)
+     && Boolean(resolveCotacoesFilial(codEmpresaAtiva, filialAtiva));
    const rotaDoMenuMais = location.pathname === '/comercial/cotacoes'
      || location.pathname === '/comercial/perdidas'
-     || (mostrarRelatoriosVisitas && location.pathname === '/comercial/visitas');
+     || (mostrarRelatoriosVisitas && location.pathname === '/comercial/visitas')
+     || (mostrarGrafo && location.pathname === '/comercial/grafo-carteira');
  
    const isActive = (item: NavItem) => {
      if (item.match) {
@@ -97,6 +101,12 @@
                  <XCircle aria-hidden="true" className="h-4 w-4" />
                  Vendas Perdidas
                </NavLink>
+               {mostrarGrafo && (
+                 <NavLink to="/comercial/grafo-carteira" className="flex h-11 items-center gap-2 rounded-sm px-2 text-sm hover:bg-primary/10">
+                   <Network aria-hidden="true" className="h-4 w-4" />
+                   Grafo mapa da carteira
+                 </NavLink>
+               )}
                {mostrarRelatoriosVisitas && (
                  <NavLink to="/comercial/visitas" className="flex h-11 items-center gap-2 rounded-sm px-2 text-sm hover:bg-primary/10">
                    <ClipboardList aria-hidden="true" className="h-4 w-4" />
