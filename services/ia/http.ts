@@ -112,7 +112,8 @@ export function createAiServer({ handlers, env = process.env, fetchPortal = glob
         return reject(405);
       }
       const slug = path.startsWith(apiPrefix) ? path.slice(apiPrefix.length) : '';
-      if (slug === 'admin-ai-usage') {
+      const usageUrl = new URL(path, 'http://localhost');
+      if (usageUrl.pathname === apiPrefix + 'admin-ai-usage') {
         if (incoming.method !== 'GET') {
           outgoing.setHeader('Allow', 'GET');
           return reject(405);
@@ -121,7 +122,9 @@ export function createAiServer({ handlers, env = process.env, fetchPortal = glob
           undefined, 'ctrova@cyft.com.br');
         if (signal.aborted) return;
         if (failure) return reject(failure);
-        const usage = await readAiUsage(env).catch(() => null);
+        const response = await readAiUsage(env, usageUrl.searchParams.get('period')).catch(() => null);
+        if (response?.status === 400) return sendJson(outgoing, 400, { error: 'Mês inválido' });
+        const usage = response?.ok ? await response.json() : null;
         if (signal.aborted) return;
         return usage ? sendJson(outgoing, 200, usage) : reject(503);
       }

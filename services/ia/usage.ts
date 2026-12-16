@@ -1,9 +1,11 @@
 const collectorUrl = 'https://armo.t2a.ia.br/api/admin/ai-usage';
 
-async function collector(env: NodeJS.ProcessEnv, init: RequestInit = {}, send = fetch) {
+async function collector(env: NodeJS.ProcessEnv, init: RequestInit = {}, send = fetch, period?: string | null) {
   const key = env.PELEGRINI_AI_USAGE_KEY?.trim();
   if (!key) throw new Error('Coletor de consumo indisponível');
-  return send(collectorUrl, {
+  const target = new URL(collectorUrl);
+  if (period != null) target.searchParams.set('period', period);
+  return send(target.href, {
     ...init,
     headers: {
       'Authorization': 'Bearer ' + key,
@@ -16,10 +18,8 @@ async function collector(env: NodeJS.ProcessEnv, init: RequestInit = {}, send = 
   });
 }
 
-export async function readAiUsage(env: NodeJS.ProcessEnv) {
-  const response = await collector(env);
-  if (!response.ok) throw new Error('Coletor de consumo indisponível');
-  return response.json();
+export function readAiUsage(env: NodeJS.ProcessEnv, period?: string | null) {
+  return collector(env, {}, fetch, period);
 }
 
 async function streamUsage(response: Response) {
