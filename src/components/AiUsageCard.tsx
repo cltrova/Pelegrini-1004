@@ -9,6 +9,8 @@ type Usage = {
   inputTokens?: number;
   outputTokens?: number;
   estimatedBrl?: number | null;
+  billedBrl?: number | null;
+  billedThrough?: string | null;
   partial?: boolean;
   participationPct?: number | null;
 };
@@ -26,6 +28,7 @@ export function AiUsageCard() {
     enabled: allowed,
     retry: false,
     gcTime: 0,
+    refetchInterval: 60_000,
     queryFn: async ({ signal }): Promise<Usage> => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session || session.user.id !== user?.id) throw new Error('Sessão indisponível');
@@ -54,12 +57,15 @@ export function AiUsageCard() {
         {data?.status === 'ready' ? (
           <div className="space-y-1">
             <p className="text-xl font-semibold text-foreground">{numbers.format((data.inputTokens ?? 0) + (data.outputTokens ?? 0))} tokens</p>
-            <p className="text-sm text-foreground">Custo estimado{data.partial ? ' (parcial)' : ''} · {data.estimatedBrl == null ? 'Indisponível' : brl.format(data.estimatedBrl)}</p>
+            {data.billedBrl == null && <p className="text-sm text-foreground">Custo estimado{data.partial ? " (parcial)" : ""} · {data.estimatedBrl == null ? "Indisponível" : brl.format(data.estimatedBrl)}</p>}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{usage.isPending ? 'Carregando consumo…' :
-            usage.isError ? 'Consumo indisponível.' : 'Sem registros neste mês.'}</p>
+            usage.isError ? 'Consumo indisponível.' : 'Sem registros de tokens neste mês.'}</p>
         )}
+      {data?.billedBrl != null && <p>
+          {data.billedThrough ? `Cobrança OpenAI até ${data.billedThrough.split("-").reverse().join("/")}` : "Cobrança OpenAI"} · {brl.format(data.billedBrl)}
+        </p>}
         <p className="text-sm text-muted-foreground">{participation}</p>
       </div>
     </section>
