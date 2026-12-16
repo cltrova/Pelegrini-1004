@@ -29,6 +29,7 @@ import { anteciparProdutosPreparados } from "@/hooks/useProdutosPreparados";
 import { anteciparEstoquePreparado } from "@/hooks/estoquePreparado";
 const DrePage = lazy(() => import('./pages/financeiro/DrePage'));
 const VariacaoPage = lazy(() => import('./pages/financeiro/VariacaoPage'));
+const RevenueScenarioPage = lazy(() => import('./pages/financeiro/RevenueScenarioPage'));
 const ResumoPage = lazy(() => import('./pages/financeiro/ResumoPage'));
 const SaldoAVencerPage = lazy(() => import('./pages/financeiro/SaldoAVencerPage'));
 
@@ -279,6 +280,11 @@ const App = () => (
                 } />
                 <Route path="duplicatas" element={
                   <Navigate to="/financeiro" replace />
+                } />
+                <Route path="simulador-receita" element={
+                  <RequireModule moduleKey="resumo">
+                    <RevenueScenarioPage />
+                  </RequireModule>
                 } />
                 <Route path="saldo-a-vencer" element={<SaldoAVencerPage />} />
                 <Route path="fluxo-caixa" element={

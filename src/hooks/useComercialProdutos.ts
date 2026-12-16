@@ -1994,6 +1994,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
 
   return {
     produtos: produtosFiltrados,
+    itensReceita1004: baseReceita1004,
     topProdutos,
     topDevolucoes,
     porCategoria,
