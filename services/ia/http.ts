@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { authorizePortal } from './portal-auth.ts';
+import { readAiUsage } from './usage.ts';
 import type { PortalModule } from './portal-auth.ts';
 import type { DailyInsightSnapshot, InsightsBranch } from './daily-insight-types.ts';
 
@@ -111,6 +112,19 @@ export function createAiServer({ handlers, env = process.env, fetchPortal = glob
         return reject(405);
       }
       const slug = path.startsWith(apiPrefix) ? path.slice(apiPrefix.length) : '';
+      if (slug === 'admin-ai-usage') {
+        if (incoming.method !== 'GET') {
+          outgoing.setHeader('Allow', 'GET');
+          return reject(405);
+        }
+        const failure = await authorizePortal(incoming.headersDistinct.authorization, [], env, fetchPortal, signal,
+          undefined, 'ctrova@cyft.com.br');
+        if (signal.aborted) return;
+        if (failure) return reject(failure);
+        const usage = await readAiUsage(env).catch(() => null);
+        if (signal.aborted) return;
+        return usage ? sendJson(outgoing, 200, usage) : reject(503);
+      }
       const branch = dailyInsightsRoutes.get(slug);
       if (branch) {
         if (incoming.method !== 'GET') {

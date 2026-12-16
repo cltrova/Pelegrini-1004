@@ -1,3 +1,4 @@
+import './install-usage.ts';
 import { pathToFileURL } from 'node:url';
 import { handleAiRequest as compose } from '../../supabase/functions/ai-compose/index.ts';
 import { handleAiRequest as dre } from '../../supabase/functions/assistente-dre/index.ts';
