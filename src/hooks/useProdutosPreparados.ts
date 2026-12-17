@@ -9,6 +9,7 @@ import { getFiltroVendedoresChevrolet10041 } from '@/utils/vendedores1004';
 
 const rota = '/api/comercial/preparado/produtos';
 const limiteIdade = 60_000;
+const limiteIdadePainelProdutos = 600_000;
 export const tamanhoPaginaProdutos = 50;
 
 export type ProdutoDetalhesPreparados = {
@@ -57,12 +58,12 @@ class ConsultaProdutosErro extends Error {
   }
 }
 
-export function dadosProdutosAtuais(origem: string, agora = Date.now()) {
+export function dadosProdutosAtuais(origem: string, agora = Date.now(), idadeMaxima = limiteIdade) {
   const idade = agora - Date.parse(origem);
-  return Number.isFinite(idade) && idade >= 0 && idade < limiteIdade;
+  return Number.isFinite(idade) && idade >= 0 && idade < idadeMaxima;
 }
 
-async function carregar<T>(url: string, usuario: string, signal: AbortSignal): Promise<Resposta<T>> {
+async function carregar<T>(url: string, usuario: string, signal: AbortSignal, idadeMaxima = limiteIdade): Promise<Resposta<T>> {
   const { data: { session } } = await supabase.auth.getSession();
   if (session?.user.id !== usuario) throw new ConsultaProdutosErro(401);
   const response = await fetch(url, {
@@ -74,7 +75,7 @@ async function carregar<T>(url: string, usuario: string, signal: AbortSignal): P
   const dados = await response.json() as Resposta<T>;
   const origem = response.headers.get('X-Data-As-Of');
   if (origem !== dados.origem || response.headers.get('X-Data-Version') !== dados.versao ||
-    !dadosProdutosAtuais(dados.origem)) throw new ConsultaProdutosErro(503);
+    !dadosProdutosAtuais(dados.origem, Date.now(), idadeMaxima)) throw new ConsultaProdutosErro(503);
   return dados;
 }
 
@@ -237,7 +238,7 @@ export async function exportarReceitaPreparada(consulta: string, versao: string,
 function consultaVisao(usuario: string | undefined, consulta: string) {
   return queryOptions({
     queryKey: ['produtos-preparados', usuario, consulta, 'marcas'],
-    queryFn: ({ signal }) => carregar<Abas['marcas']>(`${rota}?${consulta}&painel=marcas`, usuario!, signal),
+    queryFn: ({ signal }) => carregar<Abas['marcas']>(`${rota}?${consulta}&painel=marcas`, usuario!, signal, limiteIdadePainelProdutos),
     staleTime: 5_000,
     retry: false,
   });
@@ -265,11 +266,11 @@ type Parametros = {
 };
 
 export function useFiltrosProdutosPreparados(empresa: string | undefined,
-  usuario: string | undefined, habilitar: boolean, versao?: string) {
+  usuario: string | undefined, habilitar: boolean, versao?: string, idadeMaxima = limiteIdade) {
   return useQuery({
-    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao],
+    queryKey: ['produtos-preparados-filtros', usuario, empresa, versao, idadeMaxima],
     queryFn: ({ signal }) => carregar<Abas['filtros']>(
-      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal),
+      `${rota}?cod_empresa_bi=${empresa}&painel=filtros`, usuario!, signal, idadeMaxima),
     enabled: !!empresa && !!usuario && habilitar,
     retry: false,
     refetchInterval: 20_000,
@@ -315,18 +316,18 @@ export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tip
   const tab = useQuery({
     queryKey: ['produtos-preparados', usuario, activeParams.toString(), aba],
     queryFn: ({ signal }) => carregar<Abas[Exclude<AbaProdutos, 'marcas'>]>(
-      `${rota}?${activeParams}&painel=${aba}`, usuario!, signal),
+      `${rota}?${activeParams}&painel=${aba}`, usuario!, signal, limiteIdadePainelProdutos),
     enabled: enabled && !!versao && aba !== 'marcas',
     retry: false,
     refetchInterval: 20_000,
   });
-  const opcoes = useFiltrosProdutosPreparados(empresa, usuario, abrirFiltros, versao);
+  const opcoes = useFiltrosProdutosPreparados(empresa, usuario, abrirFiltros, versao, limiteIdadePainelProdutos);
   const detalhesParams = new URLSearchParams(base);
   if (versao) detalhesParams.set('versao', versao);
   if (codigoDetalhe) detalhesParams.set('codigo', codigoDetalhe);
   const detalhe = useQuery({
     queryKey: ['produtos-preparados-detalhe', usuario, detalhesParams.toString()],
-    queryFn: ({ signal }) => carregar<Abas['produto']>(`${rota}?${detalhesParams}&painel=produto`, usuario!, signal),
+    queryFn: ({ signal }) => carregar<Abas['produto']>(`${rota}?${detalhesParams}&painel=produto`, usuario!, signal, limiteIdadePainelProdutos),
     enabled: enabled && !!versao && aba === 'top' && !!codigoDetalhe,
     retry: false,
     refetchInterval: 20_000,
@@ -335,8 +336,9 @@ export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tip
   // Expire each visible response even if refreshing fails or the user leaves the tab open.
   const [, relogio] = useState(0);
   const origens = [overview.data?.origem, tab.data?.origem, opcoes.data?.origem, detalhe.data?.origem];
-  const proximoVencimento = Math.min(...origens.filter((x): x is string => !!x && dadosProdutosAtuais(x))
-    .map((x) => Date.parse(x) + limiteIdade));
+  const agora = Date.now();
+  const proximoVencimento = Math.min(...origens.filter((x): x is string => !!x && dadosProdutosAtuais(x, agora, limiteIdadePainelProdutos))
+    .map((x) => Date.parse(x) + limiteIdadePainelProdutos));
   useEffect(() => {
     const atualizar = () => relogio((x) => x + 1);
     const timeout = Number.isFinite(proximoVencimento)
@@ -352,7 +354,8 @@ export function useProdutosPreparados({ empresa, filtros, aba, busca, marca, tip
         detalhe.error instanceof ConsultaProdutosErro && detalhe.error.status === 409) void overview.refetch();
   }, [tab.error, detalhe.error, overview.refetch]);
   const atual = <T,>(value: Resposta<T> | undefined, erro: Error | null) => enabled && value
-    && !(erro instanceof ConsultaProdutosErro && [401, 403, 409].includes(erro.status)) && dadosProdutosAtuais(value.origem)
+    && !(erro instanceof ConsultaProdutosErro && [401, 403, 409].includes(erro.status))
+    && dadosProdutosAtuais(value.origem, agora, limiteIdadePainelProdutos)
     ? value : undefined;
   const visao = atual(overview.data, overview.error);
 
