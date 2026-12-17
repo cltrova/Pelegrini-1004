@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Clock,
   LayoutDashboard,
+  MonitorPlay,
   Network,
   Package,
   Users,
@@ -14,6 +15,7 @@ import { resolvePelegriniTheme } from '@/config/pelegriniTheme';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { filialPermiteRelatoriosVisitas } from '@/utils/acessoRelatoriosVisitas';
+import { empresaExpedicao } from '@/lib/empresaExpedicao';
 import { resolveCotacoesFilial } from '@/utils/cotacoesFilial';
 import {
   PelegriniModuleSidebar,
@@ -59,6 +61,10 @@ export function ComercialSidebar() {
   }
   if (!carregandoFilial && (isMaster || isGerencial) && filialPermiteRelatoriosVisitas(codEmpresaAtiva, filialAtiva)) {
     comercialMenuItems.push({ label: 'Relatórios de visitas', icon: ClipboardList, path: '/comercial/visitas' });
+  }
+
+  if (!carregandoFilial && (isMaster || isGerencial) && empresaExpedicao(codEmpresaAtiva, filialAtiva)) {
+    comercialMenuItems.push({ label: 'TV Display', icon: MonitorPlay, path: '/comercial/tv-display' });
   }
 
   return (

@@ -22,6 +22,7 @@ function querySnapshot(company, monthStart) {
 export function createSimulatorMonthMiddleware({ authorize, readSnapshot = querySnapshot }) {
   const captured = new Map();
   const pending = new Map();
+  const productVersions = new Map();
 
   async function load(company, monthStart) {
     const key = company + ':' + monthStart;
@@ -76,15 +77,24 @@ export function createSimulatorMonthMiddleware({ authorize, readSnapshot = query
     }
     try {
       if (!await authorize(request.headers.authorization)) return send(403, { code: 'FORBIDDEN' });
-      const cached = captured.get(company + ':' + monthStart);
-      const data = products && version && cached && cached.stamp === version
-        && Date.now() - Date.parse(cached.stamp) < 60_000 ? cached : await load(company, monthStart);
-      if (products) {
-        if (version && version !== data.stamp) return send(409, { code: 'VERSION_CHANGED' });
-        return send(200, { linhas: data.rows.slice(offset, offset + 5000), total: data.rows.length,
-          versao: data.stamp }, data.stamp);
+      if (goals) {
+        const data = await load(company, monthStart);
+        return send(200, data.goal, data.goalStamp);
       }
-      return send(200, data.goal, data.goalStamp);
+
+      const now = Date.now();
+      for (const [key, entry] of productVersions) {
+        if (entry.expiresAt <= now) productVersions.delete(key);
+      }
+      const scope = company + ':' + monthStart + ':';
+      const data = version ? productVersions.get(scope + version)?.data : await load(company, monthStart);
+      if (!data) return send(409, { code: 'VERSION_CHANGED' });
+      if (!version && data.rows.length > 5000) {
+        // Continuations must use the first page's snapshot, even after a refresh.
+        productVersions.set(scope + data.stamp, { data, expiresAt: Date.now() + 120_000 });
+      }
+      return send(200, { linhas: data.rows.slice(offset, offset + 5000), total: data.rows.length,
+        versao: data.stamp }, data.stamp);
     } catch (error) {
       console.warn('[Simulador Pelegrini]', error.code ?? error.name);
       return send(503, { code: 'DATA_UNAVAILABLE' });

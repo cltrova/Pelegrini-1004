@@ -80,9 +80,15 @@ def stage(live, build, output):
     updating = 'reloadDocument:t.path===' + json.dumps(PATH) in assets[shell]
     if updating:
         live_version = json.loads((live / 'app-version.json').read_text())['version']
-        if live_version != '3.0.61':
-            raise ValueError('Atualização preparada somente para o portal ativo 3.0.61.')
-        affected |= update_live_views(assets)
+        if live_version == '3.0.61':
+            affected |= update_live_views(assets)
+        elif live_version == '3.0.62':
+            timeout = r'/api/operacional/preparado/expedicao\?[^`]+`,\{signal:AbortSignal\.any\(\[\w+,AbortSignal\.timeout\(2e4\)'
+            corrected = {name.split('-', 1)[0] for name, source in assets.items() if re.search(timeout, source)}
+            if corrected != {'ExpedicaoPage', 'TvDisplayPage'}:
+                raise ValueError('O portal ativo precisa ter o prazo corrigido na Expedição e na TV.')
+        else:
+            raise ValueError('Versão do portal fora da sequência de publicação preparada.')
         version_label = live_version
     else:
         assets[shell] = portal_link(assets[shell])
@@ -115,7 +121,7 @@ def stage(live, build, output):
             link(asset, target)
         elif sha256(target.read_bytes()).digest() != sha256(asset.read_bytes()).digest():
             raise ValueError(f'Conflito com asset em produção: {asset.name}')
-    if updating:
+    if updating and live_version == '3.0.61':
         style = 'operacional-menu-' + version.replace('.', '-') + '.css'
         (output / 'assets' / style).write_text(
             "[data-module-shell='operacional'] .sidebar-item-active{box-shadow:none}\n")

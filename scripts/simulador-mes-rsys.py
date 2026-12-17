@@ -8,7 +8,10 @@ from pathlib import Path
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
+from time import sleep
 from zoneinfo import ZoneInfo
+
+from pymssql import OperationalError
 
 from carregar_pedidos_faturados import (
     _atualizar_fatos, _gravar_metas, _gravar_pagina, _leitura, preparar,
@@ -30,6 +33,13 @@ def dados_do_mes(empresa, mes_inicio):
 
     def abrir_origem():
         credencial = Path(environ.get('CREDENTIALS_DIRECTORY', '/run/credentials/pelegrini-produtos-vps.service')) / 'sql.json'
+        try:
+            return conectar(credencial, empresa, timeout=80, porta_tunel=15007)
+        except OperationalError as erro:
+            # O túnel pode fechar a sessão TDS antes de concluir o login.
+            if not erro.args or erro.args[0] not in (20002, 20017):
+                raise
+        sleep(0.5)
         return conectar(credencial, empresa, timeout=80, porta_tunel=15007)
 
     with closing(abrir_origem()) as origem, closing(origem.cursor()) as cursor:

@@ -43,6 +43,8 @@ const ComissaoPage = lazy(() => import('./pages/comercial/ComissaoPage'));
 const CotacoesAbertasPage = lazy(() => import('./pages/comercial/CotacoesAbertasPage'));
 const VendasPerdidasPage = lazy(() => import('./pages/comercial/VendasPerdidasPage'));
 const VisitasGerenciaPage = lazy(() => import('./pages/visitas/VisitasGerenciaPage'));
+const TvDisplayPage = lazy(() => import('./pages/comercial/TvDisplayPage'));
+const ExpedicaoPage = lazy(() => import('./pages/operacional/ExpedicaoPage'));
 const ProdutividadePage = lazy(() => import('./pages/operacional/ProdutividadePage'));
 const EstoquePage = lazy(() => import('./pages/operacional/EstoquePage'));
 const DistribuidoresPage = lazy(() => import('./pages/operacional/DistribuidoresPage'));
@@ -325,6 +327,7 @@ const App = () => (
                 } />
                 <Route path="metas-diarias" element={<Navigate to="/comercial/dashboard" replace />} />
                 <Route path="clientes" element={<ClientesAnalysePage />} />
+                <Route path="tv-display" element={<TvDisplayPage />} />
                 <Route path="grafo-carteira" element={
                   <RequirePelegrini redirectTo="/comercial/dashboard">
                     <RequireRole allowedRoles={['master', 'gerencial']}><GrafoCarteiraPage /></RequireRole>
@@ -354,6 +357,7 @@ const App = () => (
                 <Route index element={<Navigate to="/operacional/estoque" replace />} />
                 <Route path="estoque" element={<EstoquePage />} />
                 <Route path="produtividade" element={<ProdutividadePage />} />
+                <Route path="expedicao" element={<ExpedicaoPage />} />
                 <Route path="distribuidores" element={<DistribuidoresPage />} />
                 <Route path="estoque/retroativo" element={
                   <RequirePelegrini redirectTo="/operacional/estoque">

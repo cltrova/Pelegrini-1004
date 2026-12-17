@@ -7,6 +7,8 @@ import { authorizePortal, type PortalModule } from '../ia/portal-auth.ts';
 import { createStockModuleLookup } from './estoque-matriz.ts';
 import { criarFonteAssistenteEstoque } from './assistente-estoque.ts';
 
+import { consultarExpedicao, filtroExpedicao, lerExpedicao } from './expedicao.ts';
+
 const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/cotacoes-abertas', { module: 'modulo_comercial', upstream: '/interno/relatorios/cotacoes-abertas' }],
   ['/api/comercial/preparado/vendas-perdidas', { module: 'modulo_comercial', upstream: '/interno/relatorios/vendas-perdidas' }],
@@ -16,6 +18,7 @@ const routes = new Map<string, { module: PortalModule; upstream: string }>([
   ['/api/comercial/preparado/pedidos-faturados', { module: 'modulo_comercial', upstream: '/interno/relatorios/pedidos-faturados' }],
   ['/api/comercial/preparado/comissoes', { module: 'modulo_comercial', upstream: '/interno/relatorios/comissoes' }],
   ['/api/operacional/preparado/produtividade', { module: 'modulo_operacional', upstream: '/interno/relatorios/produtividade' }],
+  ['/api/operacional/preparado/expedicao', { module: 'modulo_operacional', upstream: '/interno/relatorios/expedicao' }],
   ['/api/operacional/preparado/estoque', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque' }],
   ['/api/operacional/preparado/estoque-retroativo', { module: 'modulo_operacional', upstream: '/interno/relatorios/estoque-retroativo' }],
   ['/api/operacional/preparado/distribuidores', { module: 'modulo_operacional', upstream: '/interno/relatorios/distribuidores' }],
@@ -113,6 +116,10 @@ export function createReportsGateway(token: string, port: number, env = process.
           (branches.length === 1 && !allowed.includes(branches[0]))) return fail(422, 'INVALID_FILTER');
     }
 
+    const expedicao = route.upstream === '/interno/relatorios/expedicao';
+    const periodoExpedicao = expedicao ? filtroExpedicao(target.searchParams) : null;
+    if (periodoExpedicao === false) return fail(422, 'INVALID_FILTER');
+
     const client = new AbortController();
     outgoing.on('close', () => client.abort());
     const started = performance.now();
@@ -123,6 +130,19 @@ export function createReportsGateway(token: string, port: number, env = process.
     if (client.signal.aborted) return;
     if (failure) return fail(failure, failure === 401 ? 'UNAUTHORIZED' : failure === 403 ? 'FORBIDDEN' : 'AUTH_UNAVAILABLE');
     const authMs = (performance.now() - started).toFixed(1);
+
+    if (expedicao) {
+      try {
+        const empresa = company === '10041' ? '10041' : '1004';
+        const dados = periodoExpedicao ? await consultarExpedicao(empresa, periodoExpedicao) : await lerExpedicao(empresa);
+        if (client.signal.aborted) return;
+        outgoing.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        outgoing.end(JSON.stringify(dados));
+      } catch {
+        fail(503, 'DATA_UNAVAILABLE');
+      }
+      return;
+    }
 
     if (assistenteEstoque) {
       try {
