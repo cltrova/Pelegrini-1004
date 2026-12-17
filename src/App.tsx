@@ -210,6 +210,16 @@ export function PasswordGate({ children }: { children: React.ReactNode }) {
   );
 }
 
+function SimuladorReleaseBoundary({ children }: { children: React.ReactNode }) {
+  const { pathname, search, hash } = useLocation();
+  const redirect = import.meta.env.VITE_SIMULADOR_RELEASE_ISOLADA === 'true'
+    && pathname.replace(/\/$/, '') !== '/financeiro/simulador-receita';
+  useEffect(() => {
+    if (redirect) window.location.replace(pathname + search + hash);
+  }, [pathname, search, hash, redirect]);
+  return redirect ? null : children;
+}
+
 const App = () => (
   <PelegriniThemeProvider>
     <QueryClientProvider client={queryClient}>
@@ -224,6 +234,7 @@ const App = () => (
             <Toaster />
             <Sonner />
             <BrowserRouter>
+              <SimuladorReleaseBoundary>
               <PasswordGate>
               <Suspense fallback={<GuardSpinner />}>
               <Routes>
@@ -383,6 +394,7 @@ const App = () => (
               </Suspense>
               </PasswordGate>
 
+              </SimuladorReleaseBoundary>
             </BrowserRouter>
           </TooltipProvider>
           </FilialSelecionadaProvider>

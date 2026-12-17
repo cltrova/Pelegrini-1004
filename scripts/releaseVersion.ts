@@ -5,18 +5,27 @@ import type { Plugin } from 'vite';
 const baseline = JSON.parse(readFileSync(new URL('../release-version.json', import.meta.url), 'utf8'));
 const origins = ['https://pelegrini.t2a.ia.br', 'https://www.pelegrini.t2a.ia.br'];
 
-function ordinal(version: string): number {
-  if (!/^[1-9]\d*\.(?:[0-9]|1[0-5])\.(?:[0-9]|1[0-5])$/.test(version)) {
-    throw new Error(`Versao invalida: ${version}. Use tres numeros; os dois ultimos de 0 a 15.`);
+function versionParts(version: string): number[] {
+  if (!/^[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) {
+    throw new Error(`Versao invalida: ${version}.`);
   }
-  const [major, minor, patch] = version.split('.').map(Number);
-  const value = (major - 1) * 256 + minor * 16 + patch;
-  if (!Number.isSafeInteger(value)) throw new Error('Versao fora do limite numerico.');
-  return value;
+  const parts = version.split('.').map(Number);
+  if (!parts.every(Number.isSafeInteger)) throw new Error('Versao fora do limite numerico.');
+  return parts;
 }
 
-function fromOrdinal(value: number): string {
-  return `${Math.floor(value / 256) + 1}.${Math.floor((value % 256) / 16)}.${value % 16}`;
+function compareVersions(left: string, right: string): number {
+  const a = versionParts(left);
+  const b = versionParts(right);
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+function nextVersion(version: string): string {
+  const [major, minor, patch] = versionParts(version);
+  // Publicações que já ultrapassaram o limite histórico continuam a sequência publicada.
+  if (patch !== 15 || minor > 15) return `${major}.${minor}.${patch + 1}`;
+  if (minor === 15) return `${major + 1}.0.0`;
+  return `${major}.${minor + 1}.0`;
 }
 
 async function publishedVersion(origin: string): Promise<string | null> {
@@ -29,20 +38,20 @@ async function publishedVersion(origin: string): Promise<string | null> {
   if (response.status === 404 || (response.ok && body.trimStart().startsWith('<'))) return null;
   if (!response.ok) throw new Error(`${origin}: HTTP ${response.status}`);
   const manifest = JSON.parse(body);
-  ordinal(manifest.version);
+  versionParts(manifest.version);
   return manifest.version;
 }
 
 export async function releaseVersionConfig(productionBuild: boolean) {
   let version = baseline.version as string;
-  const floor = ordinal(version);
   if (productionBuild) {
     const results = await Promise.allSettled(origins.map(publishedVersion));
     const versions = results.flatMap((result) =>
-      result.status === 'fulfilled' && result.value ? [ordinal(result.value)] : [],
+      result.status === 'fulfilled' && result.value ? [result.value] : [],
     );
     if (versions.length) {
-      version = fromOrdinal(Math.max(floor - 1, ...versions) + 1);
+      const next = nextVersion(versions.sort(compareVersions).at(-1)!);
+      if (compareVersions(next, version) > 0) version = next;
     } else if (results.some((result) => result.status === 'rejected')) {
       throw new Error('Nao foi possivel consultar a versao publicada. Build interrompido para evitar repetir ou retroceder a versao.');
     }
