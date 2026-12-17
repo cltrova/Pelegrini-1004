@@ -69,10 +69,10 @@ describe('financial square visual scope', () => {
     expect(css).not.toMatch(/transition(?:-property)?:[^;]*(?:all|width|height|padding|margin)/);
   });
 
-  it('neutralizes active tab shadows only inside the financial shell', () => {
-    const selectors = selectorsApplying(css, 'box-shadow: none !important').join('\n');
-    expect(selectors).toContain("[data-module-shell='financeiro'] [role='tab'][data-state='active']");
-    expect(selectors).not.toMatch(/(^|\n)\s*\[role='tab'\]\[data-state='active'\]/);
+  it('keeps active tabs free of box shadows in the financeiro shell', () => {
+    const tabsSource = readFileSync(join(process.cwd(), 'src/components/ui/tabs.tsx'), 'utf8');
+    expect(tabsSource).not.toMatch(/data-\[state=active\]:shadow(?!-none)/);
+    expect(selectorsWithNonNoneShadows(css).join('\n')).not.toContain("[role='tab'][data-state='active']");
   });
 
   it('reserves mobile header space for the floating sidebar control', () => {

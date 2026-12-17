@@ -53,7 +53,7 @@ describe('EstoqueAssistantSettings', () => {
     const prompt = await screen.findByLabelText('Instruções personalizadas');
     fireEvent.change(prompt, { target: { value: `${supabaseState.prompt} Seja breve.` } });
 
-    const saveButton = screen.getByRole('button', { name: 'Salvar', exact: true });
+    const saveButton = screen.getByRole('button', { name: 'Salvar' });
     expect(saveButton).toHaveClass('w-28');
     expect(saveButton.querySelector('span')).toHaveClass('inline-flex', 'h-4', 'w-4');
     fireEvent.click(saveButton);

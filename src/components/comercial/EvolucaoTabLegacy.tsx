@@ -94,7 +94,7 @@ function PremiumTooltip({ active, payload, label, isCurrency = true }: any) {
 
 export function EvolucaoTabLegacy({ pedidos, devolucoes, vendedoresPerformance, evolucaoDiaria }: EvolucaoTabProps) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
-  const isEmpresa1001 = codEmpresaAtiva === '1001';
+  const isEmpresa1001 = String(codEmpresaAtiva) === '1001';
   const [subTab, setSubTab] = useState<'diaria' | 'mensal' | 'vendedor' | 'comparativo'>('diaria');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [drillDate, setDrillDate] = useState<string | null>(null);

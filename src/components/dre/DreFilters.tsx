@@ -88,10 +88,10 @@ export function DreFilters({
 }: DreFiltersProps) {
   const { isMaster } = useAuth();
   const { codEmpresaAtiva } = useEmpresaAtiva();
-  const is1002 = codEmpresaAtiva === '1002';
-  const is1001 = codEmpresaAtiva === '1001';
+  const is1002 = String(codEmpresaAtiva) === '1002';
+  const is1001 = String(codEmpresaAtiva) === '1001';
   // 1002 (RPA) não usa filtros de vendedor no Financeiro.
-  const mostrarVendedores = codEmpresaAtiva !== '1002';
+  const mostrarVendedores = String(codEmpresaAtiva) !== '1002';
   // Todos os filtros do Financeiro ficam sempre visíveis (mesmo sem opções retornadas)
   const mostrarSeletorEmpresa = true;
   const labelEmpresa = is1002 ? 'Filial' : 'Empresa';

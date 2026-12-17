@@ -44,13 +44,13 @@ export function useCarteiraPreparada(escopo: FilialDashboardPedidos | undefined,
   const historicoChevrolet = escopo?.empresa === '10041' && escopo.filial === 2 &&
     periodo?.inicio === '1753-01-01' && vendedores.length === 0;
   const validade = historicoChevrolet ? 300_000 : 60_000;
-  const consulta = useQuery({
+  const consulta = useQuery<{ dados: Carteira; origem: string; atualizando: boolean }>({
     queryKey: ['carteira-preparada', usuario, escopo, periodo, vendedores],
     enabled: !!escopo && !!usuario && !!periodo,
     staleTime: 20_000,
     refetchInterval: query => query.state.data?.atualizando ? 8_000 : 32_000,
     retry: false,
-    queryFn: async ({ signal }): Promise<{ dados: Carteira; origem: string; atualizando: boolean }> => {
+    queryFn: async ({ signal }) => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!escopo || !periodo || !session || session.user.id !== usuario) throw new Error('Sessão indisponível para consultar clientes.');
       const params = new URLSearchParams({

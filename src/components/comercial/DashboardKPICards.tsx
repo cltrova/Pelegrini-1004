@@ -4,7 +4,7 @@ import { DashboardKPICardsLegacy } from './DashboardKPICardsLegacy';
 
 export function DashboardKPICards(props: any) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
-  return codEmpresaAtiva === '1003'
+  return String(codEmpresaAtiva) === '1003'
     ? <DashboardKPICardsPremium {...props} />
     : <DashboardKPICardsLegacy {...props} />;
 }

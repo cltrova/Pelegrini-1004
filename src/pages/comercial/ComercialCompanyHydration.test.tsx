@@ -38,6 +38,11 @@ vi.mock('@/hooks/useMetasDiariasPreparadas', () => ({
   useMetasDiariasPreparadas: vi.fn(() => ({ data: undefined, error: null, isLoading: false, isFetching: false })),
 }));
 
+vi.mock('@/hooks/useProdutosPreparados', () => ({
+  useDashboardProdutosPreparados: () => ({ data: undefined }),
+  dadosProdutosAtuais: () => false,
+}));
+
 vi.mock('@/hooks/useComercialProdutos', () => ({
   useComercialProdutos: () => produtosState.value,
 }));

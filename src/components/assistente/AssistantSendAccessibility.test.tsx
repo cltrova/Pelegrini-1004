@@ -10,9 +10,7 @@ const { invoke } = vi.hoisted(() => ({
   invoke: vi.fn(() => new Promise(() => undefined)),
 }));
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { functions: { invoke } },
-}));
+vi.mock('@/lib/aiApi', () => ({ postAiJson: invoke }));
 
 vi.mock('@/contexts/FinanceiroSearchContext', () => ({
   useFinanceiroSearch: () => ({ markSearched: vi.fn() }),

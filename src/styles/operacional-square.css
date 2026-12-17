@@ -38,6 +38,7 @@
 
 [data-module-shell='operacional'] .sidebar-item-active {
   position: relative;
+  box-shadow: none;
   background-color: hsl(var(--sidebar-accent)) !important;
 }
 

@@ -49,7 +49,7 @@ export function buildApiProxyUrl(
 ): string {
   const base =
     proxyBase ||
-    (isLocalPreviewEnabled(env)
+    ((isLocalPreviewEnabled(env) || (env.PROD !== true && env.PROD !== 'true' && !env.VITE_SUPABASE_URL))
       ? '/api-proxy'
       : `${env.VITE_SUPABASE_URL}/functions/v1/api-proxy`);
   const { endpoint, path: finalPath } = resolveApiEndpoint(empresa, path);

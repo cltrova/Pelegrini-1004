@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { estoqueFixtureComTresItens, giroFixture } from './estoque/estoqueFixtures';
 import { GiroEstoqueTab } from './GiroEstoqueTab';
-import type { GiroRecord } from '@/types/estoque';
+import type { GiroFiltersState, GiroRecord } from '@/types/estoque';
 
 vi.mock('recharts', async () => {
   const actual = await vi.importActual<typeof import('recharts')>('recharts');
@@ -19,14 +19,14 @@ vi.mock('recharts', async () => {
   };
 });
 
-const filters = {
+const filters: GiroFiltersState = {
   periodoMeses: 3,
   statusFilter: [],
   empresas: [],
   marcas: [],
   grupos: [],
   searchTerm: '',
-} as const;
+};
 
 beforeAll(() => {
   vi.setSystemTime(new Date('2026-09-15T12:00:00Z'));

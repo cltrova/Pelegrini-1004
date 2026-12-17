@@ -108,16 +108,10 @@ describe('operational square visual scope', () => {
     );
   });
 
-  it('keeps the only non-none shadow on the operational overlay', () => {
-    const nonNoneShadows = [...css.matchAll(/box-shadow:\s*([^;]+);/g)]
-      .filter(([, value]) => !/^none(?:\s*!important)?$/.test(value.trim()));
-
-    expect(nonNoneShadows).toHaveLength(1);
-
-    const shadowIndex = nonNoneShadows[0].index ?? -1;
-    const ruleStart = css.lastIndexOf('}', shadowIndex) + 1;
-    const ruleOpen = css.lastIndexOf('{', shadowIndex);
-    expect(css.slice(ruleStart, ruleOpen).trim()).toBe('.operational-overlay');
+  it('keeps operational square rules free of custom shadows', () => {
+    const shadows = [...css.matchAll(/box-shadow:\s*([^;]+);/g)];
+    expect(shadows.every(([, value]) => /^none(?:\s*!important)?$/.test(value.trim()))).toBe(true);
+    expect(extractBlock(css, '.operational-overlay')).toMatch(/border-radius:\s*4px/);
   });
 
   it('neutralizes the shared active-item shadow without moving the visible marker', () => {

@@ -44,7 +44,7 @@ describe('aggregateTopProdutos', () => {
 });
 
 describe('aggregateProdutosPorMarca', () => {
-  it('estorna receita e custo das devolucoes ao calcular lucro e margem', () => {
+  it('preserva o faturamento de notas de venda e identifica marcas com somente devoluções', () => {
     const movimentos = [
       produto({ id: 'v1', cod_produto: '10', marca: 'INDISA', quantidade: 1, valor_total: 1_200.41, valor_custo: 1_080.37 }),
       produto({ id: 'v2', cod_produto: '20', marca: 'INDISA', quantidade: 5, valor_total: 1_770.83, valor_custo: 1_096.07 }),
@@ -58,11 +58,13 @@ describe('aggregateProdutosPorMarca', () => {
     expect(aggregateProdutosPorMarca(movimentos)).toEqual([
       expect.objectContaining({
         marca: 'INDISA',
-        faturamento: expect.closeTo(1_770.83, 8),
-        custo: expect.closeTo(1_096.07, 8),
-        lucro: expect.closeTo(674.76, 8),
-        margem: expect.closeTo(38.1041658431, 8),
+        faturamento: expect.closeTo(2_971.24, 8),
+        custo: expect.closeTo(2_176.44, 8),
+        lucro: expect.closeTo(794.80, 8),
+        margem: expect.closeTo(794.8 / 2971.24 * 100, 8),
       }),
+      expect.objectContaining({ marca: 'NEGATIVA', faturamento: 10, custo: 4, lucro: 6 }),
+      expect.objectContaining({ marca: 'RETROVEX', faturamento: -34, custo: -15.92, margem: null, somenteDevolucao: true }),
     ]);
   });
 });

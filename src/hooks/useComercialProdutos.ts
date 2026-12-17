@@ -313,6 +313,17 @@ function looksLikeCodigoVendedor1004(value: unknown): boolean {
   return /^\d+$/.test(String(value ?? '').trim());
 }
 
+export function lerLinhasComissao1004(payload: unknown): Record<string, unknown>[] {
+  const candidatos = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+    ? ['dados', 'data', 'comissoes', 'registros'].map(chave => (payload as Record<string, unknown>)[chave])
+    : [payload];
+  const linhas = candidatos.find(Array.isArray);
+  if (!linhas || !linhas.every(linha => linha !== null && typeof linha === 'object' && !Array.isArray(linha))) {
+    throw new Error('O RSYS devolveu um formato inválido para as comissões.');
+  }
+  return linhas;
+}
+
 export function normalizeComissao1004(row: Record<string, unknown>): ReceitaComissao1004Linha {
   const codigoDireto = pickInsensitive(row, 'cod_vendedor', 'CodVendedor', 'COD VENDEDOR', 'codigo', 'CodigoVendedor', 'Codigo Vendedor');
   const vendedorGenerico = pickInsensitive(row, 'Vendedor', 'vendedor', 'VENDEDOR');
@@ -1136,11 +1147,8 @@ async function fetchReceitaComissao1004(
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(`Comissoes 1004: HTTP ${res.status}`);
-    const json = await readJsonOrFallback(res, []);
-    const arr: Record<string, unknown>[] = Array.isArray(json)
-      ? json
-      : json?.dados || json?.data || json?.comissoes || json?.registros || [];
-    return arr.map(normalizeComissao1004);
+    const json = await readJsonOrFallback<unknown>(res, null);
+    return lerLinhasComissao1004(json).map(normalizeComissao1004);
   } finally {
     clearTimeout(timer);
   }
@@ -1389,14 +1397,14 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       }
       if (vendedorFiltro) {
         const codUpper = String(codEmpresaAtiva ?? '').toUpperCase();
-        if (codEmpresaAtiva === '1005' || codUpper === 'MASTER') {
+        if (String(codEmpresaAtiva) === '1005' || codUpper === 'MASTER') {
           if (!produtoMatchesVendedor1005(p, vendedorFiltro)) return false;
         } else if (!produtoMatchesVendedorEmpresa(p, vendedorFiltro, codEmpresaParaFiltro10041)) return false;
       }
       if (vendedoresFiltro && vendedoresFiltro.length > 0) {
         const codUpper = String(codEmpresaAtiva ?? '').toUpperCase();
         const matches = vendedoresFiltro.some(vendedor => (
-          codEmpresaAtiva === '1005' || codUpper === 'MASTER'
+          String(codEmpresaAtiva) === '1005' || codUpper === 'MASTER'
             ? produtoMatchesVendedor1005(p, vendedor)
             : produtoMatchesVendedorEmpresa(p, vendedor, codEmpresaParaFiltro10041)
         ));

@@ -124,7 +124,7 @@ function formatMesOnly(mes: string): string {
 export function DreGroupedTable(props: DreGroupedTableProps) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
   // Estrutura reordenada (Margem de Contribuição + Resultado Líquido) é específica do cliente RPA.
-  if (codEmpresaAtiva !== '1002') {
+  if (String(codEmpresaAtiva) !== '1002') {
     return <DreGroupedTableLegacy {...props} />;
   }
   return <DreGroupedTableRPA {...props} />;

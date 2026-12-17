@@ -347,8 +347,9 @@ export default function MetasVendedoresPage() {
 
   const vendedoresParaFiltro1004 = useMemo(() => {
     if (detalhesPreparados) {
+      const nomes = new Map(painelAtual?.vendedores?.map(vendedor => [vendedor.codigo, vendedor.nome]));
       return filtrosDetalhes.data?.vendedores ?? painelAtual?.vendedores_receita.map(vendedor => ({
-        codigo: vendedor.codigo, nome: vendedor.nome || vendedor.codigo,
+        codigo: vendedor.codigo, nome: vendedor.nome || nomes.get(vendedor.codigo) || vendedor.codigo,
       })) ?? [];
     }
     if (!isPelegriniPage || !filtersOpen) return vendedoresDisponiveis;
@@ -541,15 +542,8 @@ export default function MetasVendedoresPage() {
   }, [isPelegriniPage, receita1004PorVendedor, receita1004Totalizada, vendedoresComMeta]);
 
 
-  const pedidosFonteFinal = useMemo(() => {
+  const pedidosDetalheVisual = useMemo(() => {
     if (!isPelegriniPage) return pedidos;
-    if (detalhesPreparados && painelAtual) return painelAtual.serie_diaria.map(ponto => ({
-      vendedor_codigo: ponto.codigo ?? '',
-      vendedor_nome: ponto.nome ?? undefined,
-      data_faturamento: ponto.dia,
-      valor_liquido: Number(ponto.realizado),
-      itens: ponto.itens,
-    }));
     if (!precisaItensVisuais) return [];
     return (produtos1004 || []).map((item) => ({
       ...item,
@@ -565,7 +559,18 @@ export default function MetasVendedoresPage() {
       valor_desconto: Number(item.valor_desconto ?? 0),
       valor_devolucao_real: Number(item.valor_devolucao_item ?? 0),
     }));
-  }, [isPelegriniPage, pedidos, detalhesPreparados, painelAtual, precisaItensVisuais, produtos1004]);
+  }, [isPelegriniPage, pedidos, precisaItensVisuais, produtos1004]);
+
+  const pedidosFonteFinal = useMemo(() => {
+    if (detalhesPreparados && painelAtual) return painelAtual.serie_diaria.map(ponto => ({
+      vendedor_codigo: ponto.codigo ?? '',
+      vendedor_nome: ponto.nome ?? undefined,
+      data_faturamento: ponto.dia,
+      valor_liquido: Number(ponto.realizado),
+      itens: ponto.itens,
+    }));
+    return pedidosDetalheVisual;
+  }, [detalhesPreparados, painelAtual, pedidosDetalheVisual]);
 
   // KPIs gerais consolidados
   const kpisGerais = useMemo(() => {
@@ -701,7 +706,6 @@ export default function MetasVendedoresPage() {
     && (!receita1004PorVendedor || receita1004PorVendedor.size === 0)
       ? []
       : vendedoresComMetaFonteFinal;
-  const pedidosDetalheVisual = isPelegriniPage ? pedidosFonteFinal : pedidos;
   const tabUsaFiltroProprio = activeTab === 'metas-diarias' || (isPelegriniPage && activeTab === 'campanhas');
   const tabTriggerClass = cn(
     'h-8 flex-none whitespace-nowrap px-3 text-xs',

@@ -4,7 +4,7 @@ import { AnaliseDiariaLayoutLegacy } from './AnaliseDiariaLayoutLegacy';
 
 export function AnaliseDiariaLayout() {
   const { codEmpresaAtiva } = useEmpresaAtiva();
-  return codEmpresaAtiva === '1003'
+  return String(codEmpresaAtiva) === '1003'
     ? <AnaliseDiariaLayoutPremium />
     : <AnaliseDiariaLayoutLegacy />;
 }

@@ -42,7 +42,7 @@ it('consulta a Chevrolet em largura integral, com os filtros no topo e sem cabeÃ
   expect(screen.queryByRole('combobox', { name: 'Filial' })).not.toBeInTheDocument();
   expect(screen.queryByText('Casa da Chevrolet')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Entrar no sistema' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Sair', exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sair' })).not.toBeInTheDocument();
   const calls = fetcher.mock.calls;
   expect(calls).toHaveLength(1);
   for (const [, init] of calls) {
@@ -105,13 +105,13 @@ it('busca oficinas na filial ativa, separa os status e aplica os filtros de loca
   expect(barraDeAbas.closest('.workspace-toolbar')).not.toContainElement(situacao);
   expect(within(situacao).getByRole('button', { name: 'Todas', pressed: true })).toBeVisible();
 
-  const semVisita = within(situacao).getByRole('button', { name: 'Sem visita registrada', exact: true });
+  const semVisita = within(situacao).getByRole('button', { name: 'Sem visita registrada' });
   fireEvent.click(semVisita);
   await waitFor(() => expect(screen.queryByRole('row', { name: /Oficina Visitada/ })).not.toBeInTheDocument());
   expect(await screen.findByRole('row', { name: /Oficina Horizonte/ })).toBeVisible();
   expect(semVisita).toHaveAttribute('aria-pressed', 'true');
 
-  const filtros = within(acoes).getByRole('button', { name: 'Filtros', exact: true });
+  const filtros = within(acoes).getByRole('button', { name: 'Filtros' });
   expect(filtros).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(filtros);
   expect(filtros).toHaveAttribute('aria-expanded', 'true');

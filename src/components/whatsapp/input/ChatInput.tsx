@@ -14,7 +14,7 @@ import { postAiJson } from '@/lib/aiApi';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 
-type ReplyMessage = { content: string | null; from_me: boolean; message_type: string };
+type ReplyMessage = { content?: string | null; from_me: boolean; message_type: string };
 
 interface ChatInputProps {
   onSend: (content: string, type?: 'text' | 'audio') => Promise<void>;
@@ -30,7 +30,7 @@ function useSmartReplies(conversationId: string, messages: ReplyMessage[] | unde
     queryFn: async () => {
       try {
         const recent = (messages ?? []).slice(-10).reverse().map(({ content, from_me, message_type }) => ({
-          content, from_me, message_type,
+          content: content ?? null, from_me, message_type,
         }));
         const data = await postAiJson<{ replies: string[] }>('smart-replies', { messages: recent });
         return data.replies || ['Entendi!', 'Vou verificar.', 'Obrigado!'];

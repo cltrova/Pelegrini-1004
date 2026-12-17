@@ -96,7 +96,7 @@ describe('Pelegrini visual foundation', () => {
     const main = container.querySelector('main') as HTMLElement;
     const content = screen.getByText('Conteudo operacional').parentElement as HTMLElement;
 
-    expect(shell).toHaveClass('h-screen', 'overflow-hidden');
+    expect(shell).toHaveClass('h-dvh', 'overflow-hidden');
     expect(shell).not.toHaveClass('min-h-screen');
     expect(main).toHaveClass('flex', 'flex-col', 'overflow-x-clip', 'overflow-y-hidden');
     expect(content).toHaveClass('flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden');
@@ -367,6 +367,6 @@ describe('Pelegrini visual foundation', () => {
 
     expect(source).toContain('{!embedded && (');
     expect(source).toContain("!embedded && 'premium-card'");
-    expect(source).toContain("embedded ? 'h-full min-h-0 space-y-2' : 'space-y-4'");
+    expect(source).toContain("embedded ? 'h-full min-h-0 min-w-0 max-w-full space-y-2' : 'min-w-0 max-w-full space-y-4'");
   });
 });

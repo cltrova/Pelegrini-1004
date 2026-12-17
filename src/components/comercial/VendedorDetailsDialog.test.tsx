@@ -94,6 +94,28 @@ describe('VendedorDetailsDialog', () => {
     expect(screen.getByText('Cliente preparado')).toBeInTheDocument();
   });
 
+  it('mantém o cliente identificado e não cria um cliente para um item sem código', () => {
+    render(<VendedorDetailsDialog
+      vendedor={{
+        codigo: 47, nome: 'RAFAEL', metaMensal: 0, faturamentoMesAtual: 175, valorPendente: 0,
+        valorTotal: 175, percentualMetaFaturado: 0, percentualMetaTotal: 0, diferenca: 175,
+        status: 'abaixo', metaDiaria: 0, metaEsperada: 0,
+      }}
+      ranking={1}
+      pedidos={[
+        { vendedor_codigo: 47, valor_liquido: 0, valor_bruto: 100, cliente_codigo: '1', cliente_razao: 'Cliente identificado' },
+        { vendedor_codigo: 47, valor_liquido: 0, valor_bruto: 75 },
+      ]}
+      devolucoes={[]}
+      diasUteisNoMes={20}
+      diasUteisDecorridos={4}
+      open
+      onOpenChange={vi.fn()}
+    />);
+    expect(screen.getByText('Cliente identificado')).toBeInTheDocument();
+    expect(screen.queryByText(/Cliente undefined|Cliente null/)).not.toBeInTheDocument();
+  });
+
   it('preserva o slot de 14px e a margem do ícone durante a análise', async () => {
     render(
       <VendedorDetailsDialog

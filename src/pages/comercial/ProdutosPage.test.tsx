@@ -1,3 +1,4 @@
+import type { ResumoVendaLinha, TopProdutoAgg } from '@/types/comercialProdutos';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -86,9 +87,9 @@ vi.mock('@/components/comercial/PremiumCategoriasView', () => ({
   ),
 }));
 
-const topProdutos = [
-  { cod_produto: 10, descricao: 'Cambio completo', marca: 'EATON', faturamento: 80_000, quantidade: 8 },
-  { cod_produto: 20, descricao: 'Kit diferencial', marca: 'ZF', faturamento: 20_000, quantidade: 2 },
+const topProdutos: TopProdutoAgg[] = [
+  { cod_produto: 10, descricao: 'Cambio completo', marca: 'EATON', faturamento: 80_000, quantidade: 8, pedidos: 8, participacao: 80 },
+  { cod_produto: 20, descricao: 'Kit diferencial', marca: 'ZF', faturamento: 20_000, quantidade: 2, pedidos: 2, participacao: 20 },
 ];
 
 const topDevolucoes = [
@@ -111,10 +112,11 @@ const produtosSemGiro = [
   },
 ];
 
-const resumoVendas = [
+const resumoVendas: ResumoVendaLinha[] = [
   {
     data: '2026-09-01',
-    num_nf: 1234,
+    num_nf: '1234',
+    cod_produto: 10,
     descricao: 'Cambio completo',
     marca: 'EATON',
     cliente_razao: 'Oficina Central',
@@ -129,7 +131,8 @@ const resumoVendas = [
   },
   {
     data: '2026-09-02',
-    num_nf: 5678,
+    num_nf: '5678',
+    cod_produto: 30,
     descricao: 'Produto devolvido',
     marca: 'EATON',
     cliente_razao: 'Auto Pecas Retorno',
@@ -574,7 +577,7 @@ describe('ProdutosPage compacta', () => {
     const productView = render(
       <ComercialDataViewport ariaLabel="Composição real do ranking de produtos">
         <PremiumTopProdutos
-          produtos={[{ ...topProdutos[0], custo: 60_000, lucro: 20_000, margem: 25 }]}
+          produtos={topProdutos.slice(0, 1)}
           resumoVendas={resumoVendas}
           selectedMarca={null}
           onSelectMarca={vi.fn()}
@@ -597,7 +600,7 @@ describe('ProdutosPage compacta', () => {
       <ComercialDataViewport ariaLabel="Composição real das categorias">
         <PremiumCategoriasView
           porCategoria={[{
-            chave: 'Transmissao', categoria: 'Transmissao', faturamento: 100_000,
+            chave: 'Transmissao', faturamento: 100_000,
             quantidade: 10, produtos: 2, participacao: 100,
           }]}
           selectedCategoria={null}

@@ -4,7 +4,7 @@ import { DashboardChartsLegacy } from './DashboardChartsLegacy';
 
 export function DashboardCharts(props: any) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
-  return codEmpresaAtiva === '1003'
+  return String(codEmpresaAtiva) === '1003'
     ? <DashboardChartsPremium {...props} />
     : <DashboardChartsLegacy {...props} />;
 }

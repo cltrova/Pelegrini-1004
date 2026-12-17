@@ -42,6 +42,29 @@ def assets_from(entry, assets):
     return found
 
 
+def update_live_views(assets):
+    # Match the running release explicitly so a later layout cannot be patched by accident.
+    edits = [
+        ('produtos-', 'const v=await Rn(M,[]);return(Array.isArray(v)?v:(v==null?void 0:v.dados)||(v==null?void 0:v.data)||(v==null?void 0:v.comissoes)||(v==null?void 0:v.registros)||[]).map(rf)',
+         'const v=await Rn(M,null),rows=Array.isArray(v)?v:[v?.dados,v?.data,v?.comissoes,v?.registros].find(Array.isArray);'
+         'if(!rows||!rows.every(row=>row!==null&&typeof row==="object"&&!Array.isArray(row)))'
+         'throw new Error("O RSYS devolveu um formato inválido para as comissões.");return rows.map(rf)'),
+        ('MetasVendedoresPage-', 'const q=String(S.cliente_codigo),F=S.cliente_fantasia',
+         'const q=String(S.cliente_codigo??"").trim();if(!q)continue;const F=S.cliente_fantasia'),
+        ('ChatPage-', '({content:i,from_me:d,message_type:g}));return(await re("smart-replies"',
+         '({content:i??null,from_me:d,message_type:g}));return(await re("smart-replies"'),
+    ]
+    changed = set()
+    for prefix, old, new in edits:
+        names = [name for name, source in assets.items() if name.startswith(prefix) and old in source]
+        if len(names) != 1:
+            raise ValueError(f'Não foi possível identificar o arquivo ativo da tela {prefix}')
+        name = names[0]
+        assets[name] = replace_once(assets[name], old, new)
+        changed.add(name)
+    return changed
+
+
 def stage(live, build, output):
     marker = json.loads((build / 'app-version.json').read_text())
     version = marker['version']
@@ -53,16 +76,29 @@ def stage(live, build, output):
     if len(shells) != 1:
         raise ValueError('Não foi possível identificar a navegação ativa do Financeiro.')
     shell = shells[0]
-    assets[shell] = portal_link(assets[shell])
-    assets[shell] = re.sub(r'(Versão |children:")3\.0\.58', r'\g<1>' + version, assets[shell])
-
     affected = {shell}
+    updating = 'reloadDocument:t.path===' + json.dumps(PATH) in assets[shell]
+    if updating:
+        live_version = json.loads((live / 'app-version.json').read_text())['version']
+        if live_version != '3.0.61':
+            raise ValueError('Atualização preparada somente para o portal ativo 3.0.61.')
+        affected |= update_live_views(assets)
+        version_label = live_version
+    else:
+        assets[shell] = portal_link(assets[shell])
+        version_label = '3.0.58'
+    for label in (f'Versão {version_label}', f'children:"{version_label}"'):
+        assets[shell] = replace_once(assets[shell], label, label.replace(version_label, version))
+
     while True:
         upstream = {name for name, content in assets.items() if affected.intersection(ASSET.findall(content))}
         if upstream <= affected:
             break
         affected.update(upstream)
-    names = {name: name[:-3] + '-simulador-' + version.replace('.', '-') + '.js' for name in affected}
+    names = {
+        name: f"{name.split('-', 1)[0]}-simulador-{version.replace('.', '-')}-{sha256(name.encode()).hexdigest()[:12]}.js"
+        for name in affected
+    }
 
     def rewrite(source):
         return ASSET.sub(lambda match: names.get(match[0], match[0]), source)
@@ -79,8 +115,14 @@ def stage(live, build, output):
             link(asset, target)
         elif sha256(target.read_bytes()).digest() != sha256(asset.read_bytes()).digest():
             raise ValueError(f'Conflito com asset em produção: {asset.name}')
+    if updating:
+        style = 'operacional-menu-' + version.replace('.', '-') + '.css'
+        (output / 'assets' / style).write_text(
+            "[data-module-shell='operacional'] .sidebar-item-active{box-shadow:none}\n")
+        index = replace_once(index, '</head>', f'<link rel="stylesheet" href="/assets/{style}">\n</head>')
     (output / 'index.html').unlink()
     (output / 'index.html').write_text(rewrite(index))
+    (output / 'simulador-receita.html').unlink(missing_ok=True)
     (output / 'simulador-receita.html').write_text((build / 'index.html').read_text())
     (output / 'app-version.json').unlink()
     (output / 'app-version.json').write_text(json.dumps(marker, ensure_ascii=False) + '\n')

@@ -44,6 +44,7 @@ const quickFilterLabels: Record<StockQuickFilter, string> = {
   stagnant: 'Parados',
   'with-stock': 'Com estoque',
   attention: 'Exigem atencao',
+  excess: 'Capital em excesso',
 };
 
 const quickFilterOptions: EnterpriseOption[] = [

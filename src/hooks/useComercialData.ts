@@ -1371,7 +1371,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
    if (!filters) return pedidosBaseEmpresa;
     
     const isEmpresa1004 = isEmpresa1004Code(codEmpresaFiltro10041);
-    const is1005Like = codEmpresaAtiva === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
+    const is1005Like = String(codEmpresaAtiva) === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
     const filtered = pedidosBaseEmpresa.filter(p => {
       // 1004: vendas precisam de cod_pedido válido; devoluções vêm do próprio
       // endpoint /pedidos com cod_pedido=0 e devem ser preservadas para o card.
@@ -1386,7 +1386,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
         // 1001/1003: BI usa data_pedido. 1004: usa SOMENTE data_faturamento.
         const dataReferencia = isEmpresa1004
           ? p.data_faturamento
-          : codEmpresaAtiva === '1003' || String(codEmpresaAtiva ?? '') === '1001'
+          : String(codEmpresaAtiva) === '1003' || String(codEmpresaAtiva ?? '') === '1001'
             ? (p.data_pedido || p.data_faturamento)
             : (p.data_faturamento || p.data_pedido);
         // Comparar por chave YYYY-MM-DD, não por Date. A API pode retornar
@@ -1432,7 +1432,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
       // ARMO (1005): restringe a Visão Geral e todos os KPIs derivados apenas
       // às marcas da Linha Técnica (mesma lista usada em Marcas/Metas).
       // Não afeta 1001/1002/1003/1004 nem outras empresas.
-      if (codEmpresaAtiva === '1005') {
+      if (String(codEmpresaAtiva) === '1005') {
       }
       return true;
     });
@@ -1470,7 +1470,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
       }
       if (filters?.cliente && d.cliente_codigo !== filters.cliente) return false;
       if (filters?.uf && d.cliente_uf !== filters.uf) return false;
-      if (codEmpresaAtiva === '1005') {
+      if (String(codEmpresaAtiva) === '1005') {
       }
       return true;
     });
@@ -1495,7 +1495,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
     // Qtd Pedidos = COUNT(DISTINCT cod_pedido/numero)
     const isEmpresa1004 = isEmpresa1004Code(codEmpresaAtiva);
     const isEmpresa1001 = String(codEmpresaAtiva ?? '') === '1001' || isEmpresa1004;
-    const is1005Like = codEmpresaAtiva === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
+    const is1005Like = String(codEmpresaAtiva) === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
 
     // Faturamento principal:
     //   1001 → SUM(valor_bruto) dos PEDIDOS (equivale a "Valor Total" do BI antes das devoluções)
@@ -1923,7 +1923,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
     if (!pedidosBaseEmpresa.length) return [];
     if (!filters) return pedidosBaseEmpresa;
     const isEmpresa1004 = isEmpresa1004Code(codEmpresaAtiva);
-    const is1005Like = codEmpresaAtiva === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
+    const is1005Like = String(codEmpresaAtiva) === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
     const filtered = pedidosBaseEmpresa.filter(p => {
       if (isEmpresa1004) {
         if (p.tipo === 'DEVOLUCAO') {
@@ -1977,7 +1977,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
       const isEmpresa1004 = isEmpresa1004Code(codEmpresaAtiva);
       const dataRef = isEmpresa1004
         ? p.data_faturamento
-        : codEmpresaAtiva === '1003' || String(codEmpresaAtiva ?? '') === '1001'
+        : String(codEmpresaAtiva) === '1003' || String(codEmpresaAtiva ?? '') === '1001'
           ? (p.data_pedido || p.data_faturamento)
           : (p.data_faturamento || p.data_pedido);
       const mes = (dataRef || '').substring(0, 7);
@@ -2081,7 +2081,7 @@ export function useComercialData(filters?: ComercialFilters, options?: Comercial
   // usada para popular o dropdown — assim o usuário pode escolher qualquer vendedor,
   // mesmo fora da equipe padrão.
   const vendedoresDisponiveis = useMemo(() => {
-    const is1005Like = codEmpresaAtiva === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
+    const is1005Like = String(codEmpresaAtiva) === '1005' || String(codEmpresaAtiva ?? '').toUpperCase() === 'MASTER';
     const is10041 = isChevrolet10041Ativa || shouldUseVendedorChevrolet10041(codEmpresaFiltro10041, filialAtiva);
     const map = new Map<string | number, string>();
     const seenNames = new Set<string>();

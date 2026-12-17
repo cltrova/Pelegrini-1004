@@ -233,7 +233,7 @@ describe('produtividade Chevrolet', () => {
     expect(screen.getByRole('button', { name: 'Detalhar guarda concluída' })).toHaveTextContent('69,91%');
     fireEvent.click(screen.getByRole('tab', { name: 'Atividades por dia e responsável' }));
     const responsible = await screen.findByRole('combobox', { name: 'Responsável' });
-    expect(within(responsible).queryByRole('option', { name: 'ANDRÉ', exact: true })).not.toBeInTheDocument();
+    expect(within(responsible).queryByRole('option', { name: 'ANDRÉ' })).not.toBeInTheDocument();
   });
 
   it('mostra quem guardou unidades mesmo sem lançar notas e abre suas atividades', async () => {
@@ -288,7 +288,7 @@ describe('produtividade Chevrolet', () => {
   it('detalha a guarda por dia somando os registros da filial no período', async () => {
     renderPage();
     const defaultChart = await screen.findByRole('region', { name: 'Unidades guardadas por colaborador' });
-    fireEvent.click(within(defaultChart).getByRole('button', { name: 'Por dia', exact: true }));
+    fireEvent.click(within(defaultChart).getByRole('button', { name: 'Por dia' }));
     const chart = await screen.findByRole('region', { name: 'Unidades guardadas por dia' });
     fireEvent.click(within(chart).getByRole('button', { name: 'Ver dados de unidades guardadas por dia' }));
     const modal = screen.getByRole('dialog', { name: 'Unidades guardadas por dia' });

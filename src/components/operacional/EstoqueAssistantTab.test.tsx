@@ -167,7 +167,7 @@ describe('EstoqueAssistantTab', () => {
   });
 
   it('mostra fonte e periodo em respostas', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ response: 'Analise concluida' }) }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ response: 'Analise concluida' }));
     vi.stubGlobal('fetch', fetchMock);
     render(<EstoqueAssistantTab estoqueData={estoqueFixture} giroData={giroFixture} />);
     fireEvent.change(screen.getByPlaceholderText('Pergunte sobre seu estoque...'), { target: { value: 'Analise' } });
@@ -337,7 +337,7 @@ describe('EstoqueAssistantTab', () => {
   });
 
   it('trata ultima venda ausente como desconhecida no contexto', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ response: 'OK' }) }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ response: 'OK' }));
     vi.stubGlobal('fetch', fetchMock);
     render(<EstoqueAssistantTab estoqueData={[{ ...estoqueFixture[0], data_ultima_venda: null }]} giroData={[]} />);
 
@@ -360,7 +360,7 @@ describe('EstoqueAssistantTab', () => {
       { ...giroFixture[0], data_movimento: '2026-06-05T12:00:00.000Z', saida_venda: 90, valor_venda: 90 },
       { ...giroFixture[0], data_movimento: '2026-09-03T12:00:00.001Z', saida_venda: 900_001, valor_venda: 900_001 },
     ];
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ response: 'OK' }) }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ response: 'OK' }));
     vi.stubGlobal('fetch', fetchMock);
     render(<EstoqueAssistantTab estoqueData={estoqueFixture} giroData={movements} now={now} />);
 
@@ -383,7 +383,7 @@ describe('EstoqueAssistantTab', () => {
       { ...giroFixture[0], data_movimento: '2026-08-20-invalid', saida_venda: 0, entrada_compra: 900_003 },
       { ...giroFixture[0], data_movimento: '2026-09-04', saida_venda: 0, entrada_compra: 900_004 },
     ];
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ response: 'OK' }) }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ response: 'OK' }));
     vi.stubGlobal('fetch', fetchMock);
     render(
       <EstoqueAssistantTab

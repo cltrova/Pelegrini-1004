@@ -151,7 +151,7 @@ export function DreDashboard(props: DreDashboardProps) {
   const { codEmpresaAtiva } = useEmpresaAtiva();
   // Estrutura customizada solicitada (ordem fixa + Resultado Líquido) é específica do cliente RPA.
   // Demais empresas continuam com o layout original.
-  if (codEmpresaAtiva !== '1002') {
+  if (String(codEmpresaAtiva) !== '1002') {
     return <DreDashboardLegacy {...props} />;
   }
   return <DreDashboardRPA {...props} />;

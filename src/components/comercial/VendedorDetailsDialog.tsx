@@ -32,9 +32,10 @@ interface VendedorRow {
   ticketMedio?: number;
 }
 
-type PedidoDetalhe = Pick<Pedido, 'vendedor_codigo' | 'tipo' | 'valor_devolucao_real' | 'valor_real' | 'valor_liquido'
-  | 'valor_liquido_coluna' | 'valor_bruto' | 'cliente_codigo' | 'cliente_fantasia' | 'cliente_razao'
-  | 'cliente_uf' | 'data_faturamento' | 'data_pedido'> & { valor_total?: number };
+type PedidoDetalhe = Pick<Pedido, 'tipo' | 'valor_devolucao_real' | 'valor_real' | 'valor_liquido'
+  | 'valor_liquido_coluna' | 'valor_bruto' | 'cliente_fantasia' | 'cliente_razao' | 'cliente_uf' | 'data_faturamento'>
+  & Partial<Pick<Pedido, 'vendedor_codigo' | 'cliente_codigo' | 'data_pedido'>>
+  & { valor_total?: number };
 
 interface Props {
   vendedor: VendedorRow | null;
@@ -101,7 +102,8 @@ export function VendedorDetailsDialog({
     // Clientes únicos
     const clientesMap = new Map<string, { nome: string; uf?: string; valor: number; pedidos: number }>();
     for (const p of pedidosOnly) {
-      const key = String(p.cliente_codigo);
+      const key = String(p.cliente_codigo ?? '').trim();
+      if (!key) continue;
       const nome = p.cliente_fantasia || p.cliente_razao || `Cliente ${key}`;
       const cur = clientesMap.get(key) || { nome, uf: p.cliente_uf, valor: 0, pedidos: 0 };
       cur.valor += valorLinha(p);

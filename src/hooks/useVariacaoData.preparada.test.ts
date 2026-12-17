@@ -34,6 +34,7 @@ it('usa o resultado autorizado na VPS e soma os centavos até o mês de cada fil
   await act(async () => { await result.current.refetch(); });
   expect(fetcher).toHaveBeenCalledWith('/api/financeiro/preparado/resultado-dfc?cod_empresa_bi=10041',
     expect.objectContaining({ headers: { Authorization: 'Bearer token' } }));
+  await waitFor(() => expect(result.current.data).toBeDefined());
   expect(calcularResultadoDFC(result.current.data!, '2020', '01')).toBe(12.24);
   expect(calcularResultadoDFC(result.current.data!, '2020', '02', '2')).toBe(12.89);
   expect(calcularResultadoDFC(result.current.data!, '2020', '02', '3')).toBe(-0.1);

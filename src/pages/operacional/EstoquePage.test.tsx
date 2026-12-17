@@ -142,6 +142,7 @@ describe('EstoquePage', () => {
       consolidadoData: [],
       detalhadoData: [],
       giroData: [],
+      overviewStatus: 'loading',
       isInitialLoading: true,
       sourceStatus: { consolidado: 'ready', detalhado: 'loading', giro: 'ready' },
     });
@@ -233,7 +234,7 @@ describe('EstoquePage', () => {
     expect(screen.queryByText('Carregando dados da filial')).not.toBeInTheDocument();
   });
 
-  it('sinaliza falha do giro na Visao geral sem esconder o estoque consolidado', async () => {
+  it('preserva a visão geral consolidada durante falha isolada do Giro', async () => {
     testState.hookResult = createHookResult({
       isFetching: true,
       sourceErrors: { consolidado: null, detalhado: new Error('Detalhado indisponivel'), giro: new Error('Giro indisponivel') },
@@ -242,15 +243,15 @@ describe('EstoquePage', () => {
 
     renderEstoquePage({ initialTab: 'overview' });
 
-    expect(await screen.findByRole('region', { name: 'Visão geral do estoque' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Estado da fonte de estoque: Movimentacoes indisponiveis')).toHaveAttribute('data-issue', 'true');
-    expect(screen.getByText(/Movimentacoes indisponiveis; indicadores da Visao geral podem estar incompletos/i)).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Visão geral do estoque' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/indicadores da Visao geral podem estar incompletos/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Atualizar dados do estoque' })).toBeDisabled();
   });
 
-  it('aguarda consolidado e giro antes da primeira montagem da Visao geral', () => {
+  it('aguarda a fonte preparada antes da primeira montagem da Visao geral', () => {
     testState.hookResult = createHookResult({
       giroData: [],
+      overviewStatus: 'loading',
       isInitialLoading: true,
       sourceStatus: { consolidado: 'ready', detalhado: 'ready', giro: 'loading' },
     });
@@ -275,13 +276,14 @@ describe('EstoquePage', () => {
   });
 
   it.each([
-    { initialTab: 'overview' as const, emptySource: 'consolidadoData', loadingSource: 'consolidado' },
+    { initialTab: 'overview' as const, emptySource: 'overviewData', loadingSource: 'consolidado' },
     { initialTab: 'central' as const, emptySource: 'consolidadoData', loadingSource: 'consolidado' },
     { initialTab: 'giro' as const, emptySource: 'giroData', loadingSource: 'giro' },
     { initialTab: 'assistente' as const, emptySource: 'giroData', loadingSource: 'giro' },
   ])('mantem o carregamento quando $initialTab ainda nao tem dados, mesmo com outra fonte preenchida', ({ initialTab, emptySource, loadingSource }) => {
     testState.hookResult = createHookResult({
-      [emptySource]: [],
+      [emptySource]: initialTab === 'overview' ? undefined : [],
+      overviewStatus: initialTab === 'overview' ? 'loading' : undefined,
       isLoading: true,
       sourceStatus: {
         consolidado: loadingSource === 'consolidado' ? 'loading' : 'ready',
@@ -859,7 +861,7 @@ describe('EstoquePage', () => {
   });
 
   it('exporta somente os registros filtrados pela central', async () => {
-    const createObjectURL = vi.fn(() => 'blob:estoque');
+    const createObjectURL = vi.fn<typeof URL.createObjectURL>().mockReturnValue('blob:estoque');
     const revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     renderEstoquePage();

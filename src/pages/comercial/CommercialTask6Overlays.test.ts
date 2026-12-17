@@ -39,7 +39,7 @@ const contracts: readonly PortalContract[] = [
   },
   {
     file: 'src/components/comercial/compact/ComercialCompactLayout.tsx',
-    callsites: { TooltipContent: 1 },
+    callsites: { PopoverContent: 1 },
   },
 ];
 
@@ -59,8 +59,13 @@ function portalClasses(file: string): Map<string, string[]> {
       const className = node.attributes.properties.find((property) => (
         ts.isJsxAttribute(property) && property.name.getText(source) === 'className'
       ));
-      if (className && ts.isJsxAttribute(className) && className.initializer && ts.isStringLiteral(className.initializer)) {
-        classes.set(type, [...(classes.get(type) ?? []), className.initializer.text]);
+      if (className && ts.isJsxAttribute(className) && className.initializer) {
+        const value = className.initializer;
+        const expression = ts.isJsxExpression(value) ? value.expression : undefined;
+        const unconditional = expression && ts.isCallExpression(expression) && expression.expression.getText(source) === 'cn'
+          ? expression.arguments.filter(ts.isStringLiteral).map(arg => arg.text).join(' ')
+          : '';
+        classes.set(type, [...(classes.get(type) ?? []), ts.isStringLiteral(value) ? value.text : unconditional]);
       }
     }
     ts.forEachChild(node, visit);

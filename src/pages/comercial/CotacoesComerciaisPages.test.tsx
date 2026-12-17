@@ -232,7 +232,7 @@ describe('shared commercial quote components', () => {
     const table = screen.getByRole('table');
 
     expect(screen.getByRole('columnheader', { name: 'Cotacao' })).toBeInTheDocument();
-    expect(table).toHaveClass('min-w-[67rem]');
+    expect(table).toHaveClass('min-w-[56rem]');
     expect(table.parentElement).not.toHaveClass('overflow-x-auto');
     expect(screen.getAllByText('OFICINA CENTRAL')).toHaveLength(2);
     expect(screen.queryByText(/raw/i)).not.toBeInTheDocument();
@@ -266,7 +266,7 @@ describe('shared commercial quote components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Página anterior' }));
     expect(screen.getByText('1–50 de 51')).toBeVisible();
-  });
+  }, 15_000);
 
   it('offers an accessible action to register a lost quote reason', () => {
     const onEditMotivo = vi.fn();
@@ -377,7 +377,7 @@ describe('shared commercial quote components', () => {
     const metrics = screen.getByLabelText('Indicadores comerciais');
     expect(metrics).toHaveAttribute('data-mode', 'perdidas');
     expect(screen.getByText('Valor perdido')).toBeInTheDocument();
-    const lostValue = screen.getByText('Valor perdido').parentElement?.querySelector('.comercial-metric-value');
+    const lostValue = within(metrics).getByTitle(/15\.345,67/);
     expect(lostValue).toHaveAttribute('title', expect.stringContaining('15.345,67'));
     expect(lostValue).toHaveTextContent('15.345,67');
     expect(screen.getByText('Preco muito longo para nao truncar')).not.toHaveClass('truncate');

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calcularReceitaComissaoOficial1004,
   completarReceitaOficialChevrolet10041,
+  lerLinhasComissao1004,
   normalizeComissao1004,
   normalizarFiltroVendedoresReceitaOficial1004,
   produtoPertenceEscopoPelegrini1004,
@@ -9,6 +10,23 @@ import {
   resolveComissao1004Path,
   deveAplicarFiltroOcultosTotalizador1004,
 } from './useComercialProdutos';
+
+describe('resposta de comissões do RSYS', () => {
+  it('aceita listas diretas e os formatos de resposta das filiais', () => {
+    const linhas = [{ VENDEDOR: 'RAFAEL', ACUMULADA: '84.283,00' }];
+    expect(lerLinhasComissao1004(linhas)).toEqual(linhas);
+    for (const chave of ['dados', 'data', 'comissoes', 'registros']) {
+      expect(lerLinhasComissao1004({ [chave]: linhas })).toEqual(linhas);
+    }
+    expect(lerLinhasComissao1004({ dados: [] })).toEqual([]);
+  });
+
+  it('reporta uma resposta inválida em vez de renderizar comissão zerada', () => {
+    for (const resposta of [null, { dados: { erro: 'indisponível' } }, [null]]) {
+      expect(() => lerLinhasComissao1004(resposta)).toThrow('formato inválido para as comissões');
+    }
+  });
+});
 
 describe('normalizeComissao1004', () => {
   it('mantem codigo e nome quando a comissao vem com cabecalhos do relatorio FAT', () => {

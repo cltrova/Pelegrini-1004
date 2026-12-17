@@ -38,7 +38,7 @@ describe('DRE da réplica', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
     await act(async () => { await result.current.refetch(); });
-    expect(result.current.data).toEqual([{ ...registro, cod_empresa_bi: '10041' }]);
+    await waitFor(() => expect(result.current.data).toEqual([{ ...registro, cod_empresa_bi: '10041' }]));
     expect(fetcher).toHaveBeenCalledWith('/api/financeiro/preparado/dre?cod_empresa_bi=10041',
       expect.objectContaining({ headers: { Authorization: 'Bearer token' } }));
   });

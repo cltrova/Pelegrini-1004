@@ -62,7 +62,7 @@ export function buildMotivoPerdaUpsert(
   const observacao = String(input.observacao ?? '').trim() || null;
 
   return {
-    cod_empresa_bi: '10041',
+    cod_empresa_bi: '10041' as const,
     id_cotacao: idCotacaoNormalizado,
     motivo: input.motivo,
     observacao,

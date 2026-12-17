@@ -98,7 +98,7 @@ export type AjustesReceitaPelegrini = {
   cfop_6933: { codigo: string; valor: number }[];
   detalhes: { codigo: string; nome: string; total: number; devolucoes: number; qtdFat: number; corrigido: number }[];
 };
-export type VendedorReceitaPreparado = { codigo: string; pedidos: number; devolucoes: number };
+export type VendedorReceitaPreparado = { codigo: string; nome?: string | null; pedidos: number; devolucoes: number };
 
 export type DetalheVendedorPreparado = {
   qtdPedidos: number;
@@ -133,6 +133,7 @@ type DashboardProdutos = {
   indicadores: { itens: number; clientes: number; pedidos: number };
   serie_diaria: PontoDiarioDashboard[];
   ajustes_receita: AjustesReceitaPelegrini;
+  vendedores?: { codigo: string | null; nome: string | null }[];
   vendedores_receita: VendedorReceitaPreparado[];
 };
 
