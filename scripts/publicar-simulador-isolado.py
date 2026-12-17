@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from shutil import copytree
 
-ASSET = re.compile(r'[\w.-]+\.m?js')
+ASSET = re.compile(r'(?<![\w.-])[\w.-]+\.m?js(?![\w.-])')
 PATH = '/financeiro/simulador-receita'
 
 
