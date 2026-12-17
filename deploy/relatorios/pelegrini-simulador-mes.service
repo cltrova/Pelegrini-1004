@@ -1,0 +1,25 @@
+[Unit]
+Description=Simulador de Receita da Pelegrini (mês atual)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pelegrini-simulador-mes
+EnvironmentFile=/etc/pelegrini/relatorios-homologacao.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/pelegrini-simulador-mes/lib
+LoadCredentialEncrypted=sql.json:/etc/credstore.encrypted/pelegrini/sql.cred
+ExecStart=/usr/bin/node /opt/pelegrini-simulador-mes/simulador-vps-server.mjs
+Restart=on-failure
+RestartSec=5s
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=512M
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

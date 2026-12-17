@@ -13,11 +13,18 @@ export function usePelegriniRevenueScenario(month: string) {
     return { inicio: `${month}-01`, fim: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
   }, [month]);
   const filters = useMemo(() => ({ periodo: period, ignorarEquipePadrao: true }), [period]);
-  const source = useComercialProdutos(filters, { produtosPreparados: true, consultarComissao: false, keepPreviousData: false });
+  const currentMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()).slice(0, 7);
+  const useVps = month === currentMonth
+    && (import.meta.env.PROD || import.meta.env.VITE_SIMULADOR_VPS_LOCAL === 'true');
+  const source = useComercialProdutos(filters, {
+    produtosPreparados: true, consultarComissao: false, keepPreviousData: false,
+    preparedPath: useVps ? '/api/simulador-mes-atual/produtos' : undefined,
+  });
   const goalScope = filialAtiva === 'chevrolet'
     ? { empresa: '10041', filial: 2 } as const
     : filialAtiva === 'transmissao' ? { empresa: '1004', filial: 1 } as const : undefined;
-  const goals = useMetasDiariasPreparadas(goalScope, usuarioId, period, []);
+  const goals = useMetasDiariasPreparadas(goalScope, usuarioId, period, [],
+    useVps ? '/api/simulador-mes-atual/pedidos-faturados' : undefined);
   const goalTotals = goals.data?.vendedores.reduce((total, seller) => seller.meta > 0
     ? { target: total.target + seller.meta, realized: total.realized + seller.faturado }
     : total, { target: 0, realized: 0 });
@@ -56,5 +63,8 @@ export function usePelegriniRevenueScenario(month: string) {
   }, [filialAtiva, month, period, source.itensReceita1004]);
   const isPending = loadingCompany || source.isLoading;
   const error = source.error ?? (!source.hasSource && !isPending ? new Error('Base de vendas indisponível para esta filial.') : null);
-  return { goalTotals, data: isPending || error ? undefined : data, isPending, isError: !!error, error, refetch: source.refetch };
+  return { goalTotals, data: isPending || error ? undefined : data, isPending, isError: !!error, error, refetch: () => {
+    void source.refetch();
+    void goals.refetch();
+  } };
 }

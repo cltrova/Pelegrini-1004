@@ -558,10 +558,10 @@ export function normalizeProduto(raw: any, empresaFromPath?: string): ProdutoIte
 
   // Campos brutos do ERP. Para a receita da 1004, ValorVenda ja vem liquido dos
   // descontos nos pedidos; devolucoes subtraem somente ValorDevolucao.
-  const valorVenda = parseNum(getField(raw, 'ValorVenda', 'valor_venda', 'Valor_Venda', 'Vlr. Venda', 'Vlr Venda', 'VlrVenda'));
-  const valorDevolucao = parseNum(getField(raw, 'valor_devolvido', 'ValorDevolvido', 'Valor_Devolvido', 'ValorDevolucao', 'valor_devolucao', 'Valor_Devolucao', 'Vlr. Devolução', 'Vlr Devolucao', 'VlrDevolucao'));
-  const valorDescontoItem = parseNum(getField(raw, 'desconto_proporcional', 'DescontoProporcional', 'Desconto_Proporcional', 'ValorDescontoItem', 'valor_desconto_item', 'Valor_Desconto_Item', 'valor_desconto', 'ValorDesconto', 'Valor_Desconto', 'Desc. Item', 'Desc Item', 'DescItem'));
-  const valorLiquidoFinalRawValue = getField(raw, 'valor_liquido', 'ValorLiquido', 'Valor_Liquido', 'ValorLiquidoFinal', 'valor_liquido_final', 'Valor_Liquido_Final', 'Vlr. Líq. Final', 'Vlr. Liq. Final', 'Vlr Liq Final', 'VlrLiqFinal', 'Valor Líquido Final', 'Valor Liquido Final');
+  const valorVenda = parseNum(getField(raw, 'ValorVenda', 'valor_venda', 'Valor_Venda', 'Vlr. Venda', 'Vlr Venda', 'VlrVenda', 'valorvenda'));
+  const valorDevolucao = parseNum(getField(raw, 'valor_devolvido', 'ValorDevolvido', 'Valor_Devolvido', 'ValorDevolucao', 'valor_devolucao', 'Valor_Devolucao', 'Vlr. Devolução', 'Vlr Devolucao', 'VlrDevolucao', 'valordevolucao'));
+  const valorDescontoItem = parseNum(getField(raw, 'desconto_proporcional', 'DescontoProporcional', 'Desconto_Proporcional', 'ValorDescontoItem', 'valor_desconto_item', 'Valor_Desconto_Item', 'valor_desconto', 'ValorDesconto', 'Valor_Desconto', 'Desc. Item', 'Desc Item', 'DescItem', 'valordescontoitem'));
+  const valorLiquidoFinalRawValue = getField(raw, 'valor_liquido', 'ValorLiquido', 'Valor_Liquido', 'ValorLiquidoFinal', 'valor_liquido_final', 'Valor_Liquido_Final', 'Vlr. Líq. Final', 'Vlr. Liq. Final', 'Vlr Liq Final', 'VlrLiqFinal', 'Valor Líquido Final', 'Valor Liquido Final', 'valorliquidofinal');
   const valorLiquidoFinalRaw = parseNum(valorLiquidoFinalRawValue);
   const hasValorLiquidoFinalRaw = valorLiquidoFinalRawValue !== undefined && valorLiquidoFinalRawValue !== null && valorLiquidoFinalRawValue !== '';
 
@@ -978,7 +978,8 @@ function vendedorValidoTotalizador1004(item: any): boolean {
 class ConsultaProdutosTemporaria extends Error {}
 
 async function fetchProdutosPreparados(empresa: string, usuario: string | undefined,
-  filtrosConsulta: ComercialFilters | undefined, signal: AbortSignal): Promise<ProdutoItem[]> {
+  filtrosConsulta: ComercialFilters | undefined, signal: AbortSignal,
+  preparedPath = '/api/comercial/preparado/produtos'): Promise<ProdutoItem[]> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!usuario || session?.user.id !== usuario) throw new Error('Sessão indisponível para consultar produtos.');
   const agora = new Date();
@@ -990,7 +991,7 @@ async function fetchProdutosPreparados(empresa: string, usuario: string | undefi
       fim, limit: String(tamanho), offset: String(offset) });
     if (filtrosConsulta?.cliente != null) filtros.set('cliente', String(filtrosConsulta.cliente));
     if (versao) filtros.set('versao', versao);
-    const resp = await fetch(`/api/comercial/preparado/produtos?${filtros}`, {
+    const resp = await fetch(`${preparedPath}?${filtros}`, {
       cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
     });
     if (resp.status === 409) throw new ConsultaProdutosTemporaria('Produtos atualizados durante a consulta.');
@@ -1209,6 +1210,7 @@ export function resolveComissaoPlaceholderData<T>(
 export function useComercialProdutos(filters?: ComercialFilters, options?: {
   enabled?: boolean;
   produtosPreparados?: boolean;
+  preparedPath?: string;
   somenteTotalizadores?: boolean;
   keepPreviousData?: boolean;
   consultarComissao?: boolean;
@@ -1302,10 +1304,10 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
       resolveComissao1004Path(isContextoChevrolet10041Ativo),
       usarTodasFiliais1004 ? 'todas-filiais-1004-endpoint-v2' : 'filial-ativa',
       isPelegriniComercial ? RECEITA_1004_RULE_VERSION : 'receita-padrao',
-      ...(usarReplicaProdutos ? ['replica-produtos', usuarioId, filters?.cliente] : []),
+      ...(usarReplicaProdutos ? ['replica-produtos', usuarioId, filters?.cliente, options?.preparedPath] : []),
     ],
     queryFn: async ({ signal }) => {
-      if (usarReplicaProdutos) return fetchProdutosPreparados(codEmpresaParaFiltro10041, usuarioId, filters, signal);
+      if (usarReplicaProdutos) return fetchProdutosPreparados(codEmpresaParaFiltro10041, usuarioId, filters, signal, options?.preparedPath);
       if (usarTodasFiliais1004) {
         return fetchProdutosTodasFiliais1004(empresa, filters?.periodo);
       }

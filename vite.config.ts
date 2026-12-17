@@ -1,7 +1,8 @@
-import { defineConfig, loadEnv, type ViteDevServer } from "vite";
+import { defineConfig, loadEnv, type UserConfig, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import type { IncomingMessage, ServerResponse } from "http";
+import { simulatorMonthLocalPlugin } from './scripts/simulador-vps-local.mjs';
 import { releaseVersionConfig } from './scripts/releaseVersion';
 import { assertProductionEcommerceConfig } from './scripts/validateEcommerceConfig';
 import { assertProductionSupabaseConfig } from './scripts/validateSupabaseConfig';
@@ -154,7 +155,7 @@ function chunksIniciais(): NonNullable<import('rollup').OutputOptions['manualChu
 }
 
 // https://vitejs.dev/config/
-export default defineConfig(async ({ command, mode }) => {
+export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
   const productionBuild = command === 'build' && mode === 'production';
   if (productionBuild) {
     const env = loadEnv(mode, process.cwd(), 'VITE_');
@@ -181,7 +182,9 @@ export default defineConfig(async ({ command, mode }) => {
       }),
     },
   },
-  plugins: [react(), localApiProxyPlugin(), release.plugin, {
+  plugins: [react(), localApiProxyPlugin(), release.plugin,
+    ...(command === 'serve' && process.env.VITE_SIMULADOR_VPS_LOCAL === 'true'
+      ? [simulatorMonthLocalPlugin(loadEnv(mode, process.cwd(), 'VITE_'))] : []), {
     name: 'precarregar-portal',
     apply: 'build',
     transformIndexHtml(_html, { bundle }) {

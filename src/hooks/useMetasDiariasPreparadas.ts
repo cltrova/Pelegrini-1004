@@ -25,13 +25,16 @@ type MetasDiarias = FilialDashboardPedidos & {
 };
 
 export function useMetasDiariasPreparadas(escopo: FilialDashboardPedidos | undefined, usuario: string | undefined,
-  periodo: { inicio: string; fim: string } | undefined, vendedores: string[]) {
+  periodo: { inicio: string; fim: string } | undefined, vendedores: string[],
+  preparedPath = '/api/comercial/preparado/pedidos-faturados') {
+  const monthSnapshot = preparedPath.startsWith('/api/simulador-mes-atual/');
   const consulta = useQuery({
-    queryKey: ['metas-diarias-preparadas', usuario, escopo, periodo, vendedores],
+    queryKey: ['metas-diarias-preparadas', usuario, escopo, periodo, vendedores, preparedPath],
     enabled: !!escopo && !!usuario && !!periodo,
     staleTime: 20_000,
-    refetchInterval: 32_000,
-    retry: false,
+    refetchInterval: monthSnapshot ? false : 32_000,
+    refetchOnWindowFocus: monthSnapshot ? false : undefined,
+    retry: monthSnapshot ? 1 : false,
     queryFn: async ({ signal }) => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!escopo || !periodo || !usuario || session?.user.id !== usuario) {
@@ -41,7 +44,7 @@ export function useMetasDiariasPreparadas(escopo: FilialDashboardPedidos | undef
         cod_empresa_bi: escopo.empresa, cod_empresa: String(escopo.filial), visao: 'metas',
         inicio: periodo.inicio, fim: periodo.fim, vendedores: JSON.stringify(vendedores),
       });
-      const http = await fetch(`/api/comercial/preparado/pedidos-faturados?${params}`, {
+      const http = await fetch(`${preparedPath}?${params}`, {
         cache: 'no-store', signal, headers: { Authorization: `Bearer ${session.access_token}` },
       });
       if (!http.ok) throw new Error(`Metas diárias: HTTP ${http.status}`);
@@ -54,7 +57,7 @@ export function useMetasDiariasPreparadas(escopo: FilialDashboardPedidos | undef
       return { dados, origem };
     },
   });
-  const vigente = useOrigemVigente(consulta.data?.origem);
+  const vigente = useOrigemVigente(monthSnapshot ? undefined : consulta.data?.origem);
   return {
     ...consulta,
     data: vigente ? consulta.data?.dados : undefined,

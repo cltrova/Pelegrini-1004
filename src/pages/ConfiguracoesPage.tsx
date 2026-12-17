@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/AuthContext';
+import { AiUsageCard } from '@/components/AiUsageCard';
 import { RequireRole } from '@/components/auth/RequireRole';
 import { useEmpresas } from '@/hooks/useEmpresaConfig';
 import { supabase } from '@/integrations/supabase/client';
@@ -293,6 +294,7 @@ function ConfiguracoesPageContent() {
               onClick={() => navigate('/configuracoes/assistente-estoque')}
               disabled={!isMaster}
             />
+            <AiUsageCard />
           </div>
         </section>
 
