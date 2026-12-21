@@ -71,6 +71,7 @@ export async function authorizePortal(
   consultarEstoqueMatriz?: (origin: URL, apiKey: string, signal: AbortSignal) => Promise<boolean>,
   exigirGerencial = false,
   identificarUsuario?: (id: string) => void,
+  emailMasterObrigatorio?: string,
 ): Promise<PortalFailure | undefined> {
   if (authorization?.length !== 1 || authorization[0].length > 8192 + 'Bearer '.length) return 401;
   const bearer = bearerPattern.exec(authorization[0]);
@@ -105,6 +106,7 @@ export async function authorizePortal(
     if (!email || email.length > 254 || typeof account.email_confirmed_at !== 'string' || !account.email_confirmed_at.trim()) {
       return 403;
     }
+    if (emailMasterObrigatorio && email.toLowerCase() !== emailMasterObrigatorio) return 403;
 
     const actor = account.id.toLowerCase();
     identificarUsuario?.(actor);
@@ -126,6 +128,7 @@ export async function authorizePortal(
     const papeis = await roles;
     if (!Array.isArray(papeis)) return 503;
     if (papeis.some((row) => isRecord(row) && row.role === 'master')) return;
+    if (emailMasterObrigatorio) return 403;
     if (exigirGerencial && !papeis.some((row) => isRecord(row) && row.role === 'gerencial')) return 403;
 
     const leitura = (await escopoAntecipado)?.[0];

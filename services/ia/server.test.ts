@@ -39,6 +39,7 @@ type FixtureOptions = {
   asMaster?: boolean;
   env?: NodeJS.ProcessEnv;
   readDailyInsights?: (branch: InsightsBranch) => Promise<DailyInsightSnapshot | null>;
+  fetchVpsUsage?: typeof fetch;
   interceptPortal?: (call: PortalCall) => Response | undefined;
 };
 
@@ -54,6 +55,7 @@ async function start(t: TestContext, options: FixtureOptions = {}) {
   const server = createAiServer({
     handlers,
     readDailyInsights: options.readDailyInsights,
+    fetchVpsUsage: options.fetchVpsUsage,
     env: { PORTAL_AUTH_URL: portalOrigin, PORTAL_PUBLIC_KEY: portalKey, OPENAI_API_KEY: openAiKey, ...options.env },
     fetchPortal: async (input, init) => {
       const url = new URL(String(input));
@@ -83,6 +85,44 @@ async function start(t: TestContext, options: FixtureOptions = {}) {
     fetch(`${origin}/api/ia/${slug}`, { method: 'POST', headers, body });
   return { calls, handled, origin, permissions, post };
 }
+
+test('VPS usage is only read for the verified ctrova master and returns Pelegrini alone', async (t) => {
+  const vpsUrl = 'https://usage.example.test/internal/vps-usage';
+  const vpsToken = 'isolated-test-reader-token';
+  let usageCalls = 0;
+  const options: FixtureOptions = {
+    env: { VPS_USAGE_URL: vpsUrl, VPS_USAGE_READER_TOKEN: vpsToken },
+    fetchVpsUsage: async (input, init) => {
+      usageCalls += 1;
+      assert.equal(String(input), `${vpsUrl}?month=2026-12`);
+      assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${vpsToken}`);
+      assert.equal(init?.redirect, 'error');
+      return Response.json({ month: '2026-12', partial: true, companies: [
+        { id: 'pelegrini', percentage: 0 }, { id: 'armo', percentage: 100 },
+      ] });
+    },
+  };
+  const read = (origin: string, month = '2026-12', auth = true) => fetch(`${origin}/api/ia/admin-vps-usage?month=${month}`, {
+    headers: auth ? { authorization: `Bearer ${actorToken}` } : undefined,
+  });
+  const otherMaster = await start(t, { ...options, asMaster: true });
+  await assertError(await read(otherMaster.origin, undefined, false), 401);
+  await assertError(await read(otherMaster.origin), 403);
+
+  const interceptPortal: FixtureOptions['interceptPortal'] = ({ url }) => url.pathname === '/auth/v1/user'
+    ? Response.json({ ...account, email: 'ctrova@cyft.com.br' }) : undefined;
+  const ctrovaNonMaster = await start(t, { ...options, interceptPortal });
+  await assertError(await read(ctrovaNonMaster.origin), 403);
+  assert.equal(usageCalls, 0);
+
+  const ctrovaMaster = await start(t, { ...options, asMaster: true, interceptPortal });
+  await assertError(await read(ctrovaMaster.origin, '2026-13'), 400);
+  const response = await read(ctrovaMaster.origin);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { percentage: 0, partial: true });
+  assert.equal(usageCalls, 1);
+});
 
 async function assertError(response: Response, status: number) {
   assert.equal(response.status, status);

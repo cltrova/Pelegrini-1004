@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { authorizePortal } from './portal-auth.ts';
 import type { PortalModule } from './portal-auth.ts';
 import type { DailyInsightSnapshot, InsightsBranch } from './daily-insight-types.ts';
+import { readVpsUsage, usageMonthPattern } from './vps-usage.ts';
 
 const apiPrefix = '/api/ia/';
 const mib = 1024 * 1024;
@@ -52,6 +53,7 @@ type AiServerOptions = {
   handlers: AiHandlers;
   env?: NodeJS.ProcessEnv;
   fetchPortal?: typeof fetch;
+  fetchVpsUsage?: typeof fetch;
   readDailyInsights?: (branch: InsightsBranch) => Promise<DailyInsightSnapshot | null>;
 };
 
@@ -88,7 +90,7 @@ async function readBody(incoming: IncomingMessage, limit: number): Promise<Buffe
   return Buffer.concat(chunks, bytes);
 }
 
-export function createAiServer({ handlers, env = process.env, fetchPortal = globalThis.fetch, readDailyInsights }: AiServerOptions) {
+export function createAiServer({ handlers, env = process.env, fetchPortal = globalThis.fetch, fetchVpsUsage, readDailyInsights }: AiServerOptions) {
   async function serve(incoming: IncomingMessage, outgoing: ServerResponse, waitingForContinue = false): Promise<void> {
     outgoing.setHeader('Cache-Control', 'private, no-store');
     outgoing.setHeader('X-Content-Type-Options', 'nosniff');
@@ -111,6 +113,24 @@ export function createAiServer({ handlers, env = process.env, fetchPortal = glob
         return reject(405);
       }
       const slug = path.startsWith(apiPrefix) ? path.slice(apiPrefix.length) : '';
+      if (slug.split('?')[0] === 'admin-vps-usage') {
+        if (incoming.method !== 'GET') {
+          outgoing.setHeader('Allow', 'GET');
+          return reject(405);
+        }
+        const failure = await authorizePortal(incoming.headersDistinct.authorization, [], env, fetchPortal, signal,
+          undefined, false, undefined, false, undefined, 'ctrova@cyft.com.br');
+        if (signal.aborted) return;
+        if (failure) return reject(failure);
+        const params = new URL(path, 'http://localhost').searchParams;
+        const month = params.get('month');
+        if (params.size > 1 || (params.size === 1 && (month === null || !usageMonthPattern.test(month)))) {
+          return sendJson(outgoing, 400, { error: 'Mês inválido' });
+        }
+        const usage = await readVpsUsage(month, env, signal, fetchVpsUsage).catch(() => null);
+        if (signal.aborted) return;
+        return usage ? sendJson(outgoing, 200, usage) : reject(503);
+      }
       const branch = dailyInsightsRoutes.get(slug);
       if (branch) {
         if (incoming.method !== 'GET') {
