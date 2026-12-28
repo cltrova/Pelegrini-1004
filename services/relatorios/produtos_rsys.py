@@ -6,7 +6,13 @@ from hashlib import sha256
 import re
 
 
+# The replica identity uses the original business projection. The compatible
+# revision adds only MAXDOP 1 to the Chevrolet query.
 PROCEDURE_DIGEST = '053bcdaf004a511711f4365b0be0c3888995d1ce3edb6fd0548176462d133157'
+APPROVED_PROCEDURE_DIGESTS = frozenset((
+    PROCEDURE_DIGEST,
+    '0b265cd996233e5dd8c068031dca99c53aa70c439ba948e24f4407a8371df002',
+))
 DATABASES = {'1004': 'RSYS2003_CT', '10041': 'RSYS2003_PELEGRINI'}
 KEYS = {
     'NotasFiscais': ('Empresa', 'TipoControle', 'CodControle'),
@@ -64,11 +70,12 @@ def projecao_aprovada(definition, empresa):
     if empresa not in DATABASES:
         raise ValueError('Empresa inválida para a projeção de Produtos')
     definition = (definition or '').replace('\r\n', '\n')
-    if sha256(definition.encode()).hexdigest() != PROCEDURE_DIGEST:
+    if sha256(definition.encode()).hexdigest() not in APPROVED_PROCEDURE_DIGESTS:
         raise ValueError('A definição de sp_api_produto mudou no RSYS')
     # Each IF block has its own SELECT but shares the procedure's output contract.
     block = re.search(rf'IF @cod_empresa_bi = {empresa}\s+BEGIN\s+(SELECT\s+.+?)\s+'
-                      r'ORDER BY nf.DataMovimento, me.CodProduto;', definition, re.DOTALL)
+                      r'ORDER BY nf\.DataMovimento, me\.CodProduto(?:\s+OPTION \(MAXDOP 1\))?;',
+                      definition, re.DOTALL)
     if not block:
         raise ValueError('Projeção de Produtos indisponível para a empresa')
     query = block[1].replace('RSYS2003_PELEGRINI.dbo.', 'dbo.')

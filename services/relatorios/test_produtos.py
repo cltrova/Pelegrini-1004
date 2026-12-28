@@ -1,6 +1,7 @@
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -14,7 +15,7 @@ from historico import RelatorioVencido, VersaoTrocada
 from sincronizar_produtos import executar_atualizacoes
 from produtos import Produtos
 from produtos_rsys import (KEYS, Projecao, RecargaNecessaria, Snapshot, documentos_alterados,
-                          validar_versao)
+                          iniciar_snapshot, projecao_aprovada, validar_versao)
 
 
 def registro(doc, mov, *, dia=date(2026, 11, 24), vendedor=15, liquido='12.0550', tipo=2, filial=1):
@@ -417,6 +418,36 @@ class Cursor:
 
 
 class SourceTest(unittest.TestCase):
+    def test_chevrolet_parallelism_revision_preserves_projection_and_replica_identity(self):
+        original = """
+        IF @cod_empresa_bi = 10041 BEGIN
+            SELECT me.CodProduto AS cod_produto
+            FROM RSYS2003_PELEGRINI.dbo.NotasFiscais nf
+            LEFT JOIN RSYS2003_PELEGRINI.dbo.MovEstoque me ON me.CodControle = nf.CodControle
+            WHERE nf.FlagCancelada = 0
+                AND nf.DataMovimento >= @data_ini
+                AND nf.DataMovimento < @data_fim
+            ORDER BY nf.DataMovimento, me.CodProduto;
+        END
+        """
+        revision = original.replace('me.CodProduto;', 'me.CodProduto OPTION (MAXDOP 1);')
+        approved = {sha256(sql.encode()).hexdigest() for sql in (original, revision)}
+        metadata = ('RSYS2003_PELEGRINI', None, 42, 'database-guid', 'recovery-fork', 'Latin1_General_CI_AS')
+
+        def snapshot(sql):
+            cursor = Cursor(metadata, (sql,))
+            cursor.nextset = lambda: True
+            return iniciar_snapshot(cursor, '10041')
+
+        with patch('produtos_rsys.APPROVED_PROCEDURE_DIGESTS', approved):
+            previous_snapshot, previous_projection = snapshot(original)
+            new_snapshot, new_projection = snapshot(revision)
+            self.assertEqual(new_projection, previous_projection)
+            self.assertEqual(new_snapshot.identidade, previous_snapshot.identidade)
+            self.assertEqual(new_snapshot.versao, previous_snapshot.versao)
+            with self.assertRaisesRegex(ValueError, 'mudou no RSYS'):
+                projecao_aprovada(revision.replace('FlagCancelada = 0', 'FlagCancelada = 1'), '10041')
+
     def test_minimum_version_validated_for_every_dependency(self):
         minima = [5] * len(KEYS)
         cursor = Cursor(tuple(minima))
