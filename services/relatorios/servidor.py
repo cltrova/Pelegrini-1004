@@ -195,7 +195,7 @@ def consultar_comissoes(bases, empresa, inicio, fim, params):
 def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=None, produtividade=None, central=None,
              retroativo=None, dre=None, pedidos_abertos=None, comissoes=None, resumo=None, diagnosticos=None,
              pedidos_faturados=None, exportacoes_receita=None, giro_compras=None, cache_analise_giro=None,
-             distribuidores=None, grafo=None):
+             distribuidores=None, grafo=None, produtos_recentes=None):
     if len(token) < 32 or not token.isascii():
         raise ValueError('Configure o segredo do gateway interno')
     esperado = ('Bearer ' + token).encode('ascii')
@@ -436,7 +436,9 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     self.enviar(200, resultado['dados'], origem=resultado['origem'],
                                 versao=resultado['versao'], validade=VALIDADE_GRAFO)
                 return
-            if base is None:
+            recorte = (produtos_recentes.get(empresa)
+                       if produtos_recentes is not None and url.path == ROTA_PRODUTOS and painel else None)
+            if base is None and recorte is None:
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
                 return
             diagnostico_pronto = (diagnosticos is not None and url.path == ROTA_RESUMO
@@ -454,6 +456,7 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 return
             try:
                 start = perf_counter()
+                resultado_recente = False
                 if url.path == ROTA_PRODUTIVIDADE:
                     from produtividade.consulta import consultar as consultar_produtividade
                     filial = params.get('cod_empresa')
@@ -573,8 +576,16 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                     resultado = cache_estoque.obter((base, (meses, cod_filial), marca, grupo, filial),
                         lambda: consultar_visao_geral(base, meses, marca=marca, grupo=grupo, filial=filial, cod_filial=cod_filial))
                 else:
-                    consultar = base.consultar_painel if painel else base.consultar
-                    resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
+                    try:
+                        if base is None:
+                            raise RelatorioVencido('A réplica ainda está carregando')
+                        consultar = base.consultar_painel if painel else base.consultar
+                        resultado = consultar(inicio, fim, offset, limit, versao=versao, **extra)
+                    except RelatorioVencido:
+                        if recorte is None:
+                            raise
+                        resultado = recorte.consultar_painel(inicio, fim, offset, limit, versao=versao, **extra)
+                        resultado_recente = True
                 elapsed = (perf_counter() - start) * 1000
             except ValueError:
                 self.enviar(422, {'code': 'INVALID_FILTER'})
@@ -584,7 +595,10 @@ def servidor(bases, token, porta, *, produtos=None, estoque=None, cache_estoque=
                 self.enviar(503, {'code': 'DATA_UNAVAILABLE'})
             else:
                 validade = VALIDADE
-                if (url.path == ROTA_PEDIDOS_FATURADOS and params.get('visao') == 'clientes'
+                if resultado_recente:
+                    from produtos_recente import VALIDADE_RECENTE
+                    validade = VALIDADE_RECENTE
+                elif (url.path == ROTA_PEDIDOS_FATURADOS and params.get('visao') == 'clientes'
                         and resultado['dados'].get('atualizando') is True):
                     from preparar_carteira_historica import VALIDADE_EM_ATUALIZACAO
                     validade = VALIDADE_EM_ATUALIZACAO
@@ -605,6 +619,7 @@ def main():
     from contextlib import ExitStack, closing
     import logging
     from pathlib import Path
+    from os import getenv
     from historico import Historico
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -700,7 +715,7 @@ def main():
             empresa: cleanup.enter_context(closing(Historico(options.diretorio, empresa, filial)))
             for empresa, filial in FILIAIS.items()
         }
-        produtos = None
+        produtos = produtos_recentes = None
         grafo = None
         if options.produtos_sql_credencial:
             from grafo_carteira import atualizar_grafo
@@ -717,6 +732,12 @@ def main():
                                                         abrir_base=abrir_base))
             grafo = cleanup.enter_context(atualizar_grafo(produtos, options.produtos_sql_credencial,
                                                          options.produtos_porta_tunel))
+            pasta_recente = getenv('PELEGRINI_PRODUTOS_RECENTE_DIR')
+            if pasta_recente:
+                from produtos_recente import carregar_mes
+                produtos_recentes = cleanup.enter_context(carregar_mes(Path(pasta_recente), produtos,
+                                                                        options.produtos_sql_credencial,
+                                                                        options.produtos_porta_tunel))
             if options.preparar_distribuidores:
                 from distribuidores_atualizacao import atualizar_distribuidores
 
@@ -747,6 +768,7 @@ def main():
             exportacoes_receita = ExportacoesReceita(pasta_exportacoes)
         with servidor(bases, options.token_file.read_text(encoding='ascii').strip(), options.porta,
                       produtos=produtos, estoque=estoque, cache_estoque=cache_estoque, grafo=grafo,
+                      produtos_recentes=produtos_recentes,
                       central=options.estoque_central_diretorio, exportacoes_receita=exportacoes_receita,
                       giro_compras=options.giro_compras_diretorio, cache_analise_giro=cache_analise_giro) as api:
             api.serve_forever()

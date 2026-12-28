@@ -14,6 +14,7 @@ from zipfile import ZipFile
 from historico import RelatorioVencido, VersaoTrocada
 from sincronizar_produtos import executar_atualizacoes
 from produtos import Produtos
+from produtos_recente import ProdutosRecentes
 from produtos_rsys import (KEYS, Projecao, RecargaNecessaria, Snapshot, documentos_alterados,
                           iniciar_snapshot, projecao_aprovada, validar_versao)
 
@@ -34,6 +35,20 @@ class ProdutosTest(unittest.TestCase):
 
     def snapshot(self, version):
         return Snapshot(self.origem + timedelta(seconds=version), version, 'database-fork-query')
+
+    def test_month_backup_returns_only_confirmed_covered_product_ranges(self):
+        recente = self.enterContext(closing(ProdutosRecentes(self.base.diretorio / 'recente', '1004')))
+        inicio, fim_exclusivo = date(2026, 11, 1), date(2026, 12, 1)
+        recente.publicar(self.snapshot(1), [registro(7, 1) | {'cod_pedido': '70'}],
+                         cobertura=(inicio, fim_exclusivo))
+        recente.preparar_painel()
+        filtros = dict(aba='marcas', vendedores=[], busca='', marca='', tipo=2, codigo='')
+        painel = recente.consultar_painel(inicio, date(2026, 11, 30), 0, 50, **filtros)
+        self.assertTrue(painel['encontrouDados'])
+        with self.assertRaises(RelatorioVencido):
+            recente.consultar_painel(inicio, fim_exclusivo, 0, 50, **filtros)
+        with self.assertRaises(RelatorioVencido):
+            recente.consultar_painel(None, None, 0, 50, **filtros)
 
     def test_dirty_documents_remove_old_rows_and_keep_other_kinds(self):
         self.base.publicar(self.snapshot(1), [registro(7, 1) | {'cod_pedido': '70'},
