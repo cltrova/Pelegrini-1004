@@ -362,6 +362,14 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   const metaNoFim = dadosAcumulado[Number(dataReferencia.slice(8)) - 1]?.meta;
   const metaAntesDoInicio = dadosAcumulado[Number(inicioDoRecorte.slice(8)) - 2]?.meta ?? 0;
   const objetivoAcumulado = recorteDoMes && metaNoFim !== undefined ? metaNoFim - metaAntesDoInicio : null;
+  const faturamentoAteData = recorteDoMes && dataReferencia < fimDoRecorte
+    ? diasRealizados.reduce((total, ponto) => {
+      const data = ponto.dia.slice(0, 10);
+      if (data < inicioDoRecorte || data > dataReferencia) return total;
+      return serieDiaria || vendedorVisivelNoContexto1004(ponto, isContextoChevrolet10041Ativo)
+        ? total + ponto.realizado : total;
+    }, 0)
+    : null;
 
   const hasGoal = kpiDecisao.meta > 0;
   const periodStartsAtMonthBeginning = !periodoAplicado || periodoAplicado.inicio === `${periodoMapa}-01`;
@@ -425,7 +433,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   return (
     <div className="dashboard-overview-grid min-w-0 text-foreground">
       <DashboardGoalPace
-        revenue={totais.receita}
+        revenue={faturamentoAteData ?? totais.receita}
         goal={hasGoal ? kpiDecisao.meta : null}
         expectedUntil={recorteDoMes ? dataReferencia : null}
         expectedGoal={objetivoAcumulado}

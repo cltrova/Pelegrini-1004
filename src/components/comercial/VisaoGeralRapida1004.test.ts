@@ -90,6 +90,24 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
     expect(ritmo.getByRole('img', { name: '110,0% do objetivo acumulado atingido' })).toBeVisible();
   });
 
+  it('aplica o corte de hoje ao faturado e ao objetivo quando o filtro termina no futuro', () => {
+    vi.setSystemTime(new Date('2026-06-05T14:00:00Z'));
+    try {
+      render(React.createElement(VisaoGeralRapida1004, {
+        ...props, periodoAplicado: { inicio: '2026-06-01', fim: '2026-06-10' },
+        serieDiaria: [
+          { dia: '2026-06-05', codigo: '1', nome: 'MARIA', realizado: 600 },
+          { dia: '2026-06-08', codigo: '1', nome: 'MARIA', realizado: 400 },
+        ],
+      }));
+      const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
+      expect(ritmo.getByText('R$ 600,00')).toBeVisible();
+      expect(ritmo.getByRole('img', { name: '132,0% do objetivo acumulado atingido' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('não exibe percentual quando o recorte não contém dias com objetivo', () => {
     render(React.createElement(VisaoGeralRapida1004, {
       ...props, periodoAplicado: { inicio: '2026-06-06', fim: '2026-06-06' },
