@@ -13,6 +13,7 @@ import { LoadingIndicator, LoadingState } from '@/components/common/LoadingState
 import { postAiJson } from '@/lib/aiApi';
 import { toast } from 'sonner';
 import type { MarcaAgg } from '@/types/comercialProdutos';
+import './PremiumMarcasView.css';
 
 interface PremiumMarcasViewProps {
   porMarca: MarcaAgg[];
@@ -362,7 +363,7 @@ export function PremiumMarcasView({
           ) : <>
           {/* DESKTOP TABLE */}
           <div className={cn(
-            'hidden rounded-md border border-border/60 md:block',
+            'commercial-brand-table rounded-md border border-border/60',
             !embedded && 'mx-3 sm:mx-0',
             !embedded && 'max-h-[600px] overflow-y-auto',
           )}>
@@ -497,7 +498,7 @@ export function PremiumMarcasView({
           </div>
 
           {/* MOBILE CARDS */}
-          <div className="md:hidden space-y-2 p-3">
+          <div className="commercial-brand-cards space-y-2 p-3">
             {porMarca.map((m, i) => {
               const isSelected = selectedMarca === m.marca;
               const isDimmed = selectedMarca && !isSelected;

@@ -44,7 +44,7 @@ type LinhaFaturamento = Partial<Pick<Pedido,
 >> & { nome_interno?: unknown; nome_externo?: unknown };
 
 type IndicadoresVisaoGeral = Partial<Record<
-  'totalMeta' | 'totalMetaEsperada' | 'totalFaturado' | 'totalDevolucoes' | 'qtdPedidos' | 'qtdVendas' | 'clientesAtendidos',
+  'totalMeta' | 'totalFaturado' | 'totalDevolucoes' | 'qtdPedidos' | 'qtdVendas' | 'clientesAtendidos',
   number
 >>;
 
@@ -416,7 +416,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
       <DashboardGoalPace
         revenue={totais.receita}
         goal={hasGoal ? kpiDecisao.meta : null}
-        expected={showProjection ? kpisGerais.totalMetaEsperada ?? null : null}
+        dailyGoal={hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
         daysRemaining={hasGoal && periodStartsAtMonthBeginning ? kpiDecisao.diasUteisRestantes : null}
         dailyActual={hasDailyAverage ? kpiDecisao.diariaRealizada : null}
         projection={showProjection ? kpiDecisao.projecao : null}

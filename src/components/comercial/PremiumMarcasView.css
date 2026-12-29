@@ -1,0 +1,13 @@
+.commercial-brand-table {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .commercial-brand-table {
+    display: block;
+  }
+
+  .commercial-brand-cards {
+    display: none;
+  }
+}

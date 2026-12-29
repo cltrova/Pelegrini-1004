@@ -125,7 +125,7 @@ export function DashboardExecutiveSummary({ label, primary, secondary, progress 
 interface DashboardGoalPaceProps {
   revenue: number;
   goal: number | null;
-  expected: number | null;
+  dailyGoal: number | null;
   daysRemaining: number | null;
   dailyActual: number | null;
   projection: number | null;
@@ -135,11 +135,10 @@ interface DashboardGoalPaceProps {
 }
 
 export function DashboardGoalPace({
-  revenue, goal, expected, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
+  revenue, goal, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
 }: DashboardGoalPaceProps) {
-  const percent = goal ? revenue / goal * 100 : null;
+  const dailyPercent = dailyGoal !== null && dailyGoal > 0 ? revenue / dailyGoal * 100 : null;
   const gap = goal === null ? null : goal - revenue;
-  const marker = goal && expected !== null ? expected / goal * 100 : null;
   const paceIsEnough = projection !== null && pace === 'noritmo';
   const tone = gap === null ? undefined : gap <= 0 ? 'atingida' : paceIsEnough ? 'proxima' : 'abaixo';
   const status = gap === null ? null : gap <= 0 ? 'Meta atingida'
@@ -160,10 +159,10 @@ export function DashboardGoalPace({
               <strong className="dashboard-executive-value">{formatCurrency(revenue)}</strong>
             )}
           </div>
-          {percent !== null && (
-            <div className="dashboard-executive-percent" data-goal-tone={getTeamGoalStatus(percent)}>
-              <strong>{formatPercent(percent)}</strong>
-              <small>da meta mensal</small>
+          {dailyPercent !== null && (
+            <div className="dashboard-executive-percent" data-goal-tone={getTeamGoalStatus(dailyPercent)}>
+              <strong>{formatPercent(dailyPercent)}</strong>
+              <small>da meta diária</small>
             </div>
           )}
         </div>
@@ -171,12 +170,11 @@ export function DashboardGoalPace({
           <p className="dashboard-no-goal">Sem meta cadastrada</p>
         ) : (
           <>
-            <DashboardMeter
-              percent={percent ?? 0}
-              label={`${formatPercent(percent ?? 0)} da meta realizada`}
-              marker={marker === null ? undefined : { percent: marker, label: `Meta até hoje: ${formatCurrency(expected ?? 0)}` }}
-            />
+            {dailyPercent !== null && (
+              <DashboardMeter percent={dailyPercent} label={`${formatPercent(dailyPercent)} da meta diária atingida`} />
+            )}
             <dl className="dashboard-executive-readings">
+              {dailyGoal !== null && <div><dt>Meta diária</dt><dd>{formatCurrency(dailyGoal)}</dd></div>}
               <div><dt>Meta mensal</dt><dd>{formatCurrency(goal)}</dd></div>
               {gap !== null && (
                 <div>

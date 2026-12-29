@@ -70,6 +70,15 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
     expect(container.querySelector('.commercial-chart-frame')).toBeInTheDocument();
   });
 
+  it('divide o faturamento exibido pela meta de um dia útil', () => {
+    render(React.createElement(VisaoGeralRapida1004, props));
+    const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
+    expect(ritmo.getByText('1.100,0%')).toBeVisible();
+    expect(ritmo.getByRole('img', { name: '1.100,0% da meta diária atingida' })).toBeVisible();
+    expect(ritmo.getByText('R$ 90,91')).toBeVisible();
+    expect(ritmo.getByText('R$ 2.000,00')).toBeVisible();
+  });
+
   it('filtra o ranking pela situação da meta e abre o vendedor da lista', () => {
     const onDetalheVendedor = vi.fn();
     const ana = { codigo: 2, nome: 'ANA', faturamentoMesAtual: 3200, metaMensal: 3000 };
