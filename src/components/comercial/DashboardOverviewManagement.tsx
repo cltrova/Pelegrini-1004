@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRight, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, Gauge, Target, TrendingUp, UsersRound, type LucideIcon } from 'lucide-react';
-import { formatCalendarDate, formatCurrency, formatPercent } from '@/utils/formatters';
+import { formatCalendarDate, formatCurrency, formatNumber, formatPercent } from '@/utils/formatters';
 import './DashboardOverview.css';
 
 export type TeamGoalStatus = 'atingida' | 'proxima' | 'abaixo';
@@ -123,6 +123,7 @@ export function DashboardExecutiveSummary({ label, primary, secondary, progress 
 }
 
 interface DashboardGoalPaceProps {
+  oficial?: boolean;
   revenue: number;
   goal: number | null;
   expectedUntil: string | null;
@@ -137,9 +138,11 @@ interface DashboardGoalPaceProps {
 }
 
 export function DashboardGoalPace({
-  revenue, goal, expectedUntil, expectedGoal, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
+  oficial, revenue, goal, expectedUntil, expectedGoal, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
 }: DashboardGoalPaceProps) {
   const expectedPercent = expectedGoal !== null && expectedGoal > 0 ? revenue / expectedGoal * 100 : null;
+  const expectedPercentLabel = expectedPercent === null ? null
+    : oficial ? formatNumber(expectedPercent, 2) + '%' : formatPercent(expectedPercent);
   const gap = goal === null ? null : goal - revenue;
   const paceIsEnough = projection !== null && pace === 'noritmo';
   const tone = gap === null ? undefined : gap <= 0 ? 'atingida' : paceIsEnough ? 'proxima' : 'abaixo';
@@ -151,7 +154,7 @@ export function DashboardGoalPace({
       <div className="dashboard-executive-revenue">
         <div className="dashboard-executive-head">
           <div>
-            <h2><TrendingUp aria-hidden="true" /> Faturamento do período</h2>
+            <h2><TrendingUp aria-hidden="true" /> {oficial ? 'Faturado até a data' : 'Faturamento do período'}</h2>
             {onRevenueClick ? (
               <button type="button" className="dashboard-executive-value dashboard-executive-link" onClick={onRevenueClick}>
                 {formatCurrency(revenue)} <ArrowUpRight aria-hidden="true" />
@@ -163,7 +166,7 @@ export function DashboardGoalPace({
           </div>
           {goal !== null && (
             <div className="dashboard-executive-percent" data-goal-tone={expectedPercent === null ? undefined : getTeamGoalStatus(expectedPercent)}>
-              {expectedPercent !== null && <strong>{formatPercent(expectedPercent)}</strong>}
+              {expectedPercentLabel !== null && <strong>{expectedPercentLabel}</strong>}
               <small>
                 {expectedUntil ? (
                   <>{expectedPercent === null ? 'Sem objetivo até' : 'do objetivo até'} <time dateTime={expectedUntil}>{formatCalendarDate(expectedUntil)}</time></>
@@ -177,8 +180,8 @@ export function DashboardGoalPace({
           <p className="dashboard-no-goal">Sem meta cadastrada</p>
         ) : (
           <>
-            {expectedPercent !== null && (
-              <DashboardMeter percent={expectedPercent} label={formatPercent(expectedPercent) + " do objetivo acumulado atingido"} />
+            {expectedPercent !== null && expectedPercentLabel !== null && (
+              <DashboardMeter percent={expectedPercent} label={expectedPercentLabel + ' do objetivo acumulado atingido'} />
             )}
             <dl className="dashboard-executive-readings">
               {dailyGoal !== null && <div><dt>Meta diária</dt><dd>{formatCurrency(dailyGoal)}</dd></div>}

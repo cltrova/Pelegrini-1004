@@ -37,6 +37,7 @@ import type { ComercialFilters } from '@/types/comercial';
 import type { AjustesReceitaPelegrini, VendedorReceitaPreparado } from '@/hooks/useProdutosPreparados';
 import { comissoesPreparadasOptions, usarComissoesPreparadas } from '@/hooks/useComissaoVendedores';
 import { useOrigemVigente } from '@/hooks/useOrigemVigente';
+import { recorteResumoMetaRsys, totalizarResumoMetaRsys } from '@/utils/resumoMetaRsys';
 
 // ----------------------------------------------------------------
 // Helpers
@@ -1123,6 +1124,7 @@ async function fetchReceitaComissao1004(
   periodo?: ComercialFilters['periodo'],
   filialAtiva?: string | null,
   isContextoChevrolet10041Ativo = false,
+  diasUteisAteHoje?: number,
 ): Promise<ReceitaComissao1004Linha[]> {
   if (!empresa) return [];
   const codEmpresaNorm = String(empresa.cod_empresa_bi ?? '').trim();
@@ -1136,6 +1138,11 @@ async function fetchReceitaComissao1004(
   params.set('page', '1');
   const codBiParam = resolveCodEmpresaBiParam(empresa, filialAtiva) || (isContextoChevrolet10041Ativo ? '10041' : '1004');
   params.set('cod_empresa_bi', codBiParam);
+  if (diasUteisAteHoje !== undefined) {
+    params.set('dias_uteis_ate_hoje', String(diasUteisAteHoje));
+    params.set('deduzir_devolucao', 'true');
+    params.set('calcula_st', 'false');
+  }
 
   const path = resolveComissao1004Path(isContextoChevrolet10041Ativo);
   const url = buildApiProxyUrl(empresa, `${path}?${params.toString()}`);
@@ -1222,6 +1229,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   somenteTotalizadores?: boolean;
   keepPreviousData?: boolean;
   consultarComissao?: boolean;
+  consultarMetaRsys?: boolean;
   ajustesReceita?: AjustesReceitaPelegrini;
   vendedoresReceitaPreparados?: VendedorReceitaPreparado[];
   aguardarDadosPreparados?: boolean;
@@ -1282,6 +1290,21 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
   });
 
   const linhasComissao = comissaoPreparada ? linhasComissaoPreparada : comissao1004Query.data;
+  const recorteMeta = options?.consultarMetaRsys && isPelegriniComercial
+    ? recorteResumoMetaRsys(codEmpresaParaFiltro10041, filters) : null;
+  const consultaMeta = useQuery({
+    queryKey: ['comercial-receita-comissao-1004', 'resumo-meta-rsys', codEmpresaParaFiltro10041,
+      filialAtiva, usuarioId, empresa?.endpoint_url, empresa?.usar_vps_intermediaria, recorteMeta],
+    queryFn: () => fetchReceitaComissao1004(empresa, recorteMeta ?? undefined, filialAtiva,
+      isContextoChevrolet10041Ativo, recorteMeta?.diasUteis),
+    enabled: !loadingEmpresa && enabledFlag && consultarComissao && !!recorteMeta,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const resumoMetaRsys = recorteMeta && consultaMeta.data
+    ? totalizarResumoMetaRsys(consultaMeta.data, codEmpresaParaFiltro10041, recorteMeta.fim,
+      filters?.vendedor != null ? [filters.vendedor] : filters?.vendedores)
+    : null;
   const estadoComissao = comissaoPreparada ? consultaComissaoPreparada : comissao1004Query;
   const erroComissao = estadoComissao.error ?? (comissaoPreparada && !comissaoVigente
     ? new Error('As comissões aguardam atualização.') : null);
@@ -2017,6 +2040,7 @@ export function useComercialProdutos(filters?: ComercialFilters, options?: {
     metaConsolidada,
     receitaTotalizada,
     receitaPorVendedor1004,
+    resumoMetaRsys,
 
     pedidosDistintosTotalizados,
     hasSource,

@@ -15,6 +15,7 @@ import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { getFeriadosComerciaisMeta } from '@/utils/feriadosComerciais';
 import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
+import type { ResumoMetaRsys } from '@/utils/resumoMetaRsys';
 import {
   isContextoChevrolet10041,
   vendedorForcaP1004,
@@ -58,6 +59,7 @@ interface Props<TVendedor extends VendedorVisaoGeral> {
   totalItens?: number;
   periodoFiltros: { ano: number; mes: number };
   periodoAplicado?: { inicio: string; fim: string };
+  resumoMetaRsys?: ResumoMetaRsys | null;
   diasUteisNoMes: number;
   diasUteisDecorridos: number;
   onDetalheVendedor?: (row: TVendedor, ranking: number) => void;
@@ -120,6 +122,7 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   totalItens,
   periodoFiltros,
   periodoAplicado,
+  resumoMetaRsys,
   diasUteisNoMes,
   diasUteisDecorridos,
   onDetalheVendedor,
@@ -433,11 +436,12 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
   return (
     <div className="dashboard-overview-grid min-w-0 text-foreground">
       <DashboardGoalPace
-        revenue={faturamentoAteData ?? totais.receita}
-        goal={hasGoal ? kpiDecisao.meta : null}
-        expectedUntil={recorteDoMes ? dataReferencia : null}
-        expectedGoal={objetivoAcumulado}
-        dailyGoal={hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
+        revenue={resumoMetaRsys?.faturadoAteHoje ?? faturamentoAteData ?? totais.receita}
+        goal={resumoMetaRsys?.objetivoMensal ?? (hasGoal ? kpiDecisao.meta : null)}
+        expectedUntil={resumoMetaRsys?.data ?? (resumoMetaRsys === undefined && recorteDoMes ? dataReferencia : null)}
+        expectedGoal={resumoMetaRsys === undefined ? objetivoAcumulado : resumoMetaRsys?.objetivoAteHoje ?? null}
+        dailyGoal={resumoMetaRsys?.objetivoDiario ?? (hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null)}
+        oficial={!!resumoMetaRsys}
         daysRemaining={hasGoal && periodStartsAtMonthBeginning ? kpiDecisao.diasUteisRestantes : null}
         dailyActual={hasDailyAverage ? kpiDecisao.diariaRealizada : null}
         projection={showProjection ? kpiDecisao.projecao : null}

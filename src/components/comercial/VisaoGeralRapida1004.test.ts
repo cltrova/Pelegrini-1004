@@ -80,6 +80,33 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
     expect(ritmo.getByRole('img', { name: '220,0% do objetivo acumulado atingido' })).toBeVisible();
   });
 
+  it('mostra o percentual do relatório a partir do faturado e do objetivo até a mesma data', () => {
+    render(React.createElement(VisaoGeralRapida1004, {
+      ...props,
+      resumoMetaRsys: {
+        data: '2026-12-29',
+        objetivoMensal: 1340000,
+        objetivoDiario: 60909.09,
+        objetivoAteHoje: 1279090.91,
+        faturadoAteHoje: 1136722.52,
+      },
+    }));
+    const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
+    expect(ritmo.getByText('29/12/2026')).toBeVisible();
+    expect(ritmo.getByText('R$ 1.279.090,91')).toBeVisible();
+    expect(ritmo.getByText('R$ 1.136.722,52')).toBeVisible();
+    expect(ritmo.getByRole('img', { name: '88,87% do objetivo acumulado atingido' })).toBeVisible();
+  });
+
+  it('não publica uma estimativa como percentual oficial quando a consulta está indisponível', () => {
+    render(React.createElement(VisaoGeralRapida1004, {
+      ...props, periodoAplicado: { inicio: '2026-06-01', fim: '2026-06-05' }, resumoMetaRsys: null,
+    }));
+    const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
+    expect(ritmo.getByText('Objetivo acumulado indisponível no período')).toBeVisible();
+    expect(ritmo.queryByRole('img', { name: /do objetivo acumulado atingido/ })).not.toBeInTheDocument();
+  });
+
   it('usa apenas os dias úteis do recorte quando o início não é o primeiro dia do mês', () => {
     render(React.createElement(VisaoGeralRapida1004, {
       ...props, periodoAplicado: { inicio: '2026-06-03', fim: '2026-06-06' },

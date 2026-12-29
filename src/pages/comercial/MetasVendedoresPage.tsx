@@ -266,11 +266,13 @@ export default function MetasVendedoresPage() {
     receitaTotalizada: receita1004Totalizada,
     pedidosDistintosTotalizados: pedidos1004Distintos,
     receitaPorVendedor1004: receita1004PorVendedor,
+    resumoMetaRsys,
 
     isLoading: isLoadingProdutos1004,
     isFetching: isFetchingProdutos1004,
     error: errorProdutos1004,
   } = useComercialProdutos(filtrosAplicadosParaDados, {
+    consultarMetaRsys: isPelegriniPage && activeTab === 'visao-geral',
     enabled: abaComDadosProprios ? false : undefined,
     produtosPreparados: usarReplicaProdutosChevrolet,
     keepPreviousData: true,
@@ -784,6 +786,7 @@ export default function MetasVendedoresPage() {
               totalItens={painelAtual?.indicadores.itens}
               periodoFiltros={periodoFiltros}
               periodoAplicado={appliedFilters?.periodo}
+              resumoMetaRsys={resumoMetaRsys ?? null}
               diasUteisNoMes={diasUteisNoMes}
               diasUteisDecorridos={diasUteisDecorridos}
               onDetalheVendedor={(row, ranking) => setVendedorDetalhe({ row, ranking, escopo: escopoDetalhe })}
