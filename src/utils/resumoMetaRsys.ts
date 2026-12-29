@@ -8,6 +8,7 @@ export interface ResumoMetaRsys {
   objetivoDiario: number;
   objetivoAteHoje: number;
   faturadoAteHoje: number;
+  diasUteisRestantes?: number;
 }
 
 export function recorteResumoMetaRsys(empresa: string, filtros: ComercialFilters | undefined, agora = new Date()) {
@@ -48,8 +49,9 @@ export function totalizarResumoMetaRsys(
   vendedores?: (string | number)[],
 ): ResumoMetaRsys | null {
   const selecionados = new Set((vendedores ?? []).map(chaveVendedor).filter(Boolean));
-  const resultado = { data, objetivoMensal: 0, objetivoDiario: 0, objetivoAteHoje: 0, faturadoAteHoje: 0 };
+  const resultado: ResumoMetaRsys = { data, objetivoMensal: 0, objetivoDiario: 0, objetivoAteHoje: 0, faturadoAteHoje: 0 };
   const chaves = new Set<string>();
+  const diasRestantes = new Set<number>();
   for (const { codigo, nome, raw } of linhas) {
     if (!/^\d+$/.test(codigo) || Number(codigo) <= 0) continue;
     if (selecionados.size && !selecionados.has(chaveVendedor(codigo)) && !selecionados.has(chaveVendedor(nome))) continue;
@@ -64,6 +66,13 @@ export function totalizarResumoMetaRsys(
           || !Number.isFinite(Number(valor))) return null;
       resultado[destino] += Number(valor);
     }
+    const { DiasUteisMes, DiasUteisAteHoje } = raw;
+    const diasMes = Number(DiasUteisMes ?? NaN);
+    const diasDecorridos = Number(DiasUteisAteHoje ?? NaN);
+    diasRestantes.add(Number.isInteger(diasMes) && Number.isInteger(diasDecorridos)
+      && diasMes >= diasDecorridos && diasDecorridos >= 0 ? diasMes - diasDecorridos : NaN);
   }
+  const [saldoDeDias] = diasRestantes;
+  if (diasRestantes.size === 1 && Number.isFinite(saldoDeDias)) resultado.diasUteisRestantes = saldoDeDias;
   return chaves.size ? resultado : null;
 }

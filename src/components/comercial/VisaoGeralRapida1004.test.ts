@@ -89,6 +89,7 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
         objetivoDiario: 60909.09,
         objetivoAteHoje: 1279090.91,
         faturadoAteHoje: 1136722.52,
+        diasUteisRestantes: 1,
       },
     }));
     const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
@@ -96,6 +97,7 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
     expect(ritmo.getByText('R$ 1.279.090,91')).toBeVisible();
     expect(ritmo.getByText('R$ 1.136.722,52')).toBeVisible();
     expect(ritmo.getByRole('img', { name: '88,87% do objetivo acumulado atingido' })).toBeVisible();
+    expect(ritmo.getByText('Dias úteis restantes').parentElement).toHaveTextContent('Dias úteis restantes1');
   });
 
   it('não publica uma estimativa como percentual oficial quando a consulta está indisponível', () => {

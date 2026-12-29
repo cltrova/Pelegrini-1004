@@ -18,13 +18,14 @@ describe('resumo da meta RSYS', () => {
       nome: codigo === '005' ? 'João' : 'Maria',
       raw: {
         CodEmpresa_bi: 10041, CodEmpresa: 2, CodMeta: 145,
+        DiasUteisMes: 22, DiasUteisAteHoje: 21,
         ObjetivoMensal: objetivo + 100, ObjetivoDiario: objetivo / 21, ObjetivoAteHoje: objetivo,
         FaturadoAteHoje: faturado, Acumulada: 999999, PercentualMeta: 3,
       },
     });
     const linhas = [vendedor('005', 22, 45), vendedor('98', 50, 55)];
     expect(totalizarResumoMetaRsys(linhas, '10041', '2026-12-29')).toMatchObject({
-      objetivoAteHoje: 100, faturadoAteHoje: 72,
+      objetivoAteHoje: 100, faturadoAteHoje: 72, diasUteisRestantes: 1,
     });
     expect(totalizarResumoMetaRsys(linhas, '10041', '2026-12-29', [5])).toMatchObject({
       objetivoAteHoje: 45, faturadoAteHoje: 22,

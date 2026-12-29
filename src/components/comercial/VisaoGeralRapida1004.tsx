@@ -442,7 +442,9 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
         expectedGoal={resumoMetaRsys === undefined ? objetivoAcumulado : resumoMetaRsys?.objetivoAteHoje ?? null}
         dailyGoal={resumoMetaRsys?.objetivoDiario ?? (hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null)}
         oficial={!!resumoMetaRsys}
-        daysRemaining={hasGoal && periodStartsAtMonthBeginning ? kpiDecisao.diasUteisRestantes : null}
+        daysRemaining={periodStartsAtMonthBeginning
+          ? resumoMetaRsys === undefined ? (hasGoal ? kpiDecisao.diasUteisRestantes : null) : resumoMetaRsys?.diasUteisRestantes ?? null
+          : null}
         dailyActual={hasDailyAverage ? kpiDecisao.diariaRealizada : null}
         projection={showProjection ? kpiDecisao.projecao : null}
         dailyNeeded={showProjection && kpiDecisao.gap > 0 ? kpiDecisao.diariaNecessaria : null}
