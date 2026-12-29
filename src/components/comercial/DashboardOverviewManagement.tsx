@@ -125,8 +125,8 @@ export function DashboardExecutiveSummary({ label, primary, secondary, progress 
 interface DashboardGoalPaceProps {
   revenue: number;
   goal: number | null;
-  dailyDate: string | null;
-  dailyRevenue: number | null;
+  expectedUntil: string | null;
+  expectedGoal: number | null;
   dailyGoal: number | null;
   daysRemaining: number | null;
   dailyActual: number | null;
@@ -137,10 +137,9 @@ interface DashboardGoalPaceProps {
 }
 
 export function DashboardGoalPace({
-  revenue, goal, dailyDate, dailyRevenue, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
+  revenue, goal, expectedUntil, expectedGoal, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
 }: DashboardGoalPaceProps) {
-  const dailyPercent = dailyRevenue !== null && dailyGoal !== null && dailyGoal > 0
-    ? dailyRevenue / dailyGoal * 100 : null;
+  const expectedPercent = expectedGoal !== null && expectedGoal > 0 ? revenue / expectedGoal * 100 : null;
   const gap = goal === null ? null : goal - revenue;
   const paceIsEnough = projection !== null && pace === 'noritmo';
   const tone = gap === null ? undefined : gap <= 0 ? 'atingida' : paceIsEnough ? 'proxima' : 'abaixo';
@@ -162,13 +161,15 @@ export function DashboardGoalPace({
               <strong className="dashboard-executive-value">{formatCurrency(revenue)}</strong>
             )}
           </div>
-          {dailyDate && dailyRevenue !== null && (
-            <div className="dashboard-executive-percent" data-goal-tone={dailyPercent === null ? undefined : getTeamGoalStatus(dailyPercent)}>
-              {dailyPercent !== null && <strong>{formatPercent(dailyPercent)}</strong>}
+          {goal !== null && (
+            <div className="dashboard-executive-percent" data-goal-tone={expectedPercent === null ? undefined : getTeamGoalStatus(expectedPercent)}>
+              {expectedPercent !== null && <strong>{formatPercent(expectedPercent)}</strong>}
               <small>
-                {dailyPercent === null ? 'Sem meta diária' : 'da meta diária'} · <time dateTime={dailyDate}>{formatCalendarDate(dailyDate)}</time>
+                {expectedUntil ? (
+                  <>{expectedPercent === null ? 'Sem objetivo até' : 'do objetivo até'} <time dateTime={expectedUntil}>{formatCalendarDate(expectedUntil)}</time></>
+                ) : 'Objetivo acumulado indisponível no período'}
               </small>
-              <small>Faturado no dia <b>{formatCurrency(dailyRevenue)}</b></small>
+              {expectedPercent !== null && expectedGoal !== null && <small>Objetivo até a data <b>{formatCurrency(expectedGoal)}</b></small>}
             </div>
           )}
         </div>
@@ -176,8 +177,8 @@ export function DashboardGoalPace({
           <p className="dashboard-no-goal">Sem meta cadastrada</p>
         ) : (
           <>
-            {dailyPercent !== null && (
-              <DashboardMeter percent={dailyPercent} label={`${formatPercent(dailyPercent)} da meta diária atingida`} />
+            {expectedPercent !== null && (
+              <DashboardMeter percent={expectedPercent} label={formatPercent(expectedPercent) + " do objetivo acumulado atingido"} />
             )}
             <dl className="dashboard-executive-readings">
               {dailyGoal !== null && <div><dt>Meta diária</dt><dd>{formatCurrency(dailyGoal)}</dd></div>}

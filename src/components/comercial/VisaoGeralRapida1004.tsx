@@ -355,16 +355,13 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
 
   const hojeComercial = periodoMensalSaoPaulo(hoje).fim;
   const fimDoRecorte = periodoAplicado?.fim ?? (periodoMapa + '-' + totalDiasMes);
-  const diaReferencia = fimDoRecorte < hojeComercial ? fimDoRecorte : hojeComercial;
-  const diaNoRecorte = diaReferencia.startsWith(periodoMapa + '-')
-    && (!periodoAplicado || diaReferencia >= periodoAplicado.inicio);
-  const diaDaSemana = new Date(diaReferencia + 'T00:00:00Z').getUTCDay();
-  const diaUtil = diaDaSemana !== 0 && diaDaSemana !== 6
-    && !getFeriadosComerciaisMeta(codEmpresaAtiva, ano, mes - 1).includes(diaReferencia);
-  const receitaDoDia = diaNoRecorte ? diasRealizados.reduce((total, ponto) => (
-    ponto.dia.slice(0, 10) === diaReferencia && (serieDiaria || vendedorVisivelNoContexto1004(ponto, isContextoChevrolet10041Ativo))
-      ? total + ponto.realizado : total
-  ), 0) : null;
+  const dataReferencia = fimDoRecorte < hojeComercial ? fimDoRecorte : hojeComercial;
+  const inicioDoRecorte = periodoAplicado?.inicio ?? (periodoMapa + '-01');
+  const recorteDoMes = inicioDoRecorte.startsWith(periodoMapa + '-')
+    && dataReferencia.startsWith(periodoMapa + '-') && inicioDoRecorte <= dataReferencia;
+  const metaNoFim = dadosAcumulado[Number(dataReferencia.slice(8)) - 1]?.meta;
+  const metaAntesDoInicio = dadosAcumulado[Number(inicioDoRecorte.slice(8)) - 2]?.meta ?? 0;
+  const objetivoAcumulado = recorteDoMes && metaNoFim !== undefined ? metaNoFim - metaAntesDoInicio : null;
 
   const hasGoal = kpiDecisao.meta > 0;
   const periodStartsAtMonthBeginning = !periodoAplicado || periodoAplicado.inicio === `${periodoMapa}-01`;
@@ -430,9 +427,9 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
       <DashboardGoalPace
         revenue={totais.receita}
         goal={hasGoal ? kpiDecisao.meta : null}
-        dailyDate={diaNoRecorte ? diaReferencia : null}
-        dailyRevenue={receitaDoDia}
-        dailyGoal={diaNoRecorte && diaUtil && hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
+        expectedUntil={recorteDoMes ? dataReferencia : null}
+        expectedGoal={objetivoAcumulado}
+        dailyGoal={hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
         daysRemaining={hasGoal && periodStartsAtMonthBeginning ? kpiDecisao.diasUteisRestantes : null}
         dailyActual={hasDailyAverage ? kpiDecisao.diariaRealizada : null}
         projection={showProjection ? kpiDecisao.projecao : null}

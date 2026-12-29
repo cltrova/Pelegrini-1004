@@ -70,42 +70,33 @@ describe('VisaoGeralRapida1004 dashboard structure', () => {
     expect(container.querySelector('.commercial-chart-frame')).toBeInTheDocument();
   });
 
-  it('compara o líquido do dia de referência com a meta diária', () => {
+  it('divide o faturado acumulado pelo objetivo dos dias úteis até o fim do recorte', () => {
     render(React.createElement(VisaoGeralRapida1004, {
-      ...props,
-      periodoAplicado: { inicio: '2026-06-01', fim: '2026-06-05' },
-      serieDiaria: [
-        { dia: '2026-06-04', codigo: '1', nome: 'MARIA', realizado: 900 },
-        { dia: '2026-06-05', codigo: '1', nome: 'MARIA', realizado: 130 },
-        { dia: '2026-06-05', codigo: '2', nome: 'ANA', realizado: -30 },
-      ],
+      ...props, periodoAplicado: { inicio: '2026-06-01', fim: '2026-06-05' },
     }));
     const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
     expect(ritmo.getByText('05/06/2026')).toBeVisible();
-    expect(ritmo.getByText('R$ 100,00')).toBeVisible();
-    expect(ritmo.getByText('R$ 1.000,00', { selector: '.dashboard-executive-value' })).toBeVisible();
-    expect(ritmo.getByRole('img', { name: '110,0% da meta diária atingida' })).toBeVisible();
+    expect(ritmo.getByText('R$ 454,55')).toBeVisible();
+    expect(ritmo.getByRole('img', { name: '220,0% do objetivo acumulado atingido' })).toBeVisible();
   });
 
-  it('usa somente os pedidos da data quando a série diária está indisponível', () => {
+  it('usa apenas os dias úteis do recorte quando o início não é o primeiro dia do mês', () => {
     render(React.createElement(VisaoGeralRapida1004, {
-      ...props, periodoAplicado: { inicio: '2026-06-04', fim: '2026-06-04' },
-      pedidos: [...props.pedidos, { ...props.pedidos[0], data_faturamento: '2026-06-04T16:30:00', valor_liquido_final: 80 }],
+      ...props, periodoAplicado: { inicio: '2026-06-03', fim: '2026-06-06' },
+      kpisGerais: { ...props.kpisGerais, totalFaturado: 300 },
     }));
     const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
-    expect(ritmo.getByText('R$ 80,00')).toBeVisible();
-    expect(ritmo.getByRole('img', { name: '88,0% da meta diária atingida' })).toBeVisible();
+    expect(ritmo.getByText('R$ 272,73')).toBeVisible();
+    expect(ritmo.getByRole('img', { name: '110,0% do objetivo acumulado atingido' })).toBeVisible();
   });
 
-  it('mostra o faturamento do sábado sem aplicar meta de dia útil', () => {
+  it('não exibe percentual quando o recorte não contém dias com objetivo', () => {
     render(React.createElement(VisaoGeralRapida1004, {
       ...props, periodoAplicado: { inicio: '2026-06-06', fim: '2026-06-06' },
-      serieDiaria: [{ dia: '2026-06-06', codigo: '1', nome: 'MARIA', realizado: 300 }],
     }));
     const ritmo = within(screen.getByRole('region', { name: 'Ritmo da meta' }));
-    expect(ritmo.getByText('R$ 300,00')).toBeVisible();
-    expect(ritmo.getByText(/Sem meta diária/)).toBeVisible();
-    expect(ritmo.queryByRole('img', { name: /da meta diária atingida/ })).not.toBeInTheDocument();
+    expect(ritmo.getByText(/Sem objetivo até/)).toBeVisible();
+    expect(ritmo.queryByRole('img', { name: /do objetivo acumulado atingido/ })).not.toBeInTheDocument();
   });
 
   it('filtra o ranking pela situação da meta e abre o vendedor da lista', () => {
