@@ -14,6 +14,7 @@ import { DashboardGoalPace, DashboardTeamGoals, formatDashboardPeriod, getTeamGo
 import { useEmpresaAtiva } from '@/hooks/useEmpresaAtiva';
 import { useFilialSelecionada } from '@/contexts/FilialSelecionadaContext';
 import { getFeriadosComerciaisMeta } from '@/utils/feriadosComerciais';
+import { periodoMensalSaoPaulo } from '@/utils/periodoMensalSaoPaulo';
 import {
   isContextoChevrolet10041,
   vendedorForcaP1004,
@@ -352,6 +353,19 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
     return { fat, meta, gap, diariaRealizada, diariaNecessaria, ritmoStatus, projecao, diasUteisRestantes };
   }, [kpisGerais, diasUteisNoMes, diasUteisDecorridos]);
 
+  const hojeComercial = periodoMensalSaoPaulo(hoje).fim;
+  const fimDoRecorte = periodoAplicado?.fim ?? (periodoMapa + '-' + totalDiasMes);
+  const diaReferencia = fimDoRecorte < hojeComercial ? fimDoRecorte : hojeComercial;
+  const diaNoRecorte = diaReferencia.startsWith(periodoMapa + '-')
+    && (!periodoAplicado || diaReferencia >= periodoAplicado.inicio);
+  const diaDaSemana = new Date(diaReferencia + 'T00:00:00Z').getUTCDay();
+  const diaUtil = diaDaSemana !== 0 && diaDaSemana !== 6
+    && !getFeriadosComerciaisMeta(codEmpresaAtiva, ano, mes - 1).includes(diaReferencia);
+  const receitaDoDia = diaNoRecorte ? diasRealizados.reduce((total, ponto) => (
+    ponto.dia.slice(0, 10) === diaReferencia && (serieDiaria || vendedorVisivelNoContexto1004(ponto, isContextoChevrolet10041Ativo))
+      ? total + ponto.realizado : total
+  ), 0) : null;
+
   const hasGoal = kpiDecisao.meta > 0;
   const periodStartsAtMonthBeginning = !periodoAplicado || periodoAplicado.inicio === `${periodoMapa}-01`;
   const hasDailyAverage = periodStartsAtMonthBeginning && diasUteisDecorridos > 0;
@@ -416,7 +430,9 @@ export function VisaoGeralRapida1004<TVendedor extends VendedorVisaoGeral>({
       <DashboardGoalPace
         revenue={totais.receita}
         goal={hasGoal ? kpiDecisao.meta : null}
-        dailyGoal={hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
+        dailyDate={diaNoRecorte ? diaReferencia : null}
+        dailyRevenue={receitaDoDia}
+        dailyGoal={diaNoRecorte && diaUtil && hasGoal && diasUteisNoMes > 0 ? kpiDecisao.meta / diasUteisNoMes : null}
         daysRemaining={hasGoal && periodStartsAtMonthBeginning ? kpiDecisao.diasUteisRestantes : null}
         dailyActual={hasDailyAverage ? kpiDecisao.diariaRealizada : null}
         projection={showProjection ? kpiDecisao.projecao : null}

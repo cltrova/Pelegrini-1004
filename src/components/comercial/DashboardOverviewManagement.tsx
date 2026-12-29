@@ -125,6 +125,8 @@ export function DashboardExecutiveSummary({ label, primary, secondary, progress 
 interface DashboardGoalPaceProps {
   revenue: number;
   goal: number | null;
+  dailyDate: string | null;
+  dailyRevenue: number | null;
   dailyGoal: number | null;
   daysRemaining: number | null;
   dailyActual: number | null;
@@ -135,9 +137,10 @@ interface DashboardGoalPaceProps {
 }
 
 export function DashboardGoalPace({
-  revenue, goal, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
+  revenue, goal, dailyDate, dailyRevenue, dailyGoal, daysRemaining, dailyActual, projection, dailyNeeded, pace, onRevenueClick,
 }: DashboardGoalPaceProps) {
-  const dailyPercent = dailyGoal !== null && dailyGoal > 0 ? revenue / dailyGoal * 100 : null;
+  const dailyPercent = dailyRevenue !== null && dailyGoal !== null && dailyGoal > 0
+    ? dailyRevenue / dailyGoal * 100 : null;
   const gap = goal === null ? null : goal - revenue;
   const paceIsEnough = projection !== null && pace === 'noritmo';
   const tone = gap === null ? undefined : gap <= 0 ? 'atingida' : paceIsEnough ? 'proxima' : 'abaixo';
@@ -149,7 +152,7 @@ export function DashboardGoalPace({
       <div className="dashboard-executive-revenue">
         <div className="dashboard-executive-head">
           <div>
-            <h2><TrendingUp aria-hidden="true" /> Faturamento realizado</h2>
+            <h2><TrendingUp aria-hidden="true" /> Faturamento do período</h2>
             {onRevenueClick ? (
               <button type="button" className="dashboard-executive-value dashboard-executive-link" onClick={onRevenueClick}>
                 {formatCurrency(revenue)} <ArrowUpRight aria-hidden="true" />
@@ -159,10 +162,13 @@ export function DashboardGoalPace({
               <strong className="dashboard-executive-value">{formatCurrency(revenue)}</strong>
             )}
           </div>
-          {dailyPercent !== null && (
-            <div className="dashboard-executive-percent" data-goal-tone={getTeamGoalStatus(dailyPercent)}>
-              <strong>{formatPercent(dailyPercent)}</strong>
-              <small>da meta diária</small>
+          {dailyDate && dailyRevenue !== null && (
+            <div className="dashboard-executive-percent" data-goal-tone={dailyPercent === null ? undefined : getTeamGoalStatus(dailyPercent)}>
+              {dailyPercent !== null && <strong>{formatPercent(dailyPercent)}</strong>}
+              <small>
+                {dailyPercent === null ? 'Sem meta diária' : 'da meta diária'} · <time dateTime={dailyDate}>{formatCalendarDate(dailyDate)}</time>
+              </small>
+              <small>Faturado no dia <b>{formatCurrency(dailyRevenue)}</b></small>
             </div>
           )}
         </div>
